@@ -1,0 +1,25 @@
+# Line endings: the repository always stores LF, whatever the computer (Windows or the cloud).
+# Text files are checked out with LF too, so diffs never show whole files changed by CRLF/LF.
+* text=auto eol=lf
+
+# Windows batch files need CRLF to run reliably in cmd.exe
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: never converted, never diffed as text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.xlsm binary
+*.xls binary
+*.docx binary
+*.zip binary
+*.mat binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+*.exe binary
