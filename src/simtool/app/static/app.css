@@ -1034,8 +1034,10 @@ ul.circ li.blocking > .dev b { color: var(--bad, #B42318); }
 .edit-dlg .edit-host { overflow: auto; padding: 4px 6px 10px; }
 .edit-dlg .edit-host > .panel { max-width: none; border: 0; flex: 1 1 auto; }
 .help-pop { z-index: 95; }
-.page.welcome { width: 100%; }
-.page.welcome .welcome-box { margin: 0 auto; }
+.page.welcome { width: 100%; justify-content: flex-start; }
+/* centred while it fits; when the recent projects make it taller than the window it starts at the top and the page
+   scrolls, so the logo or the images are never cut off (REQ-GEN-046) */
+.page.welcome .welcome-box { margin: auto; flex-shrink: 0; }
 
 /* Car columns and bogies of the power architecture (REQ-VEH-037, REQ-VEH-039) */
 svg.diagram .band.nocar { fill: rgba(255, 244, 229, .7); stroke: #D9822B; stroke-dasharray: 8 5; }

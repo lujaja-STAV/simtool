@@ -95,6 +95,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- Welcome screen: with many recent projects the logo or the images at the top were cut off and could not be scrolled
+  to; the screen now scrolls from the top (REQ-GEN-046).
 - The library list of the traction battery (and of the traction motor) went back to «—» after choosing a model, so the
   model looked lost; it now shows the model loaded (REQ-VEH-061).
 - «Traction» of the static requirements above 1 p.u. (used as a number of vehicles) doubled the acceleration; it is now refused, use «Vehicles» (REQ-PERF-056).
