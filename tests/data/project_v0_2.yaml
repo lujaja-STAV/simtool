@@ -1,119 +1,119 @@
-# Proyecto de ejemplo de simtool. Todos los datos son genéricos e ilustrativos.
+# Example project of simtool. All data are generic and illustrative.
 simtool_version: 0.1.0
-project: {name: Tranvía 750 V de ejemplo, author: '', description: Proyecto de ejemplo con datos genéricos e ilustrativos.}
+project: {name: Example tramway 750 V, author: '', description: Example project with generic and illustrative data.}
 architecture:
   nodes:
   - id: pt
     type: pantograph
-    name: Pantógrafo
+    name: Pantograph
     x: 40
     y: 160
     params: {U_line_V: 750, I_max_A: 1500}
   - id: mcb
     type: main_breaker
-    name: Disyuntor principal
+    name: Main circuit breaker
     x: 240
     y: 160
     params: {I_rated_A: 1500, R_mohm: 1}
   - id: lf
     type: line_filter
-    name: Filtro de línea
+    name: Line filter
     x: 440
     y: 160
     params: {L_mH: 4, C_mF: 5, R_mohm: 30}
   - id: dc
     type: dc_link
-    name: Bus DC
+    name: DC bus
     x: 640
     y: 160
     params: {U_nom_V: 750, C_mF: 5}
   - id: inv1
     type: traction_inverter
-    name: Inversor 1
+    name: Inverter 1
     x: 840
     y: 60
     params: {P_kW: 400, f_sw_Hz: 1000, n_motors: 2, efficiency: 0.97}
   - id: inv2
     type: traction_inverter
-    name: Inversor 2
+    name: Inverter 2
     x: 840
     y: 160
     params: {P_kW: 400, f_sw_Hz: 1000, n_motors: 2, efficiency: 0.97}
   - id: m1
     type: traction_motor
-    name: Motores 1
+    name: Motors 1
     x: 1040
     y: 60
     params: {P_kW: 360, T_max_Nm: 1600, n_max_rpm: 5000, efficiency: 0.94}
   - id: m2
     type: traction_motor
-    name: Motores 2
+    name: Motors 2
     x: 1040
     y: 160
     params: {P_kW: 360, T_max_Nm: 1600, n_max_rpm: 5000, efficiency: 0.94}
   - id: gb1
     type: gearbox
-    name: Reductoras 1
+    name: Gearboxes 1
     x: 1240
     y: 60
     params: {ratio: 6.5, efficiency: 0.975}
   - id: gb2
     type: gearbox
-    name: Reductoras 2
+    name: Gearboxes 2
     x: 1240
     y: 160
     params: {ratio: 6.5, efficiency: 0.975}
   - id: ws1
     type: wheelset
-    name: Ejes motores 1
+    name: Motored axles 1
     x: 1440
     y: 60
     params: {D_wheel_mm: 640}
   - id: ws2
     type: wheelset
-    name: Ejes motores 2
+    name: Motored axles 2
     x: 1440
     y: 160
     params: {D_wheel_mm: 640}
   - id: bch
     type: brake_chopper
-    name: Chopper de freno
+    name: Brake chopper
     x: 840
     y: 260
     params: {P_kW: 600}
   - id: br
     type: brake_resistor
-    name: Resistencia de freno
+    name: Brake resistor
     x: 1040
     y: 260
     params: {R_ohm: 1.2, E_kJ: 4000}
   - id: aux
     type: aux_converter
-    name: Convertidor auxiliar
+    name: Auxiliary converter
     x: 640
     y: 360
     params: {S_kVA: 90, U_out_V: 400, efficiency: 0.97}
   - id: auxb
     type: aux_bus
-    name: Cargas auxiliares
+    name: Auxiliary loads
     x: 840
     y: 380
     params: {P_kW: 60}
   - id: chg
     type: battery_charger
-    name: Cargador
+    name: Charger
     x: 840
     y: 480
     params: {P_kW: 12, U_out_V: 110, efficiency: 0.97}
   - id: bat
     type: battery
-    name: Batería
+    name: Battery
     x: 1040
     y: 440
     params: {U_nom_V: 110, C_Ah: 160}
   - id: lvb
     type: lv_bus
-    name: Cargas de batería
+    name: Battery loads
     x: 1040
     y: 540
     params: {P_kW: 4}
@@ -174,7 +174,7 @@ architecture:
     to: {node: lvb, port: in}
 performance:
   vehicle:
-    name: Vehículo de ejemplo
+    name: Example vehicle
     tare_t: 40.0
     loads_t: {AW0: 0.0, AW1: 4.5, AW2: 12.0, AW3: 17.0}
     rotating_mass_pct: 8.0
@@ -190,19 +190,19 @@ performance:
     energy: {eta_traction: 0.85, eta_regen: 0.8, aux_kW: 40.0}
     thermal: {F_cont_kN: 45.0}
   requirements:
-  - {id: P-01, type: acc_initial, name: Aceleración de arranque en llano, limit: 1.2, load: AW2, gradient_permil: 0,
+  - {id: P-01, type: acc_initial, name: Starting acceleration on level track, limit: 1.2, load: AW2, gradient_permil: 0,
     traction_fraction: 1.0}
-  - {id: P-02, type: acc_mean, name: Aceleración media 0–40 km/h, limit: 1.0, load: AW2, gradient_permil: 0, traction_fraction: 1.0,
+  - {id: P-02, type: acc_mean, name: Mean acceleration 0–40 km/h, limit: 1.0, load: AW2, gradient_permil: 0, traction_fraction: 1.0,
     v1_kmh: 0, v2_kmh: 40}
-  - {id: P-03, type: time_to_speed, name: Tiempo 0–70 km/h a plena carga, limit: 35, load: AW3, gradient_permil: 0,
+  - {id: P-03, type: time_to_speed, name: Time 0–70 km/h at full load, limit: 35, load: AW3, gradient_permil: 0,
     traction_fraction: 1.0, v1_kmh: 0, v2_kmh: 70}
-  - {id: P-04, type: acc_at_speed, name: Aceleración residual a 60 km/h, limit: 0.4, load: AW2, gradient_permil: 0,
+  - {id: P-04, type: acc_at_speed, name: Residual acceleration at 60 km/h, limit: 0.4, load: AW2, gradient_permil: 0,
     traction_fraction: 1.0, v_kmh: 60}
-  - {id: P-05, type: acc_initial, name: Arranque en rampa de 60 ‰ con media tracción, limit: 0.1, load: AW3, gradient_permil: 60,
+  - {id: P-05, type: acc_initial, name: Start on a 60 ‰ gradient with half traction, limit: 0.1, load: AW3, gradient_permil: 60,
     traction_fraction: 0.5}
-  - {id: P-06, type: balancing_speed, name: Velocidad en rampa de 40 ‰, limit: 40, load: AW2, gradient_permil: 40,
+  - {id: P-06, type: balancing_speed, name: Speed on a 40 ‰ gradient, limit: 40, load: AW2, gradient_permil: 40,
     traction_fraction: 1.0}
-  - {id: P-07, type: brake_decel, name: Deceleración eléctrica a 50 km/h, limit: 1.0, load: AW2, gradient_permil: 0,
+  - {id: P-07, type: brake_decel, name: Electric deceleration at 50 km/h, limit: 1.0, load: AW2, gradient_permil: 0,
     traction_fraction: 1.0, v_kmh: 50}
   track:
     gradients:
@@ -227,11 +227,11 @@ performance:
     - [3300, Parada 2, 20]
     - [4900, Parada 3, 25]
     - [7500, Final, 0]
-    name: Línea de ejemplo
+    name: Example line
   run: {load: AW2, traction_fraction: 1.0, dx_m: 2.0}
 harmonics:
   network:
-    name: Línea de ejemplo 750 V
+    name: Example line 750 V
     extent_m: [0, 8000]
     mesh_step_m: 100
     line_model: exact
@@ -355,15 +355,15 @@ harmonics:
     f_max_Hz: 5000
     dc_load_flow: true
     impedance_scans:
-    - {name: Red vista por V1, port: V1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
-    - {name: Circuito de vía visto por RX1, port: RX1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    - {name: Network seen from V1, port: V1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    - {name: Track circuit seen from RX1, port: RX1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
     profiles:
     - {conductor: rail1, f_Hz: 600}
 emc:
   requirements:
   - id: EMC-01
-    name: Corriente en receptores de circuito de vía
-    reference: Ejemplo ilustrativo
+    name: Current in track circuit receivers
+    reference: Illustrative example
     quantity: rx_current
     target: '*'
     unit: mA
@@ -374,8 +374,8 @@ emc:
     - {f_c_Hz: 600, bw_Hz: 60, filter: butterworth, order: 4, limit: 5}
     - {f_c_Hz: 1200, bw_Hz: 100, filter: rect, order: 1, limit: 2}
   - id: EMC-02
-    name: Corriente de línea del vehículo
-    reference: Ejemplo ilustrativo
+    name: Line current of the vehicle
+    reference: Illustrative example
     quantity: line_current
     target: '*'
     unit: A

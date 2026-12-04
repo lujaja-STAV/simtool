@@ -307,7 +307,7 @@
 <title>HarmonicSolver&#45;&gt;RailNetwork</title>
 <path fill="none" stroke="#52514e" stroke-dasharray="5,2" d="M1116.56,-389.91C1146.93,-375.28 1186.29,-356.32 1221.62,-339.31"/>
 <polygon fill="#52514e" stroke="#52514e" points="1222.92,-341.4 1228.16,-336.16 1220.79,-336.99 1222.92,-341.4"/>
-<text text-anchor="middle" x="1220" y="-360.8" font-family="Helvetica,sans-Serif" font-size="9.00"> monta Y(f)·V = I</text>
+<text text-anchor="middle" x="1220" y="-360.8" font-family="Helvetica,sans-Serif" font-size="9.00"> builds Y(f)·V = I</text>
 </g>
 <!-- Solutions -->
 <g id="node22" class="node">
@@ -328,7 +328,7 @@
 <title>DCLoadFlow</title>
 <polygon fill="#2a78d6" stroke="transparent" points="1180.5,-416.5 1180.5,-435.5 1375.5,-435.5 1375.5,-416.5 1180.5,-416.5"/>
 <text text-anchor="start" x="1243" y="-424.5" font-family="Helvetica,sans-Serif" font-weight="bold" font-size="10.00" fill="white">DCLoadFlow</text>
-<text text-anchor="start" x="1184.5" y="-402.5" font-family="Helvetica,sans-Serif" font-size="10.00">solve() — diodos y potencia constante</text>
+<text text-anchor="start" x="1184.5" y="-402.5" font-family="Helvetica,sans-Serif" font-size="10.00">solve() — diodes and constant power</text>
 <polygon fill="none" stroke="#2a78d6" points="1177,-392.5 1177,-438.5 1378,-438.5 1378,-392.5 1177,-392.5"/>
 </g>
 <!-- DCLoadFlow&#45;&gt;RailNetwork -->

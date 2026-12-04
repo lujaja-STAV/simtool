@@ -115,8 +115,7 @@ def test_load_into_the_component_export_and_load_again(user):
     assert r["name"] == "Motor Z" and r["patterns"] == list(defaults.HARMONIC) and r["network_defaulted"] == []
     assert [m["name"] for m in r["library"]] == ["Motor Z"] and not r["library"][0]["builtin"]
     # the component gets a full copy (the project opens without the file or the library)
-    from tests.test_thermal import _project
-    p = _project()
+    p = api.load_example("example_project.yaml")["project"]
     node = trun.motor_node(p)
     node["params"]["loss_data"] = r["loss_data"]
     assert api.motor_model_check(node["params"]["loss_data"])["problems"] == []

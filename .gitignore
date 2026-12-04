@@ -18,3 +18,13 @@ thermal_defaults.yaml
 # Built-in model library bundled at build time (company data, never in Git; REQ-GEN-043)
 /packaging/library/
 /packaging/_library_old_*/
+
+# Local files of the computer (Windows, editors, Office)
+~$*
+*.bak
+*.tmp
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

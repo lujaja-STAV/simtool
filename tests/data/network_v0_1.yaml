@@ -1,43 +1,43 @@
-# Red de ejemplo: tranvía 750 V DC, vía única de 8 km, tres subestaciones y un
-# circuito de vía de doble carril con bobinas de impedancia.
+# Example network: 750 V DC tramway, 8 km single track, three substations and a
+# double-rail track circuit with impedance bonds.
 #
-# TODOS LOS VALORES SON GENÉRICOS E ILUSTRATIVOS. Sustitúyalos por los de la red
-# que se estudie (datos del administrador, fichas de subestación, medidas).
+# ALL VALUES ARE GENERIC AND ILLUSTRATIVE. Replace them with those of the network
+# under study (infrastructure manager data, substation sheets, measurements).
 #
-# Unidades: SI. Se admiten unidades en texto: "4 mH", "70 uF", "1.5 kV", "600 kW".
+# Units: SI. Units in text are accepted: "4 mH", "70 uF", "1.5 kV", "600 kW".
 
 network:
-  name: Línea de ejemplo 750 V
+  name: Example line 750 V
   extent_m: [0, 8000]
-  mesh_step_m: 100            # puntos intermedios para los perfiles a lo largo de la vía
-  line_model: exact           # exact | pi (celdas π, para comprobar o para el futuro solver temporal)
+  mesh_step_m: 100            # intermediate points for the profiles along the track
+  line_model: exact           # exact | pi (π cells, for checking or for the future time-domain solver)
 
-grid:                         # valores por defecto para todas las subestaciones
+grid:                         # default values for every substation
   f_Hz: 50
 
 conductors:
   names: [ocl, rail1, rail2]
-  R_dc_ohm_per_km: {ocl: 0.025, rail1: 0.029, rail2: 0.031}   # rail2 algo desgastado
-  skin_ohm_per_km_sqrtHz: {rail1: 0.020, rail2: 0.020}   # R y X internas ∝ √f (carril de acero)
-  L_mH_per_km:                 # autoinducción y mutuas con retorno por tierra
+  R_dc_ohm_per_km: {ocl: 0.025, rail1: 0.029, rail2: 0.031}   # rail2 slightly worn
+  skin_ohm_per_km_sqrtHz: {rail1: 0.020, rail2: 0.020}   # internal R and X ∝ √f (steel rail)
+  L_mH_per_km:                 # self and mutual inductances with earth return
     - [1.6, 0.8, 0.8]
     - [0.8, 1.6, 1.1]
     - [0.8, 1.1, 1.6]
-  to_earth_resistance_ohm_km: {rail1: 20, rail2: 20}      # aislamiento carril–tierra
-  between_resistance_ohm_km: [[rail1, rail2, 5]]           # balasto entre carriles
+  to_earth_resistance_ohm_km: {rail1: 20, rail2: 20}      # rail-to-earth insulation
+  between_resistance_ohm_km: [[rail1, rail2, 5]]           # ballast between rails
   C_to_earth_nF_per_km: {ocl: 10}
 
 elements:
-  # ---------------------------------------------------------------- subestaciones
+  # ---------------------------------------------------------------- substations
   - type: substation
     name: SS1
     x_m: 500
     rectifier:
-      connection: parallel                 # 12 pulsos con bobina interfase
+      connection: parallel                 # 12-pulse with interphase reactor
       bridges:
         - {U_ll_V: 607, phase_shift_deg: 0,  X_c_ohm: 0.015, R_ac_ohm: 0.002}
         - {U_ll_V: 607, phase_shift_deg: 30, X_c_ohm: 0.015, R_ac_ohm: 0.002}
-    output_filter:                         # ramas sintonizadas a 600 y 1200 Hz
+    output_filter:                         # branches tuned to 600 and 1200 Hz
       parallel:
         - {R: 0.05, L: 1 mH, C: 70.4 uF}
         - {R: 0.05, L: 0.5 mH, C: 35.2 uF}
@@ -47,7 +47,7 @@ elements:
       - {to: rail2, cable: {R: 4 mOhm, L: 10 uH}}
 
   - type: substation
-    name: SS2                              # 12 pulsos con desequilibrios
+    name: SS2                              # 12-pulse with unbalances
     x_m: 4000
     grid: {u_neg: 0.02, u_neg_angle_deg: 40, phase_deg: 15}
     rectifier:
@@ -63,7 +63,7 @@ elements:
       - {to: rail2, cable: {R: 4 mOhm, L: 10 uH}}
 
   - type: substation
-    name: SS3                              # 6 pulsos antigua, con bobina de alisado
+    name: SS3                              # old 6-pulse, with smoothing reactor
     x_m: 7500
     grid:
       phase_deg: -20
@@ -74,20 +74,20 @@ elements:
     reactor: {R: 1 mOhm, L: 0.5 mH}
     feeders: [{to: ocl}]
     returns: [{to: rail1}, {to: rail2}]
-    earthing: 10 Ohm                       # negativo puesto a tierra a través de 10 Ω
+    earthing: 10 Ohm                       # negative earthed through 10 Ω
 
-  # ---------------------------------------------------------------- vehículos
+  # ---------------------------------------------------------------- vehicles
   - type: vehicle
     name: V1
     x_m: 2300
     P_W: 600 kW
     P_aux_W: 50 kW
-    input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}   # filtro de línea LC visto desde la catenaria
+    input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}   # LC line filter seen from the catenary
 
   - type: vehicle
     name: V2
     x_m: 5600
-    P_W: -250 kW                           # frenando con regeneración
+    P_W: -250 kW                           # braking with regeneration
     P_aux_W: 50 kW
     input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}
 
@@ -98,16 +98,16 @@ elements:
     P_aux_W: 50 kW
     input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}
 
-  # ---------------------------------------------------------------- circuito de vía 2800–3400 m
+  # ---------------------------------------------------------------- track circuit 2800–3400 m
   - {type: insulated_joint, name: J1, x_m: 2800, conductors: [rail1, rail2]}
   - {type: insulated_joint, name: J2, x_m: 3400, conductors: [rail1, rail2]}
 
   - {type: impedance_bond, name: B1L, x_m: 2800, a: "rail1:L", b: "rail2:L", L_half_H: 0.5e-3, k: 0.98, R_half_ohm: 0.5e-3}
   - {type: impedance_bond, name: B1R, x_m: 2800, a: "rail1:R", b: "rail2:R", L_half_H: 0.5e-3, k: 0.98, R_half_ohm: 0.5e-3}
-  - {type: branch, name: U1, a: B1L.c, b: B1R.c, impedance: 0.1 mOhm}   # unión de centros
+  - {type: branch, name: U1, a: B1L.c, b: B1R.c, impedance: 0.1 mOhm}   # link between centre taps
 
   - {type: impedance_bond, name: B2L, x_m: 3400, a: "rail1:L", b: "rail2:L", L_half_H: 0.5e-3, k: 0.98, R_half_ohm: 0.5e-3,
-     asymmetry: 0.03}                      # semidevanados desiguales: deja pasar corriente diferencial
+     asymmetry: 0.03}                      # unequal half-windings: lets differential current through
   - {type: impedance_bond, name: B2R, x_m: 3400, a: "rail1:R", b: "rail2:R", L_half_H: 0.5e-3, k: 0.98, R_half_ohm: 0.5e-3}
   - {type: branch, name: U2, a: B2L.c, b: B2R.c, impedance: 0.1 mOhm}
 
@@ -116,9 +116,9 @@ elements:
 
 analysis:
   f_max_Hz: 5000
-  dc_load_flow: true                       # da la corriente de cada subestación para sus armónicos
+  dc_load_flow: true                       # gives the current of each substation for its harmonics
   impedance_scans:
-    - {name: Red vista por V1, port: V1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
-    - {name: Circuito de vía visto por RX1, port: RX1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    - {name: Network seen from V1, port: V1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    - {name: Track circuit seen from RX1, port: RX1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
   profiles:
     - {conductor: rail1, f_Hz: 600}

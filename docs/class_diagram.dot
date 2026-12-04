@@ -66,7 +66,7 @@ digraph simtool {
     <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#2a78d6">
     <tr><td bgcolor="#2a78d6"><font color="white"><b>HarmonicSolver</b></font></td></tr>
     <tr><td align="left">frequencies(f_max) · solve(freqs)<br align="left"/>impedance_scan(freqs, port)</td></tr></table>>];
-  DCLoadFlow [label=<<table border="1" cellborder="0" cellpadding="4" color="#2a78d6"><tr><td bgcolor="#2a78d6"><font color="white"><b>DCLoadFlow</b></font></td></tr><tr><td align="left">solve() — diodos y potencia constante</td></tr></table>>];
+  DCLoadFlow [label=<<table border="1" cellborder="0" cellpadding="4" color="#2a78d6"><tr><td bgcolor="#2a78d6"><font color="white"><b>DCLoadFlow</b></font></td></tr><tr><td align="left">solve() — diodes and constant power</td></tr></table>>];
   TransientSolver [label=<<table border="1" cellborder="0" cellpadding="4" color="#8a8984" style="dashed"><tr><td><i>TransientSolver (futuro)</i></td></tr><tr><td align="left"><i>usa time_model() y celdas π</i></td></tr></table>>];
   Solutions [label=<<table border="1" cellborder="0" cellpadding="4" color="#52514e"><tr><td bgcolor="#e6e5e0"><b>HarmonicSolution · DCSolution</b></td></tr><tr><td align="left">voltage(ref) · element(name) · profile(cond, f)</td></tr></table>>];
 
@@ -93,7 +93,7 @@ digraph simtool {
   Vehicle -> Impedance [style=dashed, label=" Y(f)"];
   Branch -> Impedance [style=dashed];
 
-  HarmonicSolver -> RailNetwork [style=dashed, label=" monta Y(f)·V = I"];
+  HarmonicSolver -> RailNetwork [style=dashed, label=" builds Y(f)·V = I"];
   DCLoadFlow -> RailNetwork [style=dashed];
   TransientSolver -> RailNetwork [style=dotted, color="#8a8984"];
   HarmonicSolver -> Solutions [style=dashed];
