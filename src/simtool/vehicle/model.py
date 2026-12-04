@@ -18,12 +18,13 @@ Curve resistance (Röckl, standard gauge): r = 650/(R − 55) N/kN for R ≥ 300
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
 from .layout import G, axle_mass, axles_of, masses
-from .powertrain import Graph, availability, drives
+from .powertrain import CONDITION_LABELS, Graph, availability, condition_sources, drives
 
 KMH = 3.6
 
@@ -68,6 +69,20 @@ class Capability:
     v_max: float                # m/s
     towed_m: float = 0.0        # towed static mass, share of this vehicle (kg)
     towed_m_eq: float = 0.0     # towed dynamic mass, share of this vehicle (kg)
+    # power source condition (REQ-PERF-065/066); None: the line, as before, and no power limit in the static checks
+    source: str | None = None
+    line_ok: bool = True        # a working pantograph is a source of the condition
+    P_ess: float = 0.0          # W the batteries of the condition can give at the DC link
+    P_ess_in: float = 0.0       # W they can take (regenerative braking)
+    P_diesel: float = 0.0       # W the gensets of the condition give at the DC link in their highest notch
+    source_notes: tuple = ()    # why a source of the condition gives less (no model, no ESC…)
+    gensets: tuple = ()         # working gensets of the condition (simtool.vehicle.genset.Genset)
+
+    @property
+    def P_sources(self) -> float:
+        """Power the sources of the condition can give at the DC link (W); infinite while the line is a source (its
+        limits are those of the case: current limit and voltage)."""
+        return math.inf if self.line_ok else self.P_ess + self.P_diesel
 
     # ------------------------------------------------------------ resistances
     def resistance(self, v):
@@ -105,6 +120,8 @@ class Capability:
     def traction(self, v):
         kind = "traction_boost" if self.mode.get("traction_boost") else "traction"
         F = self._sum(self.drives_tr, v, kind)
+        if self.source is not None and math.isfinite(self.P_sources):     # REQ-PERF-066: F ≤ P_sources·η / v
+            F = np.minimum(F, self.P_sources * self.eta_traction / np.maximum(np.asarray(v, float), 1e-3))
         return np.where(np.asarray(v, float) <= self.v_max + 1e-9, F, 0.0)
 
     def electric_brake(self, v, rheostatic_only: bool = False, healthy: bool = False):
@@ -221,7 +238,10 @@ def towed_davis(veh: dict) -> tuple[float, float, float]:
 
 def capability(project: dict, load: str, mode_id: str | None = None,
                mu_traction: float | None = None, mu_brake: float | None = None,
-               vehicles: int = 1, towed_static_t=0.0, towed_dynamic_t=None) -> Capability:
+               vehicles: int = 1, towed_static_t=0.0, towed_dynamic_t=None, source: str | None = None) -> Capability:
+    """``source``: power source condition (REQ-PERF-065/066: «electric», «ess», «diesel» or «hybrid»); the motors that
+    pull and brake follow its sources and the tractive effort is limited by their power at the DC link. ``None``: the
+    line, as before, with no power limit."""
     veh = project.get("vehicle") or {}
     adh = veh.get("adhesion") or {}
     mu_t = float(mu_traction if mu_traction is not None else adh.get("traction", 0.3))
@@ -235,7 +255,24 @@ def capability(project: dict, load: str, mode_id: str | None = None,
     for d in ds:
         if d.axle not in ax_ids:
             raise ValueError(f"Motor «{d.name}» drives axle {d.axle}, which is not in the vehicle layout")
-    av = availability(g, set(mode.get("failed") or []))
+    sources = condition_sources(source)
+    av = availability(g, set(mode.get("failed") or []), sources)
+    cond = None if source in (None, "") else str(source).strip().lower()
+    label = CONDITION_LABELS.get(cond, "")
+    if cond is not None and not av.traction:
+        what = {"ess": "a traction battery connected to the DC link through an ESC",
+                "diesel": "a complete diesel genset (engine, generator and generator converter) feeding the DC link",
+                "electric": "a working pantograph", "hybrid": "a working source (pantograph, ESC with its battery or genset)"}[cond]
+        raise ValueError(f"Condition {label}: no motor can pull — the architecture needs {what} that reaches the motors"
+                         + (" in this mode" if mode.get("failed") else ""))
+    P_ess = P_ess_in = 0.0
+    notes: list[str] = []
+    if av.ess:
+        from ..battery.run import available_power
+        bats = [b for _, b in av.ess]
+        P_ess, _, notes = available_power(project, bats)
+        P_ess_in = available_power(project, bats, charge=True)[0]
+    P_diesel = sum(x.P_max_W for x in av.gensets)
     m, meq = masses(veh, load)
     lim_t = lambda d: mu_t * axle_mass(veh, d.axle, load) * G
     lim_b = lambda d: mu_b * axle_mass(veh, d.axle, load) * G
@@ -276,4 +313,5 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         n_pant=len(pant), I_pant=float(min((p["params"].get("I_max_A") or 0) for p in pant)) if pant else 0.0,
         U_line=float(pant[0]["params"].get("U_line_V") or 750) if pant else 750.0,
         P_chopper=sum(float(c["params"].get("P_kW") or 0) * 1e3 for c in av.choppers), v_max=v_max,
-        towed_m=tm, towed_m_eq=tm_eq)
+        towed_m=tm, towed_m_eq=tm_eq, source=cond, line_ok="line" in sources and bool(pant),
+        P_ess=P_ess, P_ess_in=P_ess_in, P_diesel=P_diesel, source_notes=tuple(notes), gensets=tuple(av.gensets))

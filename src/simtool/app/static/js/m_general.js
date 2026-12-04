@@ -303,7 +303,8 @@ const arch_t = (n) => (S.lib.architecture || []).find((t) => t.type === n.type);
 function archParamField(p, n) {
   const v = n.params[p.key] ?? p.default;
   const info = (S.cache["veh.info"] || {}).data || { axles: [], bogies: [], car_names: [] };
-  const lab = `<span>${esc(p.label)}${p.unit ? ` <em>${esc(p.unit)}</em>` : ""}</span>`;
+  const lab = `<span>${esc(p.label)}${p.unit ? ` <em>${esc(p.unit)}</em>` : ""}${p.help ? " " + helpBtn(p.help) : ""}</span>`;
+  if (p.kind === "notches") return notchTableField(p, n, v);
   if (["axle", "bogie", "car"].includes(p.kind)) {
     const opts = p.kind === "axle" ? info.axles.map((a) => [a, a]) : p.kind === "bogie" ? info.bogies.map((b) => [b, b])
       : info.car_names.map((c, i) => [String(i + 1), `${i + 1} · ${c}`]);
@@ -434,6 +435,34 @@ function modTableField(p, n, v) {
     <button type="button" class="btn small" data-modadd="1">Add range</button></div>`;
 }
 
+/* Notch table of a diesel engine (REQ-VEH-055): one row per notch, checked as it is typed (the same checks as the
+   calculation, simtool/vehicle/genset.py). */
+const NOTCH_COLS = [["Notch", ""], ["Speed", "rpm"], ["Power", "kW"], ["Fuel", "L/h"]];
+function notchProblems(rows) {
+  const P = [];
+  if (!Array.isArray(rows) || rows.length < 2) P.push("At least idle (notch 0) and one notch are needed.");
+  (rows || []).forEach((r, i) => {
+    if (!Array.isArray(r) || r.length !== 4 || r.some((x) => typeof x !== "number" || !isFinite(x))) P.push(`Row ${i + 1}: four numbers are needed.`);
+    else if (r.some((x) => x < 0)) P.push(`Row ${i + 1}: no value can be negative.`);
+  });
+  const ok = (rows || []).filter((r) => Array.isArray(r) && r.length === 4 && r.every((x) => typeof x === "number" && isFinite(x)));
+  const s = [...ok].sort((a, b) => a[0] - b[0]);
+  if (s.some((r, i) => r[0] !== i)) P.push("The notches must be numbered 0, 1, 2… without gaps.");
+  if (s.length && s[0][2] !== 0) P.push("Notch 0 is idle: its power must be 0 kW.");
+  for (let i = 1; i < s.length; i++) if (s[i][1] < s[i - 1][1] || s[i][2] < s[i - 1][2]) P.push(`Notch ${s[i][0]}: speed and power cannot be lower than in notch ${s[i - 1][0]}.`);
+  return P;
+}
+function notchTableField(p, n, v) {
+  const rows = Array.isArray(v) ? v : [];
+  const bad = notchProblems(rows);
+  return `<div class="notchtable"><div class="field col"><span>${esc(p.label)} ${helpBtn(p.help || "")}</span></div>
+    <div class="table-wrap"><table class="table compact"><thead><tr>${NOTCH_COLS.map(([l, u]) => `<th class="num">${l}${u ? ` <em>${u}</em>` : ""}</th>`).join("")}<th></th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr>${NOTCH_COLS.map((_, c) => `<td><input type="text" class="num" data-arch-param="notches" data-kind="notchrow" data-notch="${i}|${c}" value="${esc(Array.isArray(r) ? r[c] ?? "" : "")}" aria-label="${NOTCH_COLS[c][0]} of row ${i + 1}" style="width:72px"></td>`).join("")}
+      <td><button type="button" class="btn small danger" data-notchdel="${i}" aria-label="Remove row ${i + 1}">×</button></td></tr>`).join("")}</tbody></table></div>
+    <div class="row"><button type="button" class="btn small" data-notchadd="1">Add notch</button></div>
+    ${bad.length ? `<ul class="bad-list">${bad.map((x) => `<li class="bad-text">${esc(x)}</li>`).join("")}</ul>` : '<p class="hint">Notch 0 is idle. In a notch the engine gives up to its power; the fuel is linear in the power between idle and the notch.</p>'}</div>`;
+}
+
 function archProps(d, types) {
   const box = $("archProps");
   if (!box) return;
@@ -447,6 +476,8 @@ function archProps(d, types) {
     box.innerHTML = `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
         <span class="muted">${esc(t.category)}${t.ports.length ? " · " + t.ports.map((p) => `${p.id} (${p.kind})`).join(", ") : ""}</span></div>
       <fieldset><legend>Component</legend><label class="field"><span>Name</span><input type="text" data-arch="name" value="${esc(n.name)}"></label>
+        <div class="field"><span>Rotation ${helpBtn("Rotate the component in steps of 90° to connect it top to bottom (0°), right to left (90°), bottom to top (180°, e.g. a source under the DC link) or left to right (270°). The ports show IN and OUT in the direction of the power in traction. Shortcut: select it and press R (Shift+R turns the other way).")}</span>
+          <span class="row"><b>${d.rot(n)}°</b> <span class="muted">${{ 0: "top to bottom", 90: "right to left", 180: "bottom to top", 270: "left to right" }[d.rot(n)]}</span><button type="button" class="btn small" id="archRot">Rotate 90°</button></span></div>
         <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label></fieldset>
       ${sameField(n, t)}
       ${n.type === "traction_motor" ? motFormHtml(n) : ""}
@@ -466,6 +497,12 @@ function archProps(d, types) {
         const rows = n.params.modulation_table = n.params.modulation_table || [];
         rows[Number(i)][f] = ["modulation", "angles_deg"].includes(f) ? inp.value : (inp.value.trim() === "" ? "" : Number(inp.value.replace(",", ".")));
         if (f === "modulation") { sameSpread(n, t, "modulation_table"); d.changed(); archProps(d, types); return; }
+      } else if (inp.dataset.kind === "notchrow") {
+        const [i, c] = inp.dataset.notch.split("|").map(Number);
+        const rows = n.params.notches = clone(Array.isArray(n.params.notches) ? n.params.notches : t.params.find((p) => p.key === "notches").default);
+        const x = inp.value.trim().replace(",", ".");
+        rows[i][c] = x === "" || !isFinite(Number(x)) ? x : Number(x);
+        sameSpread(n, t, "notches"); d.changed(); archProps(d, types); return;
       } else if (inp.dataset.kind === "table") {
         n.params[inp.dataset.archParam] = inp.value.split("\n").map((l) => l.split(/[,;\s]+/).filter(Boolean).map(Number))
           .filter((r) => r.length >= 2 && r.every(Number.isFinite));
@@ -489,6 +526,17 @@ function archProps(d, types) {
       sameSpread(n, t, "modulation_table");
       d.changed(); archProps(d, types);
     });
+    box.querySelectorAll("[data-notchadd]").forEach((b) => b.onclick = () => {
+      const rows = n.params.notches = clone(Array.isArray(n.params.notches) ? n.params.notches : []);
+      const last = rows[rows.length - 1] || [-1, 0, 0, 0];
+      rows.push([Number(last[0]) + 1, last[1], last[2], last[3]]);
+      sameSpread(n, t, "notches"); d.changed(); archProps(d, types);
+    });
+    box.querySelectorAll("[data-notchdel]").forEach((b) => b.onclick = () => {
+      n.params.notches.splice(Number(b.dataset.notchdel), 1);
+      sameSpread(n, t, "notches"); d.changed(); archProps(d, types);
+    });
+    if ($("archRot")) $("archRot").onclick = () => d.rotateSelection(90);
     $("archDel").onclick = () => d.deleteSelection();
     return;
   }

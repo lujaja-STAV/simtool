@@ -6,6 +6,28 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Diesel gensets** (REQ-VEH-055…057): new components *Diesel engine* (table of notches: speed, power at the shaft and
+  fuel; notch 0 = idle), *Traction generator* (rated power, fixed efficiency) and *Generator converter* (AC/DC,
+  efficiency and rating), always chained engine → generator → converter → DC link; the vehicle check reports an
+  incomplete chain. The notch table is edited as a table in the form and checked as it is typed.
+- **Diesel in the energy management state machine** (REQ-VEH-058): a state runs the diesel off, idle, in a fixed notch
+  or following the demand, with a power limit, the order of the sources (line, diesel, battery) and charging the
+  battery from the diesel; new signals notch, p_diesel, diesel_on and fuel_l. Braking energy never goes to the diesel.
+  A strategy can run without a traction battery (line + diesel). The results, the PDF and the Excel show the notch, the
+  power, the fuel and the energy per source; «Export requirements» writes the diesel commands.
+- **Power source condition of every simulation case and static requirement** (REQ-PERF-065, 066): Hybrid (the energy
+  strategy combines line, diesel and batteries), Electric (line only), ESS (batteries only) or Diesel (gensets only).
+  It is a condition of the simulation, not a vehicle mode: the motors pull and brake from the sources of the condition
+  and the tractive effort is limited by their power at the DC link (e.g. the maximum acceleration in ESS only).
+  Column «Source» in Static requirements and in the cases; shown in the results, the PDF and the Excel.
+- **Catenary along the route** (REQ-PERF-067): column `catenary` (yes / no) in the route sheets of the track data
+  template; the line gives no power in the sections without catenary (Electric: no line power there; Hybrid: the
+  strategy sees `line_available` false). Old files have catenary everywhere.
+- **Rotating components and IN/OUT on the ports** (REQ-VEH-059, 060): «Rotate 90°» or the key R; components can be
+  connected top to bottom, right to left, bottom to top or left to right, with orthogonal links; every port shows IN or
+  OUT in the direction of the power in traction. The ESC (battery IN, DC link OUT) and the traction battery now start
+  rotated 180°; projects of format 7 open in format 8 with them rotated, so they look as before.
+
 - **Energy management as state machines** (REQ-VEH-052…054): new page *Vehicle → Energy management* with any number
   of strategies of the vehicle control unit (YAML `simtool-strategy-1`, Appendix B of the vehicle requirements): states
   (line limit, battery discharge/charge/idle, line or battery first, where the braking energy goes) and transitions
@@ -67,6 +89,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- The library list of the traction battery (and of the traction motor) went back to «—» after choosing a model, so the
+  model looked lost; it now shows the model loaded (REQ-VEH-061).
 - «Traction» of the static requirements above 1 p.u. (used as a number of vehicles) doubled the acceleration; it is now refused, use «Vehicles» (REQ-PERF-056).
 - **Report revisions in the browser** (REQ-PERF-050): «Export report» no longer asks again and again to save the
   project when simtool runs in the browser; the revisions then go to the user folder (report_revisions).

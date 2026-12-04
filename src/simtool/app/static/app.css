@@ -239,6 +239,9 @@ svg.diagram .t2 { font: 11px var(--sans); fill: var(--muted); }
 svg.diagram .port { fill: #fff; stroke-width: 2; cursor: crosshair; }
 svg.diagram .port.free { fill: #FFF3D6; }
 svg.diagram .port:hover { r: 8; }
+svg.diagram .port-io { font: 600 8.5px/1 var(--mono, ui-monospace, monospace); letter-spacing: .04em; pointer-events: none; fill: #6B7280; }
+svg.diagram .port-io.in { fill: #0B5CAD; }
+svg.diagram .port-io.out { fill: #8A5A12; }
 svg.diagram .wire { fill: none; stroke-width: 2.6; }
 svg.diagram .link .hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 svg.diagram .link.sel .wire { stroke-width: 4.5; }

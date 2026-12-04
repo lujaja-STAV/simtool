@@ -6,7 +6,11 @@ import math
 from ..vehicle.model import KMH, capability, towed_masses
 
 #: Requirement types: fields they use, unit of the result and pass direction.
-COMMON = ["load", "mode", "gradient_permil", "traction_fraction", "vehicles", "towed_static_t", "towed_dynamic_t"]
+COMMON = ["load", "mode", "power_source", "gradient_permil", "traction_fraction", "vehicles", "towed_static_t",
+          "towed_dynamic_t"]
+#: Power source condition of a static requirement (REQ-PERF-066); empty = Electric, the behaviour before
+SOURCES = [["electric", "Electric (line only)"], ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"],
+           ["hybrid", "Hybrid (all sources)"]]
 REQUIREMENT_TYPES = {
     "acc_initial": {"label": "Initial acceleration", "unit": "m/s²", "op": ">=", "fields": COMMON},
     "acc_at_speed": {"label": "Residual acceleration at a speed", "unit": "m/s²", "op": ">=", "fields": COMMON + ["v_kmh"]},
@@ -21,7 +25,7 @@ REQUIREMENT_TYPES = {
     "brake_decel": {"label": "Electric brake deceleration", "unit": "m/s²", "op": ">=", "fields": COMMON + ["v_kmh"]},
 }
 
-FIELD_LABELS = {"load": "Load case", "mode": "Mode", "gradient_permil": "Gradient (‰)",
+FIELD_LABELS = {"load": "Load case", "mode": "Mode", "power_source": "Power source condition", "gradient_permil": "Gradient (‰)",
                 "traction_fraction": "Traction available (p.u.)", "vehicles": "Vehicles in multiple traction",
                 "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)", "v_kmh": "Speed (km/h)",
                 "distance_m": "Distance (m)", "v1_kmh": "From (km/h)", "v2_kmh": "To (km/h)"}
@@ -58,8 +62,12 @@ def evaluate(project: dict, req: dict) -> dict:
         # n vehicles coupled (REQ-PERF-056): effort, mass, rotating mass and the whole running resistance are n times
         # those of one vehicle, so accelerations, times, distances and speeds are those of one vehicle. The towed
         # load (REQ-PERF-064) is hauled by all of them: each vehicle is given 1/n of it.
+        src = source_of(req)
         cap = capability(project, str(req.get("load", "AW0")), req.get("mode") or None,
-                         vehicles=n, towed_static_t=ts, towed_dynamic_t=td)
+                         vehicles=n, towed_static_t=ts, towed_dynamic_t=td, source=src)
+        if src in ("ess", "diesel") and cap.P_sources <= 0:          # REQ-PERF-066: say why instead of a result
+            why = "; ".join(cap.source_notes) or ("no traction battery can give power" if src == "ess" else "no genset gives power")
+            return {**_base(req), "error": f"Condition {dict(SOURCES)[src]}: {why}"}
         if t == "acc_initial":
             val = float(cap.acceleration(0.01, g, k))
         elif t == "acc_at_speed":
@@ -77,12 +85,25 @@ def evaluate(project: dict, req: dict) -> dict:
             v = float(req["v_kmh"]) / KMH
             val = float((cap.electric_brake(v) + cap.resistance(v) + cap.grade_force(g)) / cap.m_eq)
     except (KeyError, TypeError, ValueError) as exc:
-        return {**_base(req), "error": f"Missing or invalid data: {exc}"}
+        msg = str(exc)
+        return {**_base(req), "error": msg if msg.startswith("Condition ") else f"Missing or invalid data: {msg}"}
     limit = float(req.get("limit"))
     ok = val >= limit if meta["op"] == ">=" else val <= limit
     margin = ((val - limit) / abs(limit) * 100 * (1 if meta["op"] == ">=" else -1)) if math.isfinite(val) and limit else None
-    return {**_base(req), "value": val if math.isfinite(val) else None, "unit": meta["unit"], "op": meta["op"],
-            "pass": bool(ok and math.isfinite(val)), "margin_pct": margin}
+    out = {**_base(req), "value": val if math.isfinite(val) else None, "unit": meta["unit"], "op": meta["op"],
+           "pass": bool(ok and math.isfinite(val)), "margin_pct": margin}
+    if src != "electric" or req.get("power_source"):
+        out["P_sources_kW"] = None if not math.isfinite(cap.P_sources) else cap.P_sources / 1e3
+        out["source_notes"] = list(cap.source_notes)
+    return out
+
+
+def source_of(req: dict) -> str:
+    """Power source condition of a static requirement (REQ-PERF-066): empty = «electric»."""
+    v = str(req.get("power_source") or "electric").strip().lower()
+    if v not in dict(SOURCES):
+        raise ValueError(f"power source condition «{req.get('power_source')}» is not known (Electric, ESS, Diesel or Hybrid)")
+    return v
 
 
 def traction_fraction(req: dict) -> float:
@@ -107,4 +128,6 @@ def vehicles(item: dict) -> int:
 
 
 def _base(req):
-    return {"id": req.get("id"), "name": req.get("name"), "type": req.get("type"), "limit": req.get("limit")}
+    src = str(req.get("power_source") or "electric").strip().lower()
+    return {"id": req.get("id"), "name": req.get("name"), "type": req.get("type"), "limit": req.get("limit"),
+            "power_source": src, "power_source_label": dict(SOURCES).get(src, src)}

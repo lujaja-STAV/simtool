@@ -23,6 +23,9 @@ const BAT_HELP = {
 
 function batModel(n) { return (n.params || {}).model || null; }
 
+/* REQ-VEH-061: a library list shows the model loaded in the component (the first entry of that name), «—» otherwise. */
+function libChosen(lib, i, name) { return !!name && !lib[i].error && lib.findIndex((x) => !x.error && x.name === name) === i; }
+
 function batField(t, n, key) {
   const p = t.params.find((x) => x.key === key);
   const v = n.params[key] ?? "";
@@ -40,8 +43,8 @@ function batFormHtml(n, t) {
       : '<p class="hint bad">No model loaded: the Performance cases will report it.</p>'}
     <div class="row"><button type="button" class="btn small primary" data-bat="load">Load .yaml model</button>
       ${m ? '<button type="button" class="btn small" data-bat="export">Export…</button><button type="button" class="btn small danger" data-bat="remove">Remove</button>' : ""}</div>
-    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-bat="lib"><option value="">—</option>${lib.map((x) =>
-      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""}>${esc(x.name)}${x.kind ? ` (${esc(x.kind)})` : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}</fieldset>`;
+    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-bat="lib"><option value="">—</option>${lib.map((x, i) =>
+      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && m.name) ? "selected" : ""}>${esc(x.name)}${x.kind ? ` (${esc(x.kind)})` : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}</fieldset>`;
   const fields = (sec) => t.params.filter((p) => p.section === sec).map((p) => p.key).filter((k) => {
     if (sec === "Battery") return !["ns", "np", "state"].includes(k) || (m && m.kind === "cell" && k !== "state");
     if (sec === "Cooling") return k === "cooling" || (BAT_COOLING_FIELDS[P.cooling || "none"] || []).includes(k);
@@ -161,4 +164,34 @@ function batPlotSpec(d, b, k, Y) {
 function batCaseBind(d, redraw) {
   document.querySelectorAll("[data-batY]").forEach((s) => s.onchange = () => { S.ui.batY = s.value; redraw(); });
   (d.batteries || []).forEach((b, k) => { if (!b.error && $(`ip_bat${k}`)) iplotMount(`bat${k}`); });
+}
+
+/* Results of the diesel gensets of one case (REQ-VEH-058, REQ-PERF-065): notch, power and fuel along the run */
+const GEN_Y = [["notch", "Notch", ""], ["P_dc", "Power at the DC link", "kW"], ["fuel_L_h", "Fuel flow", "L/h"], ["fuel_L", "Fuel used", "L"]];
+
+function genCaseHtml(d) {
+  const g = d.gensets;
+  if (!g) return "";
+  const head = '<div class="card-head"><span class="card-title">Diesel gensets</span>';
+  if (g.error) return `<div class="card">${head}</div><p class="hint bad">${esc(g.error)}</p></div>`;
+  const s = g.summary, Y = S.ui.genY || "P_dc";
+  const fact = (a, v) => `<div><span class="k">${esc(a)}</span><span class="v">${v}</span></div>`;
+  const lab = GEN_Y.find((x) => x[0] === Y) || GEN_Y[1];
+  return `<div class="card">${head}<span class="muted">${esc(g.names.join(", "))} · ${esc(g.how)}${g.vehicles > 1 ? ` · one vehicle of ${g.vehicles}` : ""}</span></div>
+    <div class="facts">${fact("Fuel used", fmt(s.fuel_L, 1) + " L" + (g.vehicles > 1 ? ` (train ${fmt(s.fuel_train_L, 1)} L)` : ""))}${fact("Energy at the DC link", fmt(s.E_dc_kWh, 1) + " kWh")}
+      ${fact("Specific fuel", s.L_per_kWh != null ? fmt(s.L_per_kWh, 3) + " L/kWh" : "—")}${fact("Highest notch used", String(s.notch_max))}
+      ${fact("Maximum power", fmt(s.P_max_kW, 0) + " kW")}${fact("Rated (highest notch)", fmt(s.P_rated_kW, 0) + " kW")}${fact("Not supplied", fmt(s.E_not_supplied_kWh, 2) + " kWh")}</div>
+    ${g.notes.length ? `<ul class="bad-list">${g.notes.map((x) => `<li class="bad-text">⚠ ${esc(x)}</li>`).join("")}</ul>` : '<p class="hint">No warnings.</p>'}
+    <div class="table-wrap"><table class="table compact"><thead><tr><th>Notch</th>${g.per_notch.map((x) => `<th class="num">${x.notch}</th>`).join("")}</tr></thead><tbody>
+      <tr><td>Time (s)</td>${g.per_notch.map((x) => `<td class="num">${fmt(x.time_s, 0)}</td>`).join("")}</tr>
+      <tr><td>Fuel (L)</td>${g.per_notch.map((x) => `<td class="num">${fmt(x.fuel_L, 2)}</td>`).join("")}</tr></tbody></table></div>
+    ${g.strategy && g.series.state ? stCaseHtml(g, "g") : ""}
+    <div class="plot-ctl"><label class="field"><span>Quantity (against time)</span><select data-genY="1">${GEN_Y.map(([a, l]) => `<option value="${a}" ${a === Y ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    <div class="card-body">${iplotHtml({ id: "gen", title: `${d.case.id} gensets ${lab[1]}`, series: [{ name: lab[1], x: g.series.t, y: g.series[Y], width: 1.8 }],
+      xlabel: "Time (s)", ylabel: `${lab[1]}${lab[2] ? ` (${lab[2]})` : ""}`, zeroY: true, legend: false, height: 300 })}</div></div>`;
+}
+
+function genCaseBind(d, redraw) {
+  document.querySelectorAll("[data-genY]").forEach((s) => s.onchange = () => { S.ui.genY = s.value; redraw(); });
+  if (d.gensets && !d.gensets.error && $("ip_gen")) iplotMount("gen");
 }

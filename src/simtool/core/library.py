@@ -14,8 +14,14 @@ Port kinds (what can be connected to what):
 
 Parameter kinds: ``number`` (default), ``axle`` / ``bogie`` / ``car`` (chosen
 from the vehicle layout), ``table`` (rows of numbers, e.g. a datasheet curve),
-``text``, ``choice`` (one of ``options``) and ``modtable`` (modulation table of a
+``text``, ``choice`` (one of ``options``), ``notches`` (notch table of a diesel engine) and ``modtable`` (modulation table of a
 motor converter by fundamental frequency, REQ-HARM-028).
+
+Port sides: ``l``/``t`` are inputs and ``r``/``b`` outputs, in the direction of the power in traction (from the line,
+the diesel or the battery towards the wheels; REQ-VEH-060). The diagram draws inputs on top and outputs below; a
+component can be rotated in steps of 90° (``rotation`` of the node, REQ-VEH-059). ``rotation`` of a type is the
+rotation of a new component of that type: the sources that sit under the DC link (ESC, traction battery and the
+diesel genset) feed it upwards, so they start rotated 180°.
 """
 from __future__ import annotations
 
@@ -30,6 +36,10 @@ ETA = _p("efficiency", "Efficiency", "p.u.", 0.97)
 HFC = "Harmonics: converter"
 HFM = "Harmonics: equivalent circuit"
 CAR = _p("car", "Car (empty = from its connections)", "", "", "car")
+
+#: Generic, illustrative notch table of a diesel engine (REQ-VEH-055): [notch, speed rpm, shaft power kW, fuel L/h]
+DEFAULT_NOTCHES = [[0, 700, 0, 10], [1, 900, 100, 32], [2, 1000, 190, 52], [3, 1100, 280, 73], [4, 1250, 380, 96],
+                   [5, 1400, 480, 120], [6, 1550, 580, 144], [7, 1700, 670, 166], [8, 1800, 750, 186]]
 
 #: Traction battery (REQ-VEH-040…043): what the user enters outside the model file. The model itself (``params.model``,
 #: the whole file of Appendix A) is copied into the component by «Load .yaml model». The cooling data have no default.
@@ -165,8 +175,8 @@ ARCHITECTURE = [
      "ports": [{"id": "lv", "side": "l", "kind": "lv"}],
      "params": [_p("U_nom_V", "Nominal voltage", "V", 110), _p("C_Ah", "Capacity", "Ah", 160)]},
     # ESC (REQ-VEH-048): always between a traction battery and the DC link; a connection box (direct) or an ESC chopper
-    {"type": "esc", "label": "ESC (battery converter)", "category": "Conversion", "color": "#12866B",
-     "ports": [{"id": "bat", "side": "r", "kind": "dc"}, {"id": "dc", "side": "l", "kind": "dc"}],
+    {"type": "esc", "label": "ESC (battery converter)", "category": "Conversion", "color": "#12866B", "rotation": 180,
+     "ports": [{"id": "bat", "side": "l", "kind": "dc"}, {"id": "dc", "side": "r", "kind": "dc"}],
      "params": [_p("type", "Type", "", "chopper", "choice", options=[["chopper", "ESC chopper"], ["connection_box", "Connection box"]]),
                 _p("P_kW", "Rated power", "kW", 300, show_if={"type": "chopper"}),
                 _p("efficiency", "Efficiency", "p.u.", 0.98, show_if={"type": "chopper"}),
@@ -175,15 +185,29 @@ ARCHITECTURE = [
                 _p("U_bat_max_V", "Battery voltage window, maximum (empty: none)", "V", None, show_if={"type": "chopper"}),
                 _p("I_rated_A", "Rated current (empty: not checked)", "A", None, show_if={"type": "connection_box"}),
                 _p("R_mohm", "Resistance (contactors, fuses, busbars)", "mΩ", 0, show_if={"type": "connection_box"})]},
-    {"type": "traction_battery", "label": "Traction battery", "category": "Conversion", "color": "#12866B",
-     "ports": [{"id": "dc", "side": "l", "kind": "dc"}],
+    {"type": "traction_battery", "label": "Traction battery", "category": "Conversion", "color": "#12866B", "rotation": 180,
+     "ports": [{"id": "dc", "side": "r", "kind": "dc"}],
      "params": TRACTION_BATTERY_PARAMS},
+    # Diesel genset (REQ-VEH-055…057): diesel engine → traction generator → generator converter → DC link
+    {"type": "diesel_engine", "label": "Diesel engine", "category": "Diesel", "color": "#8A5A12", "rotation": 180,
+     "ports": [{"id": "shaft", "side": "r", "kind": "mech"}],
+     "params": [_p("notches", "Notches", "", DEFAULT_NOTCHES, "notches", columns=["notch", "speed rpm", "power kW", "fuel L/h"],
+                   help="One row per notch, from notch 0 (idle, power 0) to the highest: notch, engine speed (rpm), "
+                        "power at the shaft (kW) and fuel consumption at that point (L/h).")]},
+    {"type": "traction_generator", "label": "Traction generator", "category": "Diesel", "color": "#8A5A12", "rotation": 180,
+     "ports": [{"id": "shaft", "side": "l", "kind": "mech"}, {"id": "ac", "side": "r", "kind": "ac3"}],
+     "params": [_p("P_kW", "Rated power", "kW", 700), _p("n_rated_rpm", "Rated speed", "rpm", 1800),
+                _p("efficiency", "Efficiency (fixed)", "p.u.", 0.95)]},
+    {"type": "generator_converter", "label": "Generator converter", "category": "Diesel", "color": "#8A5A12", "rotation": 180,
+     "ports": [{"id": "ac", "side": "l", "kind": "ac3"}, {"id": "dc", "side": "r", "kind": "dc"}],
+     "params": [_p("P_kW", "Rated power", "kW", 700), ETA]},
 ]
 
 for _c in ARCHITECTURE:                 # where it is installed (car columns of the diagram, REQ-ARCH-015)
     if _c["type"] in ("lv_distribution",
                       "transformer", "line_converter", "line_filter", "dc_link", "traction_inverter",
-                      "brake_chopper", "brake_resistor", "battery_charger", "battery", "traction_battery", "esc"):
+                      "brake_chopper", "brake_resistor", "battery_charger", "battery", "traction_battery", "esc",
+                      "diesel_engine", "traction_generator", "generator_converter"):
         _c["params"].append(CAR)
 
 ELECTRIC_KINDS = {"hv", "dc", "ac", "ac3"}

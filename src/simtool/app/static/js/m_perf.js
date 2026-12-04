@@ -95,6 +95,9 @@ async function perfExcel() {
   if (b) download(b, "performance.xlsx");
 }
 
+/* Power source condition of a static requirement (REQ-PERF-066) */
+const PS_SOURCES = [["electric", "Electric"], ["ess", "ESS"], ["diesel", "Diesel"], ["hybrid", "Hybrid"]];
+
 function perfStaticTable() {
   const T = S.lib.perf_requirement_types;
   const reqs = S.project.performance.requirements;
@@ -105,9 +108,10 @@ function perfStaticTable() {
     if (!used) return `<td class="na">—</td>`;
     if (key === "load") return `<td><select data-ps="${i}|load">${opt(vehLoads(), r.load)}</select></td>`;
     if (key === "mode") return `<td><select data-ps="${i}|mode" style="max-width:170px">${opt(modeOpts(), r.mode)}</select></td>`;
+    if (key === "power_source") return `<td><select data-ps="${i}|power_source" style="min-width:96px;max-width:150px" title="Sources that feed the train in this check (REQ-PERF-066)">${opt(PS_SOURCES, r.power_source || "electric")}</select></td>`;
     return `<td><input type="text" data-ps="${i}|${key}" value="${esc(r[key] ?? "")}" style="${w}"></td>`;
   };
-  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Type</th><th>Load</th><th>Mode</th><th>Grad. ‰</th><th title="Traction available: share of the motors that pull, 0–1">Traction (p.u.)</th><th title="Vehicles coupled in multiple traction">Vehicles</th><th title="Mass of the towed load (static: gradients and curves)">Towed static (t)</th><th title="Towed mass with the rotating inertia (empty = the static mass)">Towed dynamic (t)</th><th>v (km/h)</th><th>v₁</th><th>v₂</th><th>Dist. (m)</th>
+  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Type</th><th>Load</th><th>Mode</th><th title="Power source condition: the sources that feed the train in this check (Electric, ESS, Diesel or Hybrid)">Source</th><th>Grad. ‰</th><th title="Traction available: share of the motors that pull, 0–1">Traction (p.u.)</th><th title="Vehicles coupled in multiple traction">Vehicles</th><th title="Mass of the towed load (static: gradients and curves)">Towed static (t)</th><th title="Towed mass with the rotating inertia (empty = the static mass)">Towed dynamic (t)</th><th>v (km/h)</th><th>v₁</th><th>v₂</th><th>Dist. (m)</th>
       <th>Criterion</th><th class="num">Value</th><th class="num">Margin</th><th>Result</th><th></th></tr></thead><tbody>` +
     reqs.map((r, i) => {
       const t = T[r.type] || { unit: "", op: "" };
@@ -115,18 +119,18 @@ function perfStaticTable() {
       return `<tr><td><input type="text" data-ps="${i}|id" value="${esc(r.id)}" style="width:62px"></td>
         <td><input type="text" data-ps="${i}|name" value="${esc(r.name)}" style="min-width:170px"></td>
         <td><select data-ps="${i}|type" style="min-width:150px;max-width:170px">${opt(Object.entries(T).map(([k, x]) => [k, x.label]), r.type)}</select></td>
-        ${cell(r, i, "load")}${cell(r, i, "mode")}${cell(r, i, "gradient_permil", "width:52px")}${cell(r, i, "traction_fraction", "width:52px")}${cell(r, i, "vehicles", "width:40px")}${cell(r, i, "towed_static_t", "width:62px")}${cell(r, i, "towed_dynamic_t", "width:62px")}${cell(r, i, "v_kmh", "width:52px")}${cell(r, i, "v1_kmh", "width:52px")}${cell(r, i, "v2_kmh", "width:52px")}${cell(r, i, "distance_m", "width:60px")}
+        ${cell(r, i, "load")}${cell(r, i, "mode")}${cell(r, i, "power_source")}${cell(r, i, "gradient_permil", "width:52px")}${cell(r, i, "traction_fraction", "width:52px")}${cell(r, i, "vehicles", "width:40px")}${cell(r, i, "towed_static_t", "width:62px")}${cell(r, i, "towed_dynamic_t", "width:62px")}${cell(r, i, "v_kmh", "width:52px")}${cell(r, i, "v1_kmh", "width:52px")}${cell(r, i, "v2_kmh", "width:52px")}${cell(r, i, "distance_m", "width:60px")}
         <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} <input type="text" data-ps="${i}|limit" value="${esc(r.limit)}" style="width:58px"> ${esc(t.unit)}</td>
         <td class="num">${e && !e.error ? fmt(e.value, t.unit === "s" || t.unit === "m" ? 1 : 2) : "—"}</td>
         <td class="num">${e && e.margin_pct != null ? (e.margin_pct > 0 ? "+" : "") + fmt(e.margin_pct, 1) + " %" : "—"}</td>
-        <td>${e ? (e.error ? `<span class="tag bad" title="${esc(e.error)}">Error</span>` : badge(e.pass)) : badge(null)}</td>
+        <td>${e ? (e.error ? `<span class="tag bad" title="${esc(e.error)}">Error</span>` : badge(e.pass)) : badge(null)}${e && !e.error && e.P_sources_kW != null ? ` <span class="muted" title="Power of the sources of the condition at the DC link that limits the effort">${fmt(e.P_sources_kW, 0)} kW</span>` : ""}</td>
         <td><button type="button" class="btn small danger" data-psdel="${i}" aria-label="Delete ${esc(r.id)}">×</button></td></tr>`;
     }).join("") + "</tbody>";
   $("psTable").querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
     const [i, k] = inp.dataset.ps.split("|");
     const r = reqs[Number(i)];
-    r[k] = ["id", "name", "type", "load", "mode"].includes(k) ? inp.value : scalar(inp.value, r[k]);
-    if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : 0;
+    r[k] = ["id", "name", "type", "load", "mode", "power_source"].includes(k) ? inp.value : scalar(inp.value, r[k]);
+    if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : 0;
     markDirty("perf");
     perfStaticEval();
   }));
@@ -157,7 +161,8 @@ function routeFacts(t) {
     ${fact("Length", fmt(len / 1000, 2) + " km")}${fact("Stations", String(st.length - nLight - nCross))}${fact("Traffic lights", String(nLight))}${fact("Crossings", String(nCross))}
     ${fact("Steepest up / down", g.length ? `${fmt(Math.max(0, ...g), 1)} / ${fmt(Math.min(0, ...g), 1)} ‰` : "—")}
     ${fact("Speed limits", vl.length ? `${fmt(Math.min(...vl), 0)}–${fmt(Math.max(...vl), 0)} km/h` : "—")}${fact("Curves", String((t.curves || []).length))}
-    ${fact("Timetable (from start)", sched ? mmss(sched) : "—")}</div></div>`;
+    ${fact("Timetable (from start)", sched ? mmss(sched) : "—")}
+    ${fact("Without catenary", (t.no_catenary || []).length ? t.no_catenary.map(([a, b]) => `${fmt(a / 1000, 2)}–${fmt(b / 1000, 2)} km`).join(", ") : "none")}</div></div>`;
 }
 
 page("perf.lines", {
@@ -215,17 +220,17 @@ page("perf.lines", {
 });
 
 /* ================================================================== simulation cases */
-const CASE_MAIN = ["track", "from_station", "to_station", "load", "mode", "driving", "braking", "stop_traffic_lights", "stop_crossings"];
+const CASE_MAIN = ["track", "from_station", "to_station", "load", "mode", "power_source", "driving", "braking", "stop_traffic_lights", "stop_crossings"];
 const CASE_BOOL = ["stop_traffic_lights", "stop_crossings"];
-const CASE_SHORT = { stop_traffic_lights: "Stops at lights", stop_crossings: "Stops at crossings", from_station: "From", to_station: "To" };
+const CASE_SHORT = { stop_traffic_lights: "Stops at lights", stop_crossings: "Stops at crossings", from_station: "From", to_station: "To", power_source: "Source" };
 const CASE_GROUPS = [
-  ["Operation", ["track", "from_station", "to_station", "load", "mode", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "stop_traffic_lights", "stop_crossings"]],
+  ["Operation", ["track", "from_station", "to_station", "load", "mode", "power_source", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "stop_traffic_lights", "stop_crossings"]],
   ["Driving", ["driving", "scheduled_strategy", "a_max_mps2", "decel_mps2", "jerk_mps3"]],
   ["Braking", ["braking", "regen_fraction", "blending"]],
   ["Line", ["U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A", "I_pantograph_max_A"]],
   ["Auxiliaries and calculation", ["aux_mode", "aux_P_kW", "aux_k", "dx_m"]],
   ["Thermal", ["thermal_repeat", "thermal_cycles", "thermal_duration_h"]],
-  ["Energy management", ["energy_strategy", "no_catenary_km"]],      // REQ-VEH-053
+  ["Energy management (Hybrid)", ["energy_strategy", "no_catenary_km"]],      // REQ-VEH-053, REQ-PERF-065
 ];
 
 function caseInput(c, i, k, compact = false) {
@@ -234,7 +239,8 @@ function caseInput(c, i, k, compact = false) {
   if (CASE_BOOL.includes(k)) return `<input type="checkbox" data-cs="${i}|${k}" ${v === false || v === "false" ? "" : "checked"} aria-label="${esc(S.lib.case_fields[k])}">`;
   const dis = (k === "scheduled_strategy" && (c.driving ?? D.driving) !== "scheduled") || (k === "regen_fraction" && (c.braking ?? D.braking) !== "regenerative")
     || (k === "aux_k" && (c.aux_mode ?? D.aux_mode) !== "variable")
-    || (k === "thermal_cycles" && c.thermal_repeat !== "cycles") || (k === "thermal_duration_h" && c.thermal_repeat !== "duration") ? "disabled" : "";
+    || (k === "thermal_cycles" && c.thermal_repeat !== "cycles") || (k === "thermal_duration_h" && c.thermal_repeat !== "duration")
+    || (k === "energy_strategy" && (c.power_source ?? D.power_source) !== "hybrid") ? "disabled" : "";
   const stationsOf = () => {                  // stations of the case's route, in order (REQ-PERF-044)
     const t = perfTracks().find((x) => x.id === (c.track || "")) || perfTracks()[0];
     const names = t ? (t.stops || []).filter((x) => x[2] === "station").map((x) => String(x[1])) : [];
@@ -243,7 +249,8 @@ function caseInput(c, i, k, compact = false) {
   };
   const list = k === "from_station" || k === "to_station" ? stationsOf() : k === "track" ? perfTracks().map((t) => [t.id, t.name]) : k === "load" ? vehLoads() : k === "mode" ? modeOpts()
     : k === "energy_strategy" ? [["", "None (battery follows its share)"], ...vehStrategies().map((x) => [x.name, x.name]),
-      ...(v && !vehStrategies().some((x) => x.name === v) ? [[v, `${v} (not in the project)`]] : [])] : Ch[k];
+      ...(v && !vehStrategies().some((x) => x.name === v) ? [[v, `${v} (not in the project)`]] : [])]
+    : k === "power_source" && compact ? Ch[k].map(([a, l]) => [a, l.replace(/ \(.*\)$/, "")]) : Ch[k];
   const st = compact ? (list ? "max-width:190px" : "width:56px") : "";
   if (list) return `<select data-cs="${i}|${k}" style="${st}" ${dis}>${opt(list, v)}</select>`;
   return `<input type="text" data-cs="${i}|${k}" value="${esc(v ?? "")}" style="${st}" ${dis}>`;
@@ -268,7 +275,7 @@ page("perf.cases", {
     if (sel) {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
         <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset><legend>${esc(g)}</legend>${ks.map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}</fieldset>`).join("")}</div>
-        <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit).</div></div>`;
+        <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
     el.querySelectorAll("[data-csrow]").forEach((r) => r.addEventListener("click", (ev) => {
       if (ev.target.closest("input,select,button")) return;
@@ -291,7 +298,7 @@ page("perf.cases", {
         if (a >= b) toast("«From» must come before «To»: this case is not valid and will not run", true);
       }
       markDirty("perf");
-      if (["driving", "braking", "aux_mode", "id", "name", "track", "thermal_repeat"].includes(k) || Number(i) !== S.ui.csSel) { S.ui.csSel = Number(i); refresh(); }
+      if (["driving", "braking", "aux_mode", "id", "name", "track", "thermal_repeat", "power_source"].includes(k) || Number(i) !== S.ui.csSel) { S.ui.csSel = Number(i); refresh(); }
     }));
     el.querySelectorAll("[data-csmove]").forEach((b) => b.onclick = (ev) => {   // REQ-PERF-043
       ev.stopPropagation();
@@ -396,10 +403,11 @@ function perfResultsHtml(r) {
   const ok = r.cases.filter((c) => !c.error);
   const f = ok.find((c) => c.id === r.focus) || ok[0];
   let h = `<div class="card"><div class="card-head primary"><span class="card-title">Summary of all cases</span><span class="muted">${ok.length} of ${r.cases.length} run without errors · click a row to analyse it</span></div><div class="table-wrap"><table class="table">
-    <thead><tr><th>Case</th><th>Route</th><th>Load</th><th>Mode</th><th class="num">Running time</th><th class="num">Total time</th><th class="num">Commercial speed</th>
+    <thead><tr><th>Case</th><th>Route</th><th>Load</th><th>Mode</th><th>Source</th><th class="num">Running time</th><th class="num">Total time</th><th class="num">Commercial speed</th>
       <th class="num">Timetable</th><th class="num">Net energy (kWh)</th><th class="num">kWh/km</th><th class="num">Regenerated</th><th class="num">Friction</th><th class="num">I max (A)</th><th class="num">RMS effort (kN)</th></tr></thead><tbody>
-    ${r.cases.map((c) => c.error ? `<tr><td><b>${esc(c.id)}</b> ${esc(c.name || "")}</td><td colspan="13" class="bad-text">${esc(c.error)}</td></tr>`
+    ${r.cases.map((c) => c.error ? `<tr><td><b>${esc(c.id)}</b> ${esc(c.name || "")}</td><td colspan="14" class="bad-text">${esc(c.error)}</td></tr>`
       : `<tr class="click ${f && c.id === f.id ? "sel" : ""}" data-prfocus="${esc(c.id)}"><td class="nowrap"><b>${esc(c.id)}</b> <span class="ell muted" title="${esc(c.name || "")}">${esc(c.name || "")}</span></td><td class="nowrap">${esc(c.track_name)}</td><td>${esc(c.load)}</td><td><span class="ell" style="max-width:150px" title="${esc(c.mode)}">${esc(c.mode)}</span></td>
+        <td class="nowrap" title="${esc(c.power_source_label || "")}">${esc((c.power_source_label || "Hybrid").replace(/ \(.*\)$/, ""))}</td>
         <td class="num">${mmss(c.time_running_s)}</td><td class="num">${mmss(c.time_total_s)}</td><td class="num">${fmt(c.v_commercial_kmh, 1)} km/h</td>
         <td class="num">${c.scheduled_sections ? (c.late_sections ? `<span class="tag bad">${c.late_sections} late · +${fmt(c.max_delay_s, 0)} s</span>` : '<span class="tag ok">on time</span>') : "—"}</td>
         <td class="num">${fmt(c.E_line_net_kWh, 1)}</td><td class="num">${fmt(c.kWh_per_km, 2)}</td><td class="num">${fmt(c.E_regenerated_kWh, 1)}</td><td class="num">${fmt(c.E_friction_kWh, 1)}</td>
@@ -409,24 +417,29 @@ function perfResultsHtml(r) {
 }
 
 const PR_Y = [["v", "Speed and speed limit"], ["a", "Acceleration"], ["F", "Total effort"], ["F_trac", "Traction effort"], ["F_el", "Electric brake effort"],
-  ["F_fric", "Friction brake effort"], ["P_line", "Line power"], ["I_line", "Line current"], ["E", "Net energy from the line"], ["grad", "Gradient"], ["t", "Time"], ["x", "Distance"]];
+  ["F_fric", "Friction brake effort"], ["P_line", "Line power"], ["I_line", "Line current"], ["E", "Net energy from the line"],
+  ["P_sources", "Power asked from the sources"], ["grad", "Gradient"], ["t", "Time"], ["x", "Distance"]];
 const PR_X = [["t", "Time"], ["x", "Distance"], ["v", "Speed"]];
 
 function perfCaseHtml(r) {
   const d = r.detail, c = d.case;
   const X = S.ui.prX || "t", Y = S.ui.prY || "v";
   const fact = (k, v) => `<div><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
-  return `<div class="case-title"><h2>${esc(c.id)} · ${esc(c.name || "")}</h2><span class="muted">${esc(c.track_name)} · ${esc(c.load)} · ${esc(c.mode)}${(c.vehicles || 1) > 1 ? ` · ${c.vehicles} vehicles coupled` : ""} · ${fmt(c.mass_t, 1)} t · ${c.n_motors_traction} of ${c.n_motors} motors pulling</span></div>
+  return `<div class="case-title"><h2>${esc(c.id)} · ${esc(c.name || "")}</h2><span class="muted">${esc(c.track_name)} · ${esc(c.load)} · ${esc(c.mode)} · ${esc(c.power_source_label || "Hybrid")}${(c.vehicles || 1) > 1 ? ` · ${c.vehicles} vehicles coupled` : ""} · ${fmt(c.mass_t, 1)} t · ${c.n_motors_traction} of ${c.n_motors} motors pulling</span></div>
     <div class="card"><div class="facts">${fact("Running time", mmss(c.time_running_s))}${fact("Total time (with dwells)", mmss(c.time_total_s))}${fact("Commercial speed", fmt(c.v_commercial_kmh, 1) + " km/h")}
       ${fact("Maximum speed", fmt(c.v_max_kmh, 1) + " km/h")}${fact("Net energy", fmt(c.E_line_net_kWh, 1) + " kWh")}${fact("Specific energy", fmt(c.kWh_per_km, 2) + " kWh/km")}
       ${fact("Regenerated to the line", fmt(c.E_regenerated_kWh, 1) + " kWh")}${fact("Rheostatic", fmt(c.E_rheostatic_kWh, 1) + " kWh")}${fact("Friction brake", fmt(c.E_friction_kWh, 1) + " kWh")}
       ${fact("Auxiliaries", fmt(c.E_aux_kWh, 1) + " kWh")}${fact("Max line current", fmt(c.I_line_max_A, 0) + " A")}${fact("Max pantograph current", fmt(c.I_pantograph_max_A, 0) + " A" + (c.I_limit_A ? ` / ${fmt(c.I_limit_A, 0)}` : ""))}
-      ${fact("RMS effort", fmt(c.F_rms_kN, 1) + " kN")}${fact("Timetable", c.scheduled_sections ? (c.late_sections ? `${c.late_sections} late` : "on time") : "—")}</div></div>
+      ${fact("RMS effort", fmt(c.F_rms_kN, 1) + " kN")}${fact("Timetable", c.scheduled_sections ? (c.late_sections ? `${c.late_sections} late` : "on time") : "—")}
+      ${fact("Power source", esc((c.power_source_label || "Hybrid").replace(/ \(.*\)$/, "")))}${fact("Energy from the sources", fmt(c.E_sources_in_kWh, 1) + " kWh")}
+      ${c.P_sources_kW != null ? fact("Power of the sources", fmt(c.P_sources_kW, 0) + " kW") : ""}
+      ${(d.no_catenary_km || []).length ? fact("Without catenary", d.no_catenary_km.map(([a, b]) => `${fmt(a, 2)}–${fmt(b, 2)} km`).join(", ")) : ""}</div>
+      ${(d.notes || []).length ? `<ul class="bad-list">${d.notes.map((x) => `<li class="bad-text">⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}</div>
     <div class="card"><div class="card-head"><span class="card-title">Plot</span><span class="muted">Choose the quantity on each axis</span></div>
       <div class="plot-ctl"><label class="field"><span>X axis</span><select id="prX">${PR_X.map(([k, l]) => `<option value="${k}" ${k === X ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="field"><span>Y axis</span><select id="prY">${PR_Y.filter(([k]) => k !== X).map(([k, l]) => `<option value="${k}" ${k === Y ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <div class="card-body">${iplotHtml(perfPlotSpec(d, X, Y))}</div></div>
-    ${batCaseHtml(d)}
+    ${batCaseHtml(d)}${genCaseHtml(d)}
     <div class="grid-2"><div class="card"><div class="card-head"><span class="card-title">Arrival at each station</span><span class="muted">Timetable and actual, from the departure at the first station</span></div><div class="table-wrap"><table class="table">
       <thead><tr><th>Stop</th><th class="num">Scheduled</th><th class="num">Arrival</th><th class="num">Difference</th><th class="num">Departure</th><th class="num">Dwell (s)</th></tr></thead><tbody>
       ${d.arrivals.map((a) => `<tr><td><b>${esc(a[0])}</b></td><td class="num">${esc(a[1])}</td><td class="num">${esc(a[2])}</td>
@@ -458,7 +471,11 @@ function perfCaseBind() {
   if ($("prX")) { $("prX").onchange = upd; $("prY").onchange = upd; }
   if ($("ip_perfcase")) iplotMount("perfcase");
   const c = S.cache["perf.results"];
-  if (c && c.data && c.data.detail) batCaseBind(c.data.detail, () => { $("prCase").innerHTML = perfCaseHtml(c.data); perfCaseBind(); });
+  if (c && c.data && c.data.detail) {
+    const redraw = () => { $("prCase").innerHTML = perfCaseHtml(c.data); perfCaseBind(); };
+    batCaseBind(c.data.detail, redraw);
+    genCaseBind(c.data.detail, redraw);
+  }
 }
 
 /* ================================================================== report revisions (REQ-PERF-048) */

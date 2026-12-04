@@ -23,14 +23,18 @@ def find_track(project: dict, track_id: str | None) -> dict:
 def run_case(project: dict, case: dict) -> dict:
     c = case_settings(case)
     cap = capability(project, str(c["load"]), c.get("mode"), c["adhesion_traction"], c["adhesion_brake"],
-                     c["vehicles"], c["towed_static_t"], c["towed_dynamic_t"])          # REQ-PERF-064
+                     c["vehicles"], c["towed_static_t"], c["towed_dynamic_t"],          # REQ-PERF-064
+                     source=c["power_source"])                                          # REQ-PERF-065
     track = find_track(project, c.get("track"))
     track, part = route_part(track, c.get("from_station"), c.get("to_station"))     # REQ-PERF-044
+    from ..battery.run import precheck
+    precheck(project, c)                                                             # strategy errors first
     res = simulate(cap, track, c)
     res["case"] = {"id": case.get("id"), "name": case.get("name"), "track": track["id"],
                    "track_name": track["name"] + (f" ({part})" if part else ""), "range": part,
                    "load": c["load"], "mode": cap.mode.get("name", c.get("mode")), "vehicles": c["vehicles"],
-                   "towed_static_t": c["towed_static_t"], "towed_dynamic_t": c["towed_dynamic_t"]}
+                   "towed_static_t": c["towed_static_t"], "towed_dynamic_t": c["towed_dynamic_t"],
+                   "power_source": c["power_source"], "power_source_label": res["summary"]["power_source_label"]}
     # motors that pull and brake in this mode, for the thermal load profile (REQ-THERM-010)
     ds = [d for d, _ in cap.drives_tr] or [d for d, _ in cap.drives_all]
     brake = {d.id for d, _ in cap.drives_rg + cap.drives_rh}
@@ -42,7 +46,7 @@ def run_case(project: dict, case: dict) -> dict:
                         "brake_ids": sorted(brake)}
     # traction batteries of the architecture, calculated after the run (REQ-VEH-044); wrong inputs stop the case
     from ..battery.run import of_case
-    res["batteries"] = of_case(project, res, c)          # c: energy strategy of the case (REQ-VEH-053)
+    res["batteries"], res["gensets"] = of_case(project, res, c, cap)     # strategy and condition of the case
     return res
 
 
@@ -60,7 +64,8 @@ def run_cases(project: dict, ids: list[str] | None = None) -> list[dict]:
 
 
 SUMMARY_COLUMNS = [
-    ("id", "Case"), ("name", "Name"), ("track_name", "Route"), ("load", "Load"), ("mode", "Mode"), ("vehicles", "Vehicles"),
+    ("id", "Case"), ("name", "Name"), ("track_name", "Route"), ("load", "Load"), ("mode", "Mode"),
+    ("power_source_label", "Power source"), ("vehicles", "Vehicles"),
     ("time_running_s", "Running time (hh:mm:ss)"), ("time_total_s", "Total time (hh:mm:ss)"), ("v_commercial_kmh", "Commercial speed (km/h)"),
     ("late_sections", "Late sections"), ("max_delay_s", "Max delay (hh:mm:ss)"), ("E_line_net_kWh", "Net line energy (kWh)"),
     ("kWh_per_km", "kWh/km"), ("E_regenerated_kWh", "Regenerated (kWh)"), ("E_rheostatic_kWh", "Rheostatic (kWh)"),
@@ -168,9 +173,9 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     cset = {c.get("id"): case_settings(c) for c in (project.get("performance") or {}).get("cases") or []}
     from .run import CHOICES
     ch = lambda k, v: dict(CHOICES.get(k, [])).get(v, v)            # noqa: E731
-    rep.table(["Case", "Name", "Route", "Load", "Mode", "Vehicles", "Driving", "Electric brake"],   # REQ-PERF-060/056
+    rep.table(["Case", "Name", "Route", "Load", "Mode", "Power source", "Vehicles", "Driving", "Electric brake"],   # REQ-PERF-060/056/065
               [[r["case"]["id"], r["case"].get("name") or "", r["case"]["track_name"], r["case"]["load"], r["case"]["mode"],
-                str(r["case"].get("vehicles") or 1),
+                r["case"].get("power_source_label") or "", str(r["case"].get("vehicles") or 1),
                 ch("driving", cset.get(r["case"]["id"], {}).get("driving", "")) + (
                     f" ({ch('scheduled_strategy', cset[r['case']['id']].get('scheduled_strategy'))})"
                     if cset.get(r["case"]["id"], {}).get("driving") == "scheduled" else ""),
@@ -290,7 +295,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     # 6 ------------------------------------------------------------------ simulation overview
     rep.section("Simulation overview")
     rep.text(["Settings of every simulation case, one column per case. The units are given with each setting."])
-    keys = ["track", "load", "mode", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
+    keys = ["track", "load", "mode", "power_source", "energy_strategy", "no_catenary_km", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
             "regen_fraction", "blending", "U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A",
             "I_pantograph_max_A", "a_max_mps2", "decel_mps2", "jerk_mps3", "aux_mode", "aux_P_kW", "aux_k", "dx_m",
             "stop_traffic_lights", "stop_crossings"]
@@ -317,7 +322,8 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         s = r["summary"]
         rep.subsection(lab)
         n0 = rep._fig + 1
-        rep.text([f"{r['case']['track_name']}, load {r['case']['load']}, mode {r['case']['mode']}. Figures {n0} to "
+        rep.text([f"{r['case']['track_name']}, load {r['case']['load']}, mode {r['case']['mode']}, power source "
+                  f"{r['case'].get('power_source_label', '')}. Figures {n0} to "
                   f"{n0 + 2} show, against time, the speed with the speed limit seen by the vehicle, the efforts at "
                   "the wheel and the catenary power and current; the tables give the key results, the energy and "
                   "the timetable."])
@@ -335,15 +341,25 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
             ["Net energy from the line", f"{s['E_line_net_kWh']:.1f} kWh ({s['kWh_per_km']:.2f} kWh/km)"],
             ["Maximum catenary current / pantograph current",
              f"{s['I_line_max_A']:.0f} A / {s['I_pantograph_max_A']:.0f} A" + (f" (limit {s['I_limit_A']:.0f} A)" if s.get("I_limit_A") else "")],
-            ["Maximum line power", f"{s['P_line_max_kW']:.0f} kW"], ["RMS effort", f"{s['F_rms_kN']:.1f} kN"]],
+            ["Maximum line power", f"{s['P_line_max_kW']:.0f} kW"], ["RMS effort", f"{s['F_rms_kN']:.1f} kN"],
+            ["Power source condition", s.get("power_source_label", "")],
+            ["Energy from the sources (line, batteries, diesel) / returned to them",
+             f"{s.get('E_sources_in_kWh', 0):.1f} / {s.get('E_sources_out_kWh', 0):.1f} kWh"]]
+            + ([["Power the sources can give at the DC link", f"{s['P_sources_kW']:.0f} kW"]] if s.get("P_sources_kW") is not None else [])
+            + ([["Sections without catenary", ", ".join(f"{a / 1e3:.2f}–{b / 1e3:.2f} km" for a, b in r["no_catenary_m"])]]
+               if r.get("no_catenary_m") else []),
             f"Key results of {r['case']['id']}")
         rp = thin_for_plot(r)                      # one point per second, peaks kept (REQ-PERF-058)
         rep.figure(plots.plot_speed_time([(lab, rp)], ""), f"{lab}: speed against time with the speed limit on {t['name']}")
         rep.figure(plots.plot_efforts(rp, ""), f"{lab}: efforts at the wheel against time (traction, electric and "
                                               "friction brake)")
         rep.figure(plots.plot_line(rp, "", s.get("I_limit_A")), f"{lab}: catenary power and current")
+        if r.get("notes"):
+            rep.text(["Notes: " + "; ".join(r["notes"]) + "."])
         for b in r.get("batteries") or []:         # REQ-VEH-044: the battery is calculated after the run
             _battery_report(rep, r, b, lab, thin_for_plot)
+        if r.get("gensets"):                       # REQ-VEH-058, REQ-PERF-065
+            _genset_report(rep, r, r["gensets"], lab)
         rep.table(ARRIVAL_HEAD, arrival_rows(r), f"Arrival at each stop, {r['case']['id']}", sign_col=3)
         rep.table(SECTION_HEAD, section_rows(r), f"Running time between stops: target, actual and difference, {r['case']['id']}", sign_col=5)
     # 8 ------------------------------------------------------------------ thermal validation (REQ-THERM-015)
@@ -392,25 +408,55 @@ def _battery_report(rep, r: dict, b: dict, lab: str, thin) -> None:
     keep = thin({"t": b["t"], "soc": b["soc"], "U": b["U"], "I": b["I"], "T": b["T"], "T_coolant": b["T_coolant"],
                  "v_kmh": np.ones(len(b["t"]))})
     rep.figure(plots.plot_battery(keep, ""), f"{lab}: traction battery {b['name']}, SOC, voltage, current and temperature")
-    st = b.get("strategy")
-    if st is not None:                       # REQ-VEH-052: states, energies and transitions with the SysFD references
-        doc = st.get("sysfd") or {}
-        ref = f" (references to {doc['document']}{', version ' + doc['version'] if doc.get('version') else ''})" if doc.get("document") else ""
-        rep.table(["State", "SysFD", "Time (s)", "Line (kWh)", "Battery out / in (kWh)", "Not supplied (kWh)", "Rheostat (kWh)"],
-                  [[p["state"], p["sysfd"], f"{p['time_s']:.0f}", f"{p['E_line_kWh']:.2f}",
-                    f"{p['E_battery_out_kWh']:.2f} / {p['E_battery_in_kWh']:.2f}", f"{p['E_not_supplied_kWh']:.2f}",
-                    f"{p['E_rheostat_kWh']:.2f}"] for p in st["per_state"]],
-                  f"Energy strategy «{st['name']}», {r['case']['id']}: time and energy per state{ref}")
-        tr = st["transitions"]
-        if tr:
-            keep_tr = tr[:60]
-            rep.table(["Time (s)", "km", "Transition", "From → to", "SysFD", "SOC (%)"],
-                      [[f"{x['t_s']:.1f}", f"{x['x_km']:.2f}", x["id"], f"{x['from']} → {x['to']}", x["sysfd"], f"{x['soc_pct']:.1f}"]
-                       for x in keep_tr],
-                      f"Energy strategy «{st['name']}», {r['case']['id']}: transitions"
-                      + (f" (first {len(keep_tr)} of {len(tr)})" if len(tr) > len(keep_tr) else ""))
-        else:
-            rep.text([f"Energy strategy «{st['name']}»: no transition, the run stays in state {st['initial']}."])
+    if b.get("strategy") is not None:
+        _strategy_report(rep, r, b["strategy"])
+
+
+def _strategy_report(rep, r: dict, st: dict) -> None:
+    """States, energies and transitions with the SysFD references of the energy strategy of a case (REQ-VEH-052)."""
+    doc = st.get("sysfd") or {}
+    ref = f" (references to {doc['document']}{', version ' + doc['version'] if doc.get('version') else ''})" if doc.get("document") else ""
+    diesel = any(p.get("E_diesel_kWh") for p in st["per_state"])
+    rep.table(["State", "SysFD", "Time (s)", "Line (kWh)"] + (["Diesel (kWh) / fuel (L)"] if diesel else [])
+              + ["Battery out / in (kWh)", "Not supplied (kWh)", "Rheostat (kWh)"],
+              [[p["state"], p["sysfd"], f"{p['time_s']:.0f}", f"{p['E_line_kWh']:.2f}"]
+               + ([f"{p.get('E_diesel_kWh', 0):.2f} / {p.get('fuel_L', 0):.2f}"] if diesel else [])
+               + [f"{p['E_battery_out_kWh']:.2f} / {p['E_battery_in_kWh']:.2f}", f"{p['E_not_supplied_kWh']:.2f}",
+                  f"{p['E_rheostat_kWh']:.2f}"] for p in st["per_state"]],
+              f"Energy strategy «{st['name']}», {r['case']['id']}: time and energy per state{ref}")
+    tr = st["transitions"]
+    if tr:
+        keep_tr = tr[:60]
+        rep.table(["Time (s)", "km", "Transition", "From → to", "SysFD", "SOC (%)"],
+                  [[f"{x['t_s']:.1f}", f"{x['x_km']:.2f}", x["id"], f"{x['from']} → {x['to']}", x["sysfd"],
+                    "—" if x.get("soc_pct") is None else f"{x['soc_pct']:.1f}"] for x in keep_tr],
+                  f"Energy strategy «{st['name']}», {r['case']['id']}: transitions"
+                  + (f" (first {len(keep_tr)} of {len(tr)})" if len(tr) > len(keep_tr) else ""))
+    else:
+        rep.text([f"Energy strategy «{st['name']}»: no transition, the run stays in state {st['initial']}."])
+
+
+def _genset_report(rep, r: dict, g: dict, lab: str) -> None:
+    """Diesel gensets of one case in the PDF: how they run, key results, fuel per notch and the plot (REQ-VEH-058)."""
+    if "error" in g:
+        rep.text([f"Diesel gensets: {g['error']}."])
+        return
+    s = g["summary"]
+    rows = [["Gensets", ", ".join(g["names"])], ["How they run", g["how"]],
+            ["Fuel used" + (" (one vehicle / train)" if g["vehicles"] > 1 else ""),
+             f"{s['fuel_L']:.1f} L" + (f" / {s['fuel_train_L']:.1f} L" if g["vehicles"] > 1 else "")],
+            ["Energy at the DC link", f"{s['E_dc_kWh']:.1f} kWh"],
+            ["Specific fuel", "—" if s.get("L_per_kWh") is None else f"{s['L_per_kWh']:.3f} L/kWh"],
+            ["Highest notch used / maximum power", f"{s['notch_max']} / {s['P_max_kW']:.0f} kW (rated {s['P_rated_kW']:.0f} kW)"],
+            ["Traction energy not supplied", f"{s['E_not_supplied_kWh']:.2f} kWh"]]
+    rep.table(["Result", "Value"], rows, f"Diesel gensets, {r['case']['id']}")
+    rep.table(["Notch", "Time (s)", "Fuel (L)"], [[str(x["notch"]), f"{x['time_s']:.0f}", f"{x['fuel_L']:.2f}"] for x in g["per_notch"]],
+              f"Diesel gensets, {r['case']['id']}: time and fuel per notch")
+    if g.get("notes"):
+        rep.text(["Diesel gensets: " + "; ".join(g["notes"]) + "."])
+    rep.figure(plots.plot_genset(g, ""), f"{lab}: diesel gensets, notch, power at the DC link and fuel used")
+    if g.get("strategy") is not None:
+        _strategy_report(rep, r, g["strategy"])
 
 
 def _conditions(req: dict, meta: dict) -> str:
@@ -419,6 +465,10 @@ def _conditions(req: dict, meta: dict) -> str:
     out = [f"load {req.get('load')}"] if "load" in f else []
     if "mode" in f and req.get("mode"):
         out.append(f"mode {req['mode']}")
+    if "power_source" in f:                                                                           # REQ-PERF-066
+        from .static import SOURCES
+        src = str(req.get("power_source") or "electric").lower()
+        out.append(f"source {dict(SOURCES).get(src, src)}")
     if "gradient_permil" in f:
         out.append(f"gradient {req.get('gradient_permil') or 0:g} ‰")
     if "traction_fraction" in f and float(req.get("traction_fraction") if req.get("traction_fraction") not in (None, "") else 1.0) != 1.0:
@@ -471,19 +521,20 @@ def _static_section(rep, project: dict) -> None:
         if q.get("type") in ("acc_initial", "acc_at_speed"):
             key = (q.get("load"), q.get("mode") or None, float(q.get("gradient_permil") or 0),
                    float(q.get("traction_fraction") if q.get("traction_fraction") not in (None, "") else 1.0),
-                   int(float(q.get("vehicles") or 1)), q.get("towed_static_t") or 0, q.get("towed_dynamic_t") or "")
+                   int(float(q.get("vehicles") or 1)), q.get("towed_static_t") or 0, q.get("towed_dynamic_t") or "",
+                   str(q.get("power_source") or "electric").lower())
             groups.setdefault(key, []).append(q)
-    for (load, mode, g, k, nv, ts, td), qs in list(groups.items())[:6]:
+    for (load, mode, g, k, nv, ts, td, src), qs in list(groups.items())[:6]:
         try:
-            cap = capability(project, str(load), mode, vehicles=nv, towed_static_t=ts, towed_dynamic_t=td)
+            cap = capability(project, str(load), mode, vehicles=nv, towed_static_t=ts, towed_dynamic_t=td, source=src)
         except (ValueError, KeyError):
             continue
         v = np.linspace(0, cap.v_max, 200)
         pts = [(float(q.get("v_kmh") or 0.0) if q["type"] == "acc_at_speed" else 0.0, float(q["limit"]), q.get("id"))
                for q in qs]
         rep.figure(plots.plot_requirement_acceleration(v * KMH, cap.acceleration(v, g, k), pts),
-                   f"Acceleration of load {load}, mode {mode or 'default'}, gradient {g:g} ‰, traction {k:g} p.u., with "
-                   "the required values marked")
+                   f"Acceleration of load {load}, mode {mode or 'default'}, gradient {g:g} ‰, traction {k:g} p.u."
+                   + (f", source {src}" if src != "electric" else "") + ", with the required values marked")
 
 
 def vehicle_curves(cap, v_max_kmh: float | None = None) -> dict:
@@ -576,7 +627,8 @@ def section_rows(r: dict) -> list[list]:
 SERIES = {"t": ("Time", "s"), "x": ("Distance", "km"), "v": ("Speed", "km/h"), "vlim": ("Speed limit", "km/h"),
           "a": ("Acceleration", "m/s²"), "F_trac": ("Traction effort", "kN"), "F_el": ("Electric brake effort", "kN"),
           "F_fric": ("Friction brake effort", "kN"), "F": ("Total effort", "kN"), "P_line": ("Line power", "kW"),
-          "I_line": ("Line current", "A"), "E": ("Net energy from the line", "kWh"), "grad": ("Gradient", "‰")}
+          "I_line": ("Line current", "A"), "E": ("Net energy from the line", "kWh"), "grad": ("Gradient", "‰"),
+          "P_sources": ("Power asked from the sources", "kW")}
 
 
 PLOT_STEP_S = 1.0                 # REQ-PERF-058: the PDF plots of the cases, one point per second
@@ -626,7 +678,8 @@ def series(r: dict, max_points: int = 4000) -> dict:
     E = np.concatenate([[0.0], np.cumsum((P[1:] + P[:-1]) / 2 * np.where(dt > 0, dt, 0))]) / 3.6e6
     d = {"t": t, "x": np.asarray(r["x"], float) / 1e3, "v": v, "vlim": np.asarray(r["vlim"], float) * KMH, "a": a,
          "F_trac": r["F_trac"] / 1e3, "F_el": -np.asarray(r["F_el"]) / 1e3, "F_fric": -np.asarray(r["F_fric"]) / 1e3,
-         "F": r["F"] / 1e3, "P_line": P / 1e3, "I_line": r["I_line"], "E": E, "grad": r["grad"]}
+         "F": r["F"] / 1e3, "P_line": P / 1e3, "I_line": r["I_line"], "E": E, "grad": r["grad"],
+         "P_sources": np.asarray(r.get("P_sources", P), float) / 1e3}
     n = len(t)
     idx = np.arange(n)
     if n > max_points:

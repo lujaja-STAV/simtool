@@ -240,6 +240,24 @@ def plot_battery(b: dict, title: str = ""):
     return fig
 
 
+def plot_genset(g: dict, title: str = ""):
+    """Diesel gensets under a run (REQ-VEH-058, REQ-PERF-065): notch, power at the DC link and fuel used."""
+    fig, (a1, a2, a3) = _fig(3, 2.1, 8.2)
+    t = np.asarray(g["t"], float)
+    a1.step(t, g["notch"], where="post", color=C[7], lw=1)
+    a1.set_ylabel("Notch")
+    a2.plot(t, np.asarray(g["P_dc"], float) / 1e3, color=C[1], lw=1)
+    a2.set_ylabel("Power at the DC link (kW)")
+    a3.plot(t, g["fuel_L"], color=C[4], lw=1)
+    a3.set_ylabel("Fuel used (L)")
+    a3.set_xlabel("Time (s)")
+    if len(t):
+        a3.set_xlim(0, float(t.max()))
+    a1.set_title(title, loc="left", fontsize=10, color=INK)
+    fig.tight_layout()
+    return fig
+
+
 def plot_energy(rows: list, title: str = "Energy per case"):
     """rows: (label, summary)."""
     fig, (ax,) = _fig(1, 3.2, 8.2, sharex=False)

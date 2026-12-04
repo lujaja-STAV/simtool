@@ -8,6 +8,8 @@ import numpy as np
 from .model import build, describe_cooling
 
 NOT_LIMITING = "The battery does not limit the tractive effort in this version: it is calculated after the run."
+LIMITING_ESS = ("ESS condition: the power the batteries can give at their initial SOC and temperature (cut by their ESC) "
+                "limits the tractive effort of the run; the battery is then calculated with the power of the run.")
 SERIES = {"t": ("Time", "s"), "P": ("Battery power", "kW"), "P_demand": ("Power demanded", "kW"),
           "U": ("Battery voltage", "V"), "I": ("Battery current", "A"), "soc": ("SOC", "%"),
           "T": ("Cell temperature", "°C"), "T_coolant": ("Coolant temperature", "°C"), "P_loss": ("Losses", "kW"),
@@ -69,6 +71,36 @@ def esc_of(project: dict, node: dict) -> tuple[dict | None, str | None]:
             "I_rated_A": num("I_rated_A", "Rated current", 0)}, None
 
 
+def available_power(project: dict, battery_nodes, charge: bool = False) -> tuple[float, list[dict], list[str]]:
+    """Power the traction batteries can give at the DC link (``charge``: take), at the initial SOC and temperature of
+    each one, cut by the rated power of its ESC chopper (REQ-PERF-065). Returns (W, one entry per battery, problems);
+    a battery that cannot be used is a problem and counts 0 W."""
+    total, rows, problems = 0.0, [], []
+    for n in battery_nodes:
+        name = n.get("name") or n.get("id")
+        p = {k: v for k, v in (n.get("params") or {}).items()}
+        model = p.get("model")
+        if not model:
+            problems.append(f"{name}: no battery model loaded (use «Load .yaml model»)")
+            continue
+        try:
+            esc, problem = esc_of(project, n)
+            if problem:
+                raise ValueError(problem)
+            bat, s = build(model, p, esc)
+        except ValueError as exc:
+            problems.append(f"{name}: {str(exc).removeprefix('Traction battery: ')}")
+            continue
+        P = bat.max_power(s["soc0"], s["T0"], charge)
+        cut = esc["P_W"] if esc and esc["type"] == "chopper" else None
+        if cut is not None:
+            P = min(P, cut)
+        rows.append({"name": name, "P_kW": P / 1e3, "esc_kW": cut / 1e3 if cut is not None else None,
+                     "soc0_pct": s["soc0"] * 100, "T0_C": s["T0"]})
+        total += P
+    return total, rows, problems
+
+
 def describe_esc(esc: dict | None) -> str:
     if esc is None:
         return "None: direct connection (no ESC in the diagram)"
@@ -100,14 +132,57 @@ def strategies(project: dict) -> list[dict]:
     return list(((project.get("vehicle") or {}).get("energy_strategies")) or [])
 
 
-def of_case(project: dict, res: dict, case: dict | None = None) -> list[dict]:
-    """The result of every traction battery of the project under the run ``res``. A battery without a model is listed
-    as such; a battery with wrong or missing inputs raises ``ValueError`` naming the field (the case does not start).
-    ``case``: the settings of the case, for its energy management strategy (REQ-VEH-052, REQ-VEH-053)."""
-    out = []
+def of_case(project: dict, res: dict, case: dict | None = None, cap=None) -> tuple[list[dict], dict | None]:
+    """The traction batteries and the diesel gensets of the project under the run ``res`` (REQ-VEH-044, REQ-PERF-065).
+    Returns (one result per battery, the result of the gensets or ``None``). A battery without a model is listed as
+    such; a battery with wrong or missing inputs raises ``ValueError`` naming the field (the case does not start).
+    ``case``: the settings of the case (energy strategy, sections without catenary, power source condition); ``cap``:
+    the capability of the run (its working gensets).
+
+    By condition: Electric — no batteries and no gensets; ESS — every battery takes its share of the train power;
+    Diesel — the gensets follow the demand; Hybrid — the state machine of the case (with none, every battery takes its
+    share of the train power, as before)."""
+    from ..strategy.file import uses_diesel
+    case = case or {}
+    cond = str(case.get("power_source") or "hybrid").lower()
+    gs = list(getattr(cap, "gensets", ()) or ())
+    n_veh = max(int(case.get("vehicles") or 1), 1)
     strategy, gaps = strategy_of(project, case)
-    if strategy is not None and not nodes(project):
+    gaps = sorted(set(gaps) | {(a / 1000.0, b / 1000.0) for a, b in res.get("no_catenary_m") or []})   # REQ-PERF-067
+    notes = []
+    if strategy is not None and cond != "hybrid":
+        notes.append(f"The energy strategy «{strategy['name']}» is used only in the Hybrid condition: not used in this case")
+        strategy = None
+    if cond == "electric":
+        return [], None
+    if cond == "diesel":
+        if not gs:
+            raise ValueError("Condition Diesel: the architecture has no complete, working diesel genset")
+        from ..vehicle.genset import follow_run
+        t = np.asarray(res["t"], float)
+        P = np.asarray(res.get("P_sources", res["P_line"]), float) / n_veh        # gensets of one vehicle
+        o = np.argsort(t, kind="stable")
+        g = follow_run(gs, t[o] - t[o][0], P[o])
+        return [], _genset_result(g, n_veh, "follows the demand (lowest notch that covers it)", notes)
+    if strategy is not None and not nodes(project) and not uses_diesel(strategy):
         raise ValueError(f"Energy strategy «{strategy['name']}»: the architecture has no traction battery")
+    if strategy is not None and uses_diesel(strategy) and len(nodes(project)) > 1:
+        raise ValueError(f"Energy strategy «{strategy['name']}» runs the diesel: with several traction batteries this is "
+                         "not supported yet (use one traction battery)")
+    gensets = None
+    if strategy is not None and uses_diesel(strategy) and not nodes(project):          # line and diesel, no battery
+        from ..strategy.engine import run_alone
+        t = np.asarray(res["t"], float)
+        o = np.argsort(t, kind="stable")
+        n0 = len(t)
+        sr = run_alone(strategy, t[o] - t[o][0], np.asarray(res.get("P_sources", res["P_line"]), float)[o] / n_veh,
+                       np.asarray(res.get("v_kmh", np.zeros(n0)), float)[o], np.asarray(res.get("x", np.zeros(n0)), float)[o],
+                       gaps, gs)
+        gensets = _genset_result(sr["diesel"], n_veh, f"commanded by the energy strategy «{strategy['name']}»",
+                                 notes + sr["notes"], strategy=sr) if sr.get("diesel") else \
+            {"error": "; ".join(sr["notes"]) or "The diesel gives nothing", "strategy": sr}
+        return [], gensets
+    out = []
     for n in nodes(project):
         p = n.get("params") or {}
         name = n.get("name") or n.get("id")
@@ -124,7 +199,7 @@ def of_case(project: dict, res: dict, case: dict | None = None) -> list[dict]:
         except ValueError as exc:
             raise ValueError(f"{name}: {str(exc).removeprefix('Traction battery: ')}") from None
         r = bat.from_run(res, share=s["share"], P_limit_W=esc["P_W"] if esc and esc["type"] == "chopper" else None,
-                         soc0=s["soc0"], T0=s["T0"], T_amb=s["T_amb"], strategy=strategy, gaps=gaps)
+                         soc0=s["soc0"], T0=s["T0"], T_amb=s["T_amb"], strategy=strategy, gaps=gaps, gensets=gs)
         r["node"], r["name"], r["model"] = n.get("id"), name, model["name"]
         r["state"], r["share"], r["cooling"] = s["state"], s["share"], describe_cooling(s)
         r["esc"] = describe_esc(esc)
@@ -140,10 +215,38 @@ def of_case(project: dict, res: dict, case: dict | None = None) -> list[dict]:
                 r["notes"].append("Battery voltage outside the voltage window of the ESC chopper")
         elif esc["I_rated_A"] and max(abs(sm["I_max_A"]), abs(sm["I_min_A"])) > esc["I_rated_A"]:
             r["notes"].append(f"Battery current above the rated current of the connection box ({esc['I_rated_A']:g} A)")
-        if strategy is None and gaps:
+        if strategy is None and (case.get("no_catenary_km") or "").strip() and cond == "hybrid":
             r["notes"].append("Sections without catenary are given but the case has no energy strategy: they are not used")
-        r["limits_traction"] = False
+        r["notes"] = notes + r["notes"]
+        r["limits_traction"] = cond == "ess"
         out.append(r)
+        st = r.get("strategy")
+        if st is not None and st.get("diesel"):
+            gensets = _genset_result(st["diesel"], n_veh, f"commanded by the energy strategy «{strategy['name']}»", [])
+    if strategy is not None and uses_diesel(strategy) and gensets is None and out and "error" not in out[0]:
+        gensets = {"error": "; ".join(n for n in out[0].get("notes", []) if "diesel" in n) or "The diesel gives nothing"}
+    return out, gensets
+
+
+def precheck(project: dict, case: dict) -> None:
+    """What stops a case before it runs (clear messages first): a strategy that cannot be used or needs a battery that
+    the architecture does not have."""
+    from ..strategy.file import uses_diesel
+    if str(case.get("power_source") or "hybrid").lower() != "hybrid":
+        return
+    strategy, _ = strategy_of(project, case)
+    if strategy is not None and not nodes(project) and not uses_diesel(strategy):
+        raise ValueError(f"Energy strategy «{strategy['name']}»: the architecture has no traction battery")
+
+
+def _genset_result(g: dict, n_veh: int, how: str, notes: list, strategy: dict | None = None) -> dict:
+    """What the results show of the gensets (REQ-VEH-058, REQ-PERF-065): one vehicle; the train totals are × n."""
+    out = {**g, "how": how, "vehicles": n_veh, "notes": list(notes) + list(g.get("notes") or [])}
+    sm = dict(g["summary"])
+    sm["fuel_train_L"] = sm["fuel_L"] * n_veh
+    out["summary"] = sm
+    if strategy is not None:
+        out["strategy"] = strategy
     return out
 
 

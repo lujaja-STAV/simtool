@@ -22,11 +22,36 @@ SIGNALS = {
     "x_km": ("km", "Position on the route"),
     "t_s": ("s", "Time from the start of the run"),
     "time_in_state_s": ("s", "Time spent in the present state"),
+    # diesel gensets (REQ-VEH-058); the values of the previous step
+    "notch": ("", "Notch of the diesel gensets (-1 when stopped, 0 idle)"),
+    "p_diesel": ("kW", "Power of the diesel gensets at the DC link"),
+    "diesel_on": ("", "Diesel running (true unless stopped)"),
+    "fuel_l": ("L", "Fuel used from the start of the run"),
 }
 BATTERY_MODES = ("discharge", "charge", "idle")
 PRIORITIES = ("line", "battery")
 REGEN = ("battery", "line", "battery_then_line", "line_then_battery", "none")
-STATE_KEYS = {"description", "sysfd", "line", "line_limit_kW", "battery", "priority", "battery_limit_kW", "charge_kW", "regen"}
+DIESEL_MODES = ("off", "idle", "notch", "follow")
+SOURCE_NAMES = ("line", "diesel", "battery")
+CHARGE_FROM = ("line", "diesel")
+STATE_KEYS = {"description", "sysfd", "line", "line_limit_kW", "battery", "priority", "battery_limit_kW", "charge_kW", "regen",
+              "diesel", "diesel_notch", "diesel_limit_kW", "sources", "charge_from"}
+
+
+def uses_diesel(strategy: dict) -> bool:
+    """True when some state of the strategy runs the diesel (REQ-VEH-058)."""
+    return any((v.get("diesel") or "off") != "off" for v in (strategy.get("states") or {}).values())
+
+
+def source_order(state: dict) -> list[str]:
+    """Order in which the sources of a state give traction power (REQ-VEH-058): ``sources`` when given, otherwise the
+    ``priority`` of the battery with the diesel last when it runs."""
+    order = list(state.get("sources") or [])
+    if not order:
+        order = ["battery", "line"] if state.get("priority") == "battery" else ["line", "battery"]
+    if (state.get("diesel") or "off") != "off" and "diesel" not in order:
+        order.append("diesel")
+    return [x for x in order if x in SOURCE_NAMES]
 TRANSITION_KEYS = {"id", "from", "to", "when", "sysfd", "priority", "note"}
 TOP_KEYS = {"format", "name", "description", "sysfd", "parameters", "initial", "states", "transitions"}
 RESERVED = {"true", "false", "and", "or", "not"}
@@ -144,10 +169,36 @@ def check(d) -> dict:
         line = v.get("line", True)
         if not isinstance(line, bool):
             P.append(f"{w}: line must be true or false")
+        dm = v.get("diesel", "off")
+        if dm not in DIESEL_MODES:
+            P.append(f"{w}: diesel must be one of {', '.join(DIESEL_MODES)}")
+            dm = "off"
+        notch = v.get("diesel_notch")
+        if dm == "notch":
+            if notch in (None, ""):
+                P.append(f"{w}: diesel_notch is needed when the diesel runs in a fixed notch")
+            elif not ((_num(notch) and notch >= 0 and float(notch) == int(notch)) or (isinstance(notch, str) and notch in par)):
+                P.append(f"{w}: diesel_notch = «{notch}» is not a whole number of 0 or more or a parameter")
+        elif notch not in (None, ""):
+            P.append(f"{w}: diesel_notch is only used with diesel: notch")
+        order = v.get("sources")
+        if order is not None:
+            if not isinstance(order, list) or not order or any(x not in SOURCE_NAMES for x in order) or len(set(order)) != len(order):
+                P.append(f"{w}: sources must be a list of line, diesel and battery, each one once")
+                order = None
+        cf = v.get("charge_from", "line")
+        if cf not in CHARGE_FROM:
+            P.append(f"{w}: charge_from must be line or diesel")
+            cf = "line"
+        if cf == "diesel" and dm == "off" and mode == "charge":
+            P.append(f"{w}: the battery charges from the diesel but the diesel is off")
         s = {"description": str(v.get("description") or ""), "sysfd": str(v.get("sysfd") or "").strip(),
              "line": line is not False, "line_limit_kW": limit(w, "line_limit_kW", v.get("line_limit_kW")),
              "battery": mode, "priority": pr, "battery_limit_kW": limit(w, "battery_limit_kW", v.get("battery_limit_kW")),
-             "charge_kW": limit(w, "charge_kW", v.get("charge_kW")), "regen": rg}
+             "charge_kW": limit(w, "charge_kW", v.get("charge_kW")), "regen": rg,
+             "diesel": dm, "diesel_notch": notch if dm == "notch" else None,
+             "diesel_limit_kW": limit(w, "diesel_limit_kW", v.get("diesel_limit_kW")),
+             "sources": list(order) if order else None, "charge_from": cf}
         if mode == "charge" and s["charge_kW"] is None:
             P.append(f"{w}: charge_kW is needed when the battery charges")
         st[k] = s
@@ -259,6 +310,13 @@ def dump(s: dict) -> str:
             x.pop("priority")
         if v["battery"] != "charge":
             x.pop("charge_kW")
+        dm = v.get("diesel") or "off"                    # REQ-VEH-058: written only when the diesel is used
+        if dm != "off":
+            x.update({"diesel": dm, "diesel_notch": v.get("diesel_notch"), "diesel_limit_kW": v.get("diesel_limit_kW")})
+        if v.get("sources"):
+            x["sources"] = list(v["sources"])
+        if v["battery"] == "charge" and (v.get("charge_from") or "line") != "line":
+            x["charge_from"] = v["charge_from"]
         out["states"][k] = {kk: vv for kk, vv in x.items() if vv not in (None, "")}
     out["transitions"] = []
     for t in s["transitions"]:

@@ -60,7 +60,7 @@ DEFAULT_CASE = {
     "aux_mode": "constant", "aux_P_kW": 40, "aux_k": 0.0, "dx_m": 2.0,
     "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
     "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
-    "energy_strategy": "", "no_catenary_km": "",
+    "energy_strategy": "", "no_catenary_km": "", "power_source": "hybrid",
 }
 
 CASE_FIELDS = {
@@ -80,6 +80,7 @@ CASE_FIELDS = {
     "from_station": "From (station)", "to_station": "To (station)",
     "thermal_repeat": "Thermal repetition", "thermal_cycles": "Thermal cycles", "thermal_duration_h": "Thermal duration (h)",
     "energy_strategy": "Energy strategy (state machine)", "no_catenary_km": "Sections without catenary (km, e.g. 8-14; 20-21)",
+    "power_source": "Power source condition",
 }
 CHOICES = {
     "driving": [["all_out", "All-out"], ["scheduled", "Scheduled"]],
@@ -89,6 +90,9 @@ CHOICES = {
     "aux_mode": [["constant", "Constant power"], ["variable", "Variable with wheel power"]],
     "thermal_repeat": [["", "default (Thermal setting)"], ["once", "one time"], ["cycles", "N cycles"],
                        ["duration", "up to a duration"]],
+    # REQ-PERF-065: which sources feed the train in the case (not a vehicle mode)
+    "power_source": [["hybrid", "Hybrid (energy strategy)"], ["electric", "Electric (line only)"],
+                     ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"]],
 }
 
 
@@ -106,6 +110,10 @@ def case_settings(case: dict) -> dict:
     c["vehicles"] = int(n)
     c["towed_static_t"], td = towed_masses(c["towed_static_t"], c["towed_dynamic_t"])     # REQ-PERF-064
     c["towed_dynamic_t"] = td
+    c["power_source"] = str(c["power_source"]).strip().lower()                                       # REQ-PERF-065
+    if c["power_source"] not in dict(CHOICES["power_source"]):
+        raise ValueError(f"{CASE_FIELDS['power_source']}: «{case.get('power_source')}» is not known "
+                         "(Hybrid, Electric, ESS or Diesel)")
     for k in ("stop_traffic_lights", "stop_crossings"):           # REQ-PERF-037: absent (older projects) = checked
         v = c[k]
         c[k] = (v.strip().lower() not in ("false", "no", "0", "off")) if isinstance(v, str) else bool(v)
@@ -124,18 +132,26 @@ class _Tables:
         P0 = c["aux_P_kW"] * 1e3
         kk = c["aux_k"] if c["aux_mode"] == "variable" else 0.0
         self.P0, self.kk = P0, kk
-        I_lim = self.I_lim = _current_limit(cap, c)
-        F = cap.traction(v) * k
-        if I_lim > 0:
-            P_w = max(I_lim * c["U_traction_V"] - P0, 0.0) / (1 / eta_t + kk)
-            F = np.minimum(F, P_w / np.maximum(v, 1e-3))
-        self.F_trac = F
+        self.I_lim = _current_limit(cap, c)
+        F0 = cap.traction(v) * k
+        self.P_src = source_power(cap, c)                         # REQ-PERF-065: what the sources give at the DC link
+        self.P_src_nl = source_power(cap, c, line=False)          # REQ-PERF-067: inside a section without catenary
+
+        def limited(P_src):
+            if not math.isfinite(P_src):
+                return F0
+            P_w = max(P_src - P0, 0.0) / (1 / eta_t + kk)
+            return np.minimum(F0, P_w / np.maximum(v, 1e-3))
+        self.F_trac, self.F_trac_nl = limited(self.P_src), limited(self.P_src_nl)
         E = self.electric_capacity(cap, c, v)
         self.E_cap = E
         self.B_cap = E + cap.friction_capacity(E)
+        E = self.electric_capacity(cap, c, v, line=False)
+        self.E_cap_nl = E
+        self.B_cap_nl = E + cap.friction_capacity(E)
 
     @staticmethod
-    def electric_capacity(cap: Capability, c: dict, v):
+    def electric_capacity(cap: Capability, c: dict, v, line: bool = True):
         v = np.asarray(v, float)
         eta_b = cap.eta_brake
         vv = np.maximum(v, 1e-3)
@@ -144,8 +160,7 @@ class _Tables:
             return np.minimum(E, cap.P_chopper / (vv * eta_b)) if cap.P_chopper > 0 else E * 0
         E = cap.electric_brake(v)
         r = min(max(c["regen_fraction"], 0.0), 1.0)
-        I_lim = _current_limit(cap, c)
-        line_max = (I_lim * c["U_regen_V"] + c["aux_P_kW"] * 1e3) if I_lim > 0 else math.inf
+        line_max = regen_sink(cap, c, c["aux_P_kW"] * 1e3, line)
         P_dc_max = line_max + cap.P_chopper if cap.P_chopper > 0 else line_max
         if r < 1 and cap.P_chopper <= 0:                  # nowhere to send the rheostatic share
             P_dc_max = min(P_dc_max, line_max)
@@ -158,6 +173,40 @@ class _Tables:
             return float(arr[-1])
         f = i - j
         return float(arr[j] * (1 - f) + arr[j + 1] * f)
+
+
+def source_power(cap: Capability, c: dict, line: bool = True) -> float:
+    """Power the sources of the condition of the case can give at the DC link (W; REQ-PERF-065): the line (current
+    limit × voltage in traction, no limit without a current limit), the batteries through their ESC and the gensets in
+    their highest notch. Infinite when nothing limits it. ``line=False``: inside a section without catenary."""
+    I_lim = _current_limit(cap, c)
+    P_line = (I_lim * c["U_traction_V"] if I_lim > 0 else math.inf) if cap.line_ok and line else 0.0
+    return P_line + cap.P_ess + cap.P_diesel
+
+
+def regen_sink(cap: Capability, c: dict, P_aux, line: bool = True) -> float:
+    """Braking power the sources of the condition can take at the DC link (W; REQ-PERF-065): the line (receptive; its
+    current limit × voltage in regeneration plus the auxiliaries) and the batteries; never the diesel. ``line=False``:
+    inside a section without catenary."""
+    I_lim = _current_limit(cap, c)
+    P_line = ((I_lim * c["U_regen_V"] + P_aux) if I_lim > 0 else math.inf) if cap.line_ok and line else 0.0
+    return P_line + cap.P_ess_in
+
+
+def no_line_sections(track: dict, c: dict) -> list[tuple[float, float]]:
+    """Sections without catenary of a run (m, REQ-PERF-067): those of the route and those of the case (km)."""
+    from ..strategy.engine import no_catenary
+    out = [(float(a), float(b)) for a, b in (track.get("no_catenary") or [])]
+    out += [(a * 1000.0, b * 1000.0) for a, b in no_catenary(c.get("no_catenary_km"))]
+    return sorted(out)
+
+
+def _no_line_mask(x, gaps) -> np.ndarray:
+    x = np.asarray(x, float)
+    m = np.zeros(x.shape, bool)
+    for a, b in gaps:
+        m |= (x >= a) & (x < b)
+    return m
 
 
 def _current_limit(cap: Capability, c: dict) -> float:
@@ -180,6 +229,7 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
     vlim = np.minimum(pw(track.get("speed_limits") or [], np.inf), cap.v_max * KMH) / KMH
     Fs = (cap.grade_force(grad) + cap.curve_force(rad)).tolist()
     vlim_pt = np.concatenate([[0.0], np.minimum(vlim[:-1], vlim[1:]), [0.0]]).tolist()
+    nl = _no_line_mask(xm, track.get("_no_line") or []).tolist()          # REQ-PERF-067
     meq, amax, j, d = cap.m_eq, c["a_max_mps2"], max(c["jerk_mps3"], 1e-3), max(c["decel_mps2"], 0.05)
     A, B, C = cap.A, cap.B, cap.C
     res = lambda v: A + B * v * KMH + C * (v * KMH) ** 2
@@ -191,7 +241,7 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
         if x_coast is not None and x[i] >= x_coast:
             a = (-res(v) - Fs[i]) / meq
         else:
-            a = min(amax, (tab.at(tab.F_trac, v) - res(v) - Fs[i]) / meq)
+            a = min(amax, (tab.at(tab.F_trac_nl if nl[i] else tab.F_trac, v) - res(v) - Fs[i]) / meq)
             a = min(a, max(a_prev, 0.0) + j * dt)
         v2 = v * v + 2 * a * dx
         vn = math.sqrt(v2) if v2 > 0 else 0.0
@@ -207,7 +257,7 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
     for i in range(n - 2, -1, -1):
         v = vb[i + 1]
         dt = dx / max(v, math.sqrt(dx * 0.5))
-        cap_b = (tab.at(tab.B_cap, v) + res(v) + Fs[i]) / meq
+        cap_b = (tab.at(tab.B_cap_nl if nl[i] else tab.B_cap, v) + res(v) + Fs[i]) / meq
         b = min(d, cap_b, b_prev + j * dt)
         if b <= 0.01:
             b = min(0.01 + j * dt, max(cap_b, 0.01))
@@ -239,8 +289,11 @@ def _solve_section(cap, track, xa, xb, c, sched, tabs):
     """Profile of one section and the parameter used (traction fraction or coasting point)."""
     full = _section(cap, track, xa, xb, c, tabs(1.0), None)
     if full is None:
+        gap = next(((a, b) for a, b in track.get("_no_line") or [] if a < xb and b > xa), None)
+        why = (f"; there is no catenary from {gap[0]:.0f} m to {gap[1]:.0f} m and the condition {c['power_source']} has no "
+               "other source that can move it there") if gap else ""
         raise ValueError(f"The vehicle cannot run from {xa:.0f} m to {xb:.0f} m "
-                         "(gradient too steep for this load, mode and adhesion)")
+                         f"(gradient too steep for this load, mode and adhesion, or not enough power from the sources{why})")
     T0 = _time(full[0], full[1])
     info = {"k": 1.0, "coast_from_m": None, "T_all_out_s": T0}
     if c["driving"] != "scheduled" or not sched or T0 >= sched - 0.2:
@@ -276,9 +329,10 @@ def simulate(cap: Capability, track: dict, case: dict) -> dict:
 
 #: series and summary values of a result that are of the whole train (n times those of one vehicle, REQ-PERF-056)
 TRAIN_SERIES = ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "F_res", "F_grad", "P_aux",
-                "P_wheel", "P_rheo")
+                "P_wheel", "P_rheo", "P_sources")
 TRAIN_SUMMARY = ("E_wheel_traction_kWh", "E_regenerated_kWh", "E_rheostatic_kWh", "E_friction_kWh", "E_aux_kWh",
                  "E_line_in_kWh", "E_line_out_kWh", "E_line_net_kWh", "kWh_per_km", "P_line_max_kW", "P_line_min_kW",
+                 "E_sources_in_kWh", "E_sources_out_kWh", "P_sources_kW", "P_ess_kW", "P_diesel_kW",
                  "I_line_max_A", "I_line_min_A", "I_limit_A", "F_rms_kN", "mass_t", "mass_eq_t", "towed_static_t", "towed_dynamic_t",
                  "n_motors_traction",
                  "n_motors")
@@ -311,7 +365,8 @@ def _simulate(cap: Capability, track: dict, case: dict) -> dict:
         return cache[k]
 
     stops = effective_stops(track, c["stop_traffic_lights"], c["stop_crossings"])   # REQ-PERF-037
-    track = {**track, "stops": stops}
+    gaps = no_line_sections(track, c) if cap.line_ok else []                        # REQ-PERF-067
+    track = {**track, "stops": stops, "_no_line": gaps}
     X, V, T, GR, VL, FS, KS = [], [], [], [], [], [], []
     sections, t0 = [], 0.0
     all_out = {}
@@ -364,10 +419,12 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
     tab = _Tables(cap, c, 1.0)
     P0, kk = tab.P0, tab.kk
     keys = ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "grad", "vlim", "U_dc",
-            "F_res", "F_grad", "P_aux", "P_wheel", "P_rheo")     # the last ones for the results export (REQ-PERF-049)
+            "F_res", "F_grad", "P_aux", "P_wheel", "P_rheo", "P_sources")   # the last ones for the results export (REQ-PERF-049)
+    gaps = track.get("_no_line") or []
     xs, vs, ts, out = [], [], [], {k: [] for k in keys}
     steps = {k: [] for k in keys}             # values of the integration steps only, for the summary figures
-    E = {"trac": 0.0, "regen_line": 0.0, "rheo": 0.0, "fric": 0.0, "aux": 0.0, "line_in": 0.0, "line_out": 0.0}
+    E = {"trac": 0.0, "regen_line": 0.0, "rheo": 0.0, "fric": 0.0, "aux": 0.0, "line_in": 0.0, "line_out": 0.0,
+         "src_in": 0.0, "src_out": 0.0}
     I_lim = tab.I_lim
     r = min(max(c["regen_fraction"], 0.0), 1.0) if c["braking"] == "regenerative" else 0.0
     I_stand = P0 / c["U_traction_V"] if c["U_traction_V"] else 0.0
@@ -375,8 +432,9 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
     def standstill(xp, tp, g, vl):
         """A point at rest (arrival, departure, end of a dwell): no effort, only the auxiliaries."""
         xs.append(np.array([xp])); vs.append(np.array([0.0])); ts.append(np.array([tp]))
-        for k, val in (("P_line", P0), ("I_line", I_stand), ("grad", g), ("vlim", vl), ("U_dc", c["U_traction_V"]),
-                       ("P_aux", P0), ("F_grad", cap.m * 9.81 * g / 1000.0)):
+        on = cap.line_ok and not _no_line_mask([xp], gaps)[0]
+        for k, val in (("P_line", P0 if on else 0.0), ("I_line", I_stand if on else 0.0), ("grad", g), ("vlim", vl),
+                       ("U_dc", c["U_traction_V"]), ("P_aux", P0), ("F_grad", cap.m * 9.81 * g / 1000.0), ("P_sources", P0)):
             out[k].append(np.array([val]))
         for k in ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "F_res", "P_wheel", "P_rheo"):
             out[k].append(np.array([0.0]))
@@ -387,10 +445,12 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
         dt = np.diff(t)
         a = (v[1:] ** 2 - v[:-1] ** 2) / (2 * dx)
         F = cap.m_eq * a + cap.resistance(vm) + Fs
-        Ftr_cap = np.interp(vm, tab.v, tab.F_trac) * ks
+        xmid = (x[1:] + x[:-1]) / 2
+        nl = _no_line_mask(xmid, gaps)                                   # REQ-PERF-067: no catenary here
+        Ftr_cap = np.where(nl, np.interp(vm, tab.v, tab.F_trac_nl), np.interp(vm, tab.v, tab.F_trac)) * ks
         F_t = np.minimum(np.clip(F, 0, None), Ftr_cap)
         F_b = np.clip(-F, 0, None)
-        E_cap = np.interp(vm, tab.v, tab.E_cap)
+        E_cap = np.where(nl, np.interp(vm, tab.v, tab.E_cap_nl), np.interp(vm, tab.v, tab.E_cap))
         if c["blending"] == "friction_substitutes":
             healthy = cap.electric_brake(vm, healthy=True)
             ratio = np.where(healthy > 0, np.minimum(E_cap / np.maximum(healthy, 1e-9), 1.0), 0.0)
@@ -402,19 +462,22 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
         P_w_b = F_e * vm
         P_aux = P0 + kk * (P_w_t + P_w_b)
         P_dc_b = P_w_b * eta_b
-        line_max = (I_lim * c["U_regen_V"] + P_aux) if I_lim > 0 else np.full_like(vm, np.inf)
+        line_max = np.where(nl, regen_sink(cap, c, P_aux, line=False), regen_sink(cap, c, P_aux))   # line and batteries
         P_back = np.minimum(r * P_dc_b, line_max) if c["braking"] == "regenerative" else np.zeros_like(vm)
         if c["braking"] == "regenerative" and cap.P_chopper <= 0:
             P_back = np.minimum(P_dc_b, line_max)
         P_rheo = P_dc_b - P_back
-        P_line = P_w_t / eta_t + P_aux - P_back
+        P_src = P_w_t / eta_t + P_aux - P_back                           # asked from the sources at the DC link
+        on = ~nl if cap.line_ok else np.zeros_like(nl)
+        P_line = np.where(on, P_src, 0.0)                                # the line gives it only where it is a source
         U = np.where(F_t > 0, c["U_traction_V"], np.where(P_back > 0, c["U_regen_V"],
                                                           np.where(F_e > 0, c["U_rheostatic_V"], c["U_traction_V"])))
-        I = P_line / U
+        I = np.where(on, P_line / U, 0.0)                                # no catenary current without the line
         E["trac"] += float(np.sum(P_w_t * dt)); E["regen_line"] += float(np.sum(P_back * dt))
         E["rheo"] += float(np.sum(P_rheo * dt)); E["fric"] += float(np.sum(F_f * vm * dt))
         E["aux"] += float(np.sum(P_aux * dt))
         E["line_in"] += float(np.sum(np.clip(P_line, 0, None) * dt)); E["line_out"] += float(np.sum(np.clip(-P_line, 0, None) * dt))
+        E["src_in"] += float(np.sum(np.clip(P_src, 0, None) * dt)); E["src_out"] += float(np.sum(np.clip(-P_src, 0, None) * dt))
         # output series (REQ-PERF-026): the exact stop points (v = 0) around the step midpoints, and the dwell as an
         # interval at rest, so the profiles reach 0 at every stop and stay there during the dwell
         standstill(float(x[0]), float(t[0]), float(grad[0]), float(vlim[0]))
@@ -423,7 +486,7 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
                        ("F_rheo", np.where(P_dc_b > 0, F_e * P_rheo / np.maximum(P_dc_b, 1e-9), 0)), ("F_fric", F_f),
                        ("P_line", P_line), ("I_line", I), ("grad", grad), ("vlim", vlim), ("U_dc", U),
                        ("F_res", cap.resistance(vm)), ("F_grad", Fs), ("P_aux", P_aux), ("P_wheel", P_w_t - P_w_b),
-                       ("P_rheo", P_rheo)):
+                       ("P_rheo", P_rheo), ("P_sources", P_src)):
             out[k].append(val)
             steps[k].append(val)
         standstill(float(x[-1]), float(t[-1]), float(grad[-1]), float(vlim[-1]))
@@ -437,14 +500,20 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
     dwell_total = sum(s["dwell_s"] for s in sections)
     E_aux_dwell = P0 * dwell_total
     E["aux"] += E_aux_dwell
-    E["line_in"] += E_aux_dwell
+    E["src_in"] += E_aux_dwell
+    stop_x = [st[0] for st in track["stops"]]                        # the dwell of section i is at stop i + 1
+    E["line_in"] += sum(P0 * s["dwell_s"] for i, s in enumerate(sections)
+                        if cap.line_ok and not _no_line_mask([stop_x[i + 1]], gaps)[0])
     dist = track["stops"][-1][0] - track["stops"][0][0]
     T_total = T_run + dwell_total
-    E_net = E["line_in"] - E["line_out"]
+    E_net = E["src_in"] - E["src_out"]                                # energy of the sources (= the line when it is the source)
     sched = [s for s in sections if s["scheduled_arrival_s"] is not None]
     F_abs = np.maximum(stp["F_trac"], stp["F_el"])
     dts = np.concatenate([np.diff(t) for t in T])
     I_p = stp["I_line"] / max(cap.n_pant, 1)
+    # REQ-PERF-065: «P_sources» is the power the train asks from its sources at the DC link (> 0 traction); the line
+    # gives it only where the line is a source and there is catenary (REQ-PERF-067)
+    E_src_in, E_src_out = E["src_in"], E["src_out"]
     return {
         "x": x_all, "v_kmh": v_all * KMH, "t": t_all, **{k: v for k, v in cat.items()},
         "sections": sections,
@@ -457,7 +526,8 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
             "E_wheel_traction_kWh": E["trac"] / 3.6e6, "E_regenerated_kWh": E["regen_line"] / 3.6e6,
             "E_rheostatic_kWh": E["rheo"] / 3.6e6, "E_friction_kWh": E["fric"] / 3.6e6, "E_aux_kWh": E["aux"] / 3.6e6,
             "E_line_in_kWh": E["line_in"] / 3.6e6, "E_line_out_kWh": E["line_out"] / 3.6e6,
-            "E_line_net_kWh": E_net / 3.6e6, "kWh_per_km": E_net / 3.6e6 / (dist / 1000) if dist else 0.0,
+            "E_line_net_kWh": (E["line_in"] - E["line_out"]) / 3.6e6, "kWh_per_km": E_net / 3.6e6 / (dist / 1000) if dist else 0.0,
+            "E_sources_in_kWh": E_src_in / 3.6e6, "E_sources_out_kWh": E_src_out / 3.6e6,
             "P_line_max_kW": float(stp["P_line"].max() / 1e3), "P_line_min_kW": float(stp["P_line"].min() / 1e3),
             "I_line_max_A": float(stp["I_line"].max()), "I_line_min_A": float(stp["I_line"].min()),
             "I_pantograph_max_A": float(I_p.max()), "I_limit_A": I_lim or None,
@@ -465,5 +535,9 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
             "mass_t": cap.m / 1e3, "mass_eq_t": cap.m_eq / 1e3, "towed_static_t": cap.towed_m / 1e3,
             "towed_dynamic_t": cap.towed_m_eq / 1e3, "n_motors_traction": len(cap.drives_tr),
             "n_motors": len(cap.drives_all), "v_max_mode_kmh": cap.v_max * KMH,
+            "power_source": c["power_source"], "power_source_label": dict(CHOICES["power_source"])[c["power_source"]],
+            "P_sources_kW": tab.P_src / 1e3 if math.isfinite(tab.P_src) else None,
+            "P_ess_kW": cap.P_ess / 1e3, "P_diesel_kW": cap.P_diesel / 1e3, "line": bool(cap.line_ok),
         },
+        "notes": list(cap.source_notes), "no_catenary_m": [list(g) for g in gaps],
     }

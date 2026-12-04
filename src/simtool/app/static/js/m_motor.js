@@ -13,8 +13,8 @@ function motFormHtml(n) {
       : '<p class="hint bad">No model loaded: the thermal validation uses the generic data until one is loaded.</p>'}
     <div class="row"><button type="button" class="btn small primary" data-mot="load">Load .yaml model</button>
       ${m ? '<button type="button" class="btn small" data-mot="export">Export…</button><button type="button" class="btn small danger" data-mot="remove">Remove</button>' : ""}</div>
-    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x) =>
-      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
+    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x, i) =>
+      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && (m.model || m.source)) ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
     <div id="motCheck"></div></fieldset>`;
 }
 

@@ -187,6 +187,8 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
         ds = drives(g)
     except ValueError as exc:
         ds, errors = [], [str(exc)]
+    from ..vehicle.genset import gensets
+    errors += gensets(g)[1]                                  # REQ-VEH-057: incomplete diesel gensets
     motored = {d.axle: d.name for d in ds}
     braked = {}
     for b in g.of_type("friction_brake"):
@@ -336,7 +338,30 @@ def _case_detail(r) -> dict:
             "arrivals": batch.arrival_rows(r), "sections": batch.section_rows(r),
             "stops": [[round(float(a["arrival_s"] if a["arrival_s"] is not None else 0), 2), a["stop"], a["type"]]
                       for a in batch.arrivals(r)],
-            "batteries": [_battery_detail(b) for b in r.get("batteries") or []]}
+            "batteries": [_battery_detail(b) for b in r.get("batteries") or []],
+            "gensets": _genset_detail(r.get("gensets")), "notes": list(r.get("notes") or []),
+            "no_catenary_km": [[round(a / 1e3, 3), round(b / 1e3, 3)] for a, b in r.get("no_catenary_m") or []]}
+
+
+def _genset_detail(g: dict | None) -> dict | None:
+    """The diesel gensets under the run of a case (REQ-VEH-058, REQ-PERF-065): summary, notes and series."""
+    if not g:
+        return None
+    from ..battery import run as brun
+    st = g.get("strategy")
+    strat = brun.strategy_detail({"strategy": st}) if st else None
+    if "error" in g:
+        return {"error": g["error"], "strategy": strat}
+    t = np.asarray(g["t"], float)
+    idx = np.arange(len(t))
+    if len(t) > 4000:
+        idx = idx[:: int(np.ceil(len(t) / 4000))]
+    ser = {"t": t, "notch": g["notch"], "P_dc": np.asarray(g["P_dc"], float) / 1e3, "fuel_L_h": g["fuel_L_h"], "fuel_L": g["fuel_L"]}
+    if st is not None and len(st.get("state", [])) == len(t):           # state of the strategy along the run
+        ser["state"] = st["state"]
+    return {"names": g["names"], "how": g["how"], "vehicles": g["vehicles"], "summary": _clean(g["summary"], 4),
+            "per_notch": [_clean(x, 3) for x in g["per_notch"]], "notes": g["notes"], "strategy": strat,
+            "series": {k: [round(float(x), 4) for x in np.asarray(v, float)[idx]] for k, v in ser.items()}}
 
 
 def _battery_detail(b: dict) -> dict:
@@ -348,7 +373,8 @@ def _battery_detail(b: dict) -> dict:
             "share_pct": round(b["share"] * 100, 3), "cooling": b["cooling"], "esc": b.get("esc"), "size": _clean(b["size"], 3),
             "summary": _clean(b["summary"], 4), "notes": b["notes"], "series": brun.series(b),
             "labels": {k: {"label": a, "unit": u} for k, (a, u) in brun.SERIES.items()},
-            "limits_traction": b["limits_traction"], "limits_note": brun.NOT_LIMITING,
+            "limits_traction": b["limits_traction"],
+            "limits_note": brun.LIMITING_ESS if b["limits_traction"] else brun.NOT_LIMITING,
             "strategy": brun.strategy_detail(b)}
 
 
@@ -471,14 +497,15 @@ def perf_export_file(project: dict, path: str | None, kind: str) -> bytes:
 def perf_export(project: dict) -> bytes:
     book = xlsx.Book("Performance results", project, branding.load_theme()[0])
     st = perf_static(project)
-    book.table("Static requirements", ["Id", "Requirement", "Type", "Mode", "Value", "Unit", "Criterion", "Limit",
-                                       "Margin (%)", "Result"],
+    book.table("Static requirements", ["Id", "Requirement", "Type", "Mode", "Power source", "Value", "Unit", "Criterion",
+                                       "Limit", "Margin (%)", "Result"],
                [[r["id"], r["name"], REQUIREMENT_TYPES.get(r["type"], {}).get("label", r["type"]),
                  next((q.get("mode") for q in project["performance"]["requirements"] if q.get("id") == r["id"]), ""),
-                 r.get("value"), r.get("unit"), r.get("op"), r["limit"], r.get("margin_pct"),
+                 r.get("power_source_label", ""), r.get("value"), r.get("unit"), r.get("op"), r["limit"], r.get("margin_pct"),
                  r.get("error") or ("Pass" if r.get("pass") else "Fail")] for r in st["results"]],
-               description="Static requirements of the vehicle (acceleration, braking, gradient start…) with their result.",
-               kind="summary", widths={2: 44, 3: 34}, status_col=10)
+               description="Static requirements of the vehicle (acceleration, braking, gradient start…) with their result "
+                           "and the power source condition of each one (REQ-PERF-066).",
+               kind="summary", widths={2: 44, 3: 34, 4: 22}, status_col=11)
     res = batch.run_cases(project)
     if res:
         book.table("Simulation cases", [lab for _, lab in batch.SUMMARY_COLUMNS],

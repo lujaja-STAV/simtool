@@ -88,6 +88,8 @@ COLUMNS = [
     ("Energy returned [kWh]", "Cumulative energy returned to the line."),
     ("Energy in the resistors [kWh]", "Cumulative energy burnt in the brake resistors."),
     ("Friction brake energy [kWh]", "Cumulative energy of the friction brakes."),
+    ("Power from the sources [kW]", "Power asked from the sources of the power source condition at the DC link: line, "
+     "batteries and diesel (− returned to them). Equal to the line power when the line is the only source."),
 ]
 
 
@@ -152,6 +154,7 @@ def result_rows(r: dict, step: float | None = STEP_RESULTS_S) -> list[list]:
     if len(n_m) != len(t):
         n_m = T_m = np.full_like(t, np.nan)
     A = {key: g(key) for key in ("vlim", "grad", "F_regen", "F_rheo", "F_res", "F_grad", "P_wheel", "P_aux", "U_dc", "I_line")}
+    A["P_sources"] = np.asarray(r.get("P_sources", P_line), float)                    # REQ-PERF-065
     if step:                                          # fixed time step: interpolate, labels of the point at or before
         tg = grid(t[-1] - t[0], step) + t[0]
         idx = np.clip(np.searchsorted(t, tg + 1e-9, side="right") - 1, 0, len(t) - 1)
@@ -172,7 +175,7 @@ def result_rows(r: dict, step: float | None = STEP_RESULTS_S) -> list[list]:
             col(A["F_rheo"] / 1e3, 3), col(Ff / 1e3, 3), col(A["F_res"] / 1e3, 3), col(A["F_grad"] / 1e3, 3),
             col_opt(n_m, 1), col_opt(T_m, 1), [n_act] * len(t), col(A["P_wheel"] / 1e3, 2), col(A["P_aux"] / 1e3, 2),
             col(P_line / 1e3, 2), col(A["U_dc"], 1), col(A["U_dc"], 1), col(A["I_line"], 1), col(P_rheo / 1e3, 2),
-            col(E_in, 4), col(E_out, 4), col(E_rh, 4), col(E_fr, 4)]
+            col(E_in, 4), col(E_out, 4), col(E_rh, 4), col(E_fr, 4), col(A["P_sources"] / 1e3, 2)]
     return [list(row) for row in zip(*cols)]
 
 
@@ -189,8 +192,9 @@ def results_excel(project: dict, results: list[dict], revision: str | None = Non
     rows = []
     for r in ok:
         c = cases.get(r["case"]["id"], {})
-        opts = "; ".join(f"{CASE_FIELDS[k]}: {c[k]}" for k in ("driving", "scheduled_strategy", "braking",
-                                                                 "stop_traffic_lights", "stop_crossings") if k in c)
+        opts = "; ".join(f"{CASE_FIELDS[k]}: {c[k]}" for k in ("power_source", "energy_strategy", "driving", "scheduled_strategy",
+                                                                 "braking", "stop_traffic_lights", "stop_crossings")
+                         if k in c and c[k] not in ("", None))
         if c.get("towed_static_t"):                                                    # REQ-PERF-064
             opts += f"; Towed static mass (t): {c['towed_static_t']:g}; Towed dynamic mass (t): {c['towed_dynamic_t']:g}"
         rows.append(_case_list([r])[0] + [opts])
@@ -200,6 +204,17 @@ def results_excel(project: dict, results: list[dict], revision: str | None = Non
     book.table("Legend", ["Column", "Meaning"], [list(c) for c in COLUMNS], kind="summary",
                description="Columns of the case sheets, with their units.")
     used: set = {"cases", "legend"}
+    gens = [r for r in ok if r.get("gensets") and "error" not in r["gensets"]]
+    if gens:                                                                           # REQ-VEH-058, REQ-PERF-065
+        book.table("Diesel", ["Case", "How they run", "Fuel (L, one vehicle)", "Fuel (L, train)", "Energy at the DC link (kWh)",
+                              "Specific fuel (L/kWh)", "Highest notch", "Max power (kW)", "Not supplied (kWh)"],
+                   [[r["case"]["id"], r["gensets"]["how"], round(r["gensets"]["summary"]["fuel_L"], 3),
+                     round(r["gensets"]["summary"]["fuel_train_L"], 3), round(r["gensets"]["summary"]["E_dc_kWh"], 3),
+                     r["gensets"]["summary"]["L_per_kWh"] and round(r["gensets"]["summary"]["L_per_kWh"], 4),
+                     r["gensets"]["summary"]["notch_max"], round(r["gensets"]["summary"]["P_max_kW"], 1),
+                     round(r["gensets"]["summary"]["E_not_supplied_kWh"], 3)] for r in gens],
+                   kind="summary", description="Diesel gensets of every case that runs them: fuel and energy.")
+        used.add("diesel")
     for r in ok:
         book.table(_sheet_name(r["case"]["id"], used), [c[0] for c in COLUMNS], result_rows(r),
                    description=f"{r['case']['id']} · {r['case'].get('name') or ''} · {r['case'].get('track_name') or ''}"

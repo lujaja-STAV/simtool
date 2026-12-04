@@ -48,7 +48,28 @@ def _state_text(s: dict, k: str) -> str:
         bat = f"the battery shall be charged from the line with {_v(s, st['charge_kW'])}{lim}"
     else:
         bat = "the battery shall give no traction power"
-    return f"In state {k}{desc} the vehicle shall {line}; {bat}; the braking energy shall go {REGEN_TEXT[st['regen']]}."
+    if b == "charge" and st.get("charge_from") == "diesel":
+        bat = bat.replace("charged from the line", "charged from the diesel")
+    dm = st.get("diesel") or "off"                       # REQ-VEH-058
+    dl = f", up to {_v(s, st['diesel_limit_kW'])} at the DC link" if st.get("diesel_limit_kW") is not None else ""
+    if dm == "notch":
+        diesel = f"; the diesel shall run in notch {_n(s, st.get('diesel_notch'))}{dl}"
+    else:
+        diesel = {"off": "", "idle": "; the diesel shall run at idle (notch 0) and give no power",
+                  "follow": f"; the diesel shall run in the lowest notch that covers the power asked from it{dl}"}[dm]
+    order = ""
+    if st.get("sources"):
+        order = "; the sources shall give the traction power in this order: " + ", ".join(st["sources"])
+    elif dm != "off":
+        order = "; the diesel shall give the traction power the line and the battery do not give"
+    return (f"In state {k}{desc} the vehicle shall {line}; {bat}{diesel}{order}; the braking energy shall go "
+            f"{REGEN_TEXT[st['regen']]}.")
+
+
+def _n(s: dict, v) -> str:
+    if isinstance(v, str):
+        return f"{v} ({s['parameters'][v]['value']:g})"
+    return f"{int(v)}"
 
 
 def rows(s: dict, prefix: str = "FUN-ENE") -> list[dict]:

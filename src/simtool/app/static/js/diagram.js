@@ -37,15 +37,24 @@ class Diagram {
     const r = this.svg.getBoundingClientRect();
     this.svg.setAttribute("viewBox", `${this.view.x} ${this.view.y} ${Math.max(r.width, 100) / this.view.k} ${Math.max(r.height, 100) / this.view.k}`);
   }
+  /* Rotation of a node in steps of 90° (REQ-VEH-059): 0 inputs on top, 90 inputs on the right, 180 inputs below,
+     270 inputs on the left (clockwise). The box and its texts stay upright; only the ports move. */
+  rot(node) { const r = Number(node.rotation) || 0; return ((Math.round(r / 90) * 90) % 360 + 360) % 360; }
+  isInput(p) { return p.side === "l" || p.side === "t"; }
   portPos(node, pid) {
     const t = this.types[node.type];
     const p = t.ports.find((x) => x.id === pid);
     if (this.vertical) {
-      const side = (x) => (x.side === "l" || x.side === "t" ? "t" : "b");
-      const same = t.ports.filter((x) => side(x) === side(p));
-      const i = same.indexOf(p), n = same.length;
-      const x = node.x + this.W * (i + 1) / (n + 1);
-      return side(p) === "t" ? { x, y: node.y, dx: 0, dy: -1 } : { x, y: node.y + this.hOf(node), dx: 0, dy: 1 };
+      const inp = this.isInput(p);
+      const same = t.ports.filter((x) => this.isInput(x) === inp);
+      const i = same.indexOf(p), n = same.length, h = this.hOf(node), r = this.rot(node);
+      // side of this port after the rotation: inputs start on top (t), outputs below (b)
+      const side = { 0: inp ? "t" : "b", 90: inp ? "r" : "l", 180: inp ? "b" : "t", 270: inp ? "l" : "r" }[r];
+      const f = (r >= 180 ? n - i : i + 1) / (n + 1);                     // order kept as a true rotation
+      if (side === "t") return { x: node.x + this.W * f, y: node.y, dx: 0, dy: -1, side };
+      if (side === "b") return { x: node.x + this.W * f, y: node.y + h, dx: 0, dy: 1, side };
+      if (side === "l") return { x: node.x, y: node.y + h * f, dx: -1, dy: 0, side };
+      return { x: node.x + this.W, y: node.y + h * f, dx: 1, dy: 0, side };
     }
     const same = t.ports.filter((x) => x.side === p.side);
     const i = same.indexOf(p), n = same.length;
@@ -66,6 +75,7 @@ class Diagram {
   /* Height of the horizontal run of an orthogonal link. */
   orthoMid(a, b) {
     const s = 18;
+    if (a.dx || b.dx) return (a.y + b.y) / 2;
     const ady = a.dy ?? 1, bdy = b.dy ?? 0;
     const a1 = { x: a.x, y: a.y + ady * s }, b1 = bdy ? { x: b.x, y: b.y + bdy * s } : { x: b.x, y: b.y };
     if (ady > 0 && bdy < 0) return b1.y > a1.y ? (a1.y + b1.y) / 2 : Math.max(a1.y, b1.y);
@@ -74,6 +84,8 @@ class Diagram {
   }
   ortho(a, b) {
     const s = 18;
+    const adx = a.dx ?? 0, bdx = b.dx ?? 0;
+    if (adx || bdx) return this.orthoH(a, b);          // a rotated port leaves sideways (REQ-VEH-059)
     const ady = a.dy ?? 1, bdy = b.dy ?? 0;
     const a1 = { x: a.x, y: a.y + ady * s }, b1 = bdy ? { x: b.x, y: b.y + bdy * s } : { x: b.x, y: b.y };
     let my;
@@ -83,6 +95,22 @@ class Diagram {
     else my = Math.min(a1.y, b1.y);
     if (!bdy) return `M${a.x},${a.y} V${my} H${b.x} V${b.y}`;
     return `M${a.x},${a.y} V${my} H${b.x} V${b.y}`;
+  }
+  /* Orthogonal path when one end (or both) leaves a box sideways: out of each port in its own direction, then one
+     horizontal or vertical run, so that only horizontal and vertical lines are drawn. */
+  orthoH(a, b) {
+    const s = 18;
+    const a1 = { x: a.x + (a.dx ?? 0) * s, y: a.y + (a.dy ?? 0) * s };
+    const hasB = b.dx !== undefined || b.dy !== undefined;
+    const b1 = hasB ? { x: b.x + (b.dx ?? 0) * s, y: b.y + (b.dy ?? 0) * s } : { x: b.x, y: b.y };
+    const aH = !!(a.dx), bH = hasB && !!(b.dx);
+    let mid;
+    if (aH && (bH || !hasB)) {                        // both sideways: across at a middle x
+      const mx = (a.dx > 0 && b1.x > a1.x) || (a.dx < 0 && b1.x < a1.x) ? (a1.x + b1.x) / 2 : a1.x;
+      mid = `H${mx} V${b1.y} H${b1.x}`;
+    } else if (aH) mid = `H${b1.x} V${b1.y}`;           // sideways, then down or up into b
+    else mid = `V${b1.y} H${b1.x}`;                     // up or down, then sideways into b
+    return `M${a.x},${a.y} L${a1.x},${a1.y} ${mid} L${b.x},${b.y}`;
   }
   fit() {
     const ns = this.model.nodes;
@@ -122,6 +150,7 @@ class Diagram {
     const count = this.model.nodes.filter((n) => n.type === type).length + 1;
     const n = { id: this.newId("n"), type, name: `${t.label} ${count}`, x: Math.round(x / 20) * 20, y: Math.round(y / 20) * 20,
       tags: [], params: Object.fromEntries((t.params || []).map((p) => [p.key, JSON.parse(JSON.stringify(p.default))])) };
+    if (this.vertical && t.rotation) n.rotation = t.rotation;          // sources under the DC link feed it upwards
     this.model.nodes.push(n);
     this.select({ kind: "node", id: n.id });
     this.changed();
@@ -152,6 +181,15 @@ class Diagram {
       this.model.links = this.model.links.filter((l) => l.id !== this.sel.id);
     }
     this.select(null);
+    this.changed();
+  }
+  /* Rotate the selected component 90° clockwise (REQ-VEH-059): «Rotate 90°» in its form, or the key R. */
+  rotateSelection(step = 90) {
+    if (!this.vertical || !this.sel || this.sel.kind !== "node") return;
+    const n = this.node(this.sel.id);
+    if (!n) return;
+    const r = (this.rot(n) + step + 360) % 360;
+    if (r) n.rotation = r; else delete n.rotation;
     this.changed();
   }
   select(sel) { this.sel = sel; this.render(); this.onSelect(sel); }
@@ -193,7 +231,8 @@ class Diagram {
       const ports = t.ports.map((p) => {
         const pp = this.portPos(n, p.id);
         const free = !this.report && !linked.has(`${n.id}.${p.id}`);
-        return `<circle class="port k-${p.kind}${free ? " free" : ""}" cx="${pp.x}" cy="${pp.y}" r="6" data-node="${esc(n.id)}" data-port="${esc(p.id)}"><title>${esc(p.id)} · ${esc(p.kind)}</title></circle>`;
+        const io = this.vertical ? this.ioLabel(pp, this.isInput(p)) : "";
+        return `${io}<circle class="port k-${p.kind}${free ? " free" : ""}" cx="${pp.x}" cy="${pp.y}" r="6" data-node="${esc(n.id)}" data-port="${esc(p.id)}"><title>${esc(p.id)} · ${esc(p.kind)} · ${this.isInput(p) ? "input" : "output"}</title></circle>`;
       }).join("");
       const ic = typeof archIcon === "function" ? archIcon(n.type, t.color, 24, n) : "";
       const tx = ic ? 50 : 16;
@@ -208,6 +247,13 @@ class Diagram {
         ${(n.tags || []).length ? `<g class="tagmark"><title>${esc("Schematic device tags: " + n.tags.join(", "))}</title><circle cx="${n.x + W - 10}" cy="${n.y + 10}" r="5"/></g>` : ""}
         ${ports}</g>`;
     }).join("");
+  }
+  /* «IN» / «OUT» next to a port (REQ-VEH-060), always shown, outside the box beside the link so it covers neither. */
+  ioLabel(pp, input) {
+    const t = input ? "IN" : "OUT";
+    const at = { t: [pp.x + 6, pp.y - 6, "start"], b: [pp.x + 6, pp.y + 14, "start"],
+                 l: [pp.x - 6, pp.y - 7, "end"], r: [pp.x + 6, pp.y - 7, "start"] }[pp.side || (pp.dy < 0 ? "t" : "b")];
+    return `<text class="port-io ${input ? "in" : "out"}" x="${at[0]}" y="${at[1]}" text-anchor="${at[2]}">${t}</text>`;
   }
   clip(s, n) { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
   /* Report rendering: texts are wrapped (never cut) and the box grows to hold them. */
@@ -229,6 +275,11 @@ class Diagram {
       const v = n.params && n.params[main.key] !== undefined ? n.params[main.key] : main.default;
       const opt = main.kind === "choice" ? (main.options || []).find(([k]) => k === v) : null;
       sub = opt ? opt[1] : `${v} ${main.unit}`;
+    }
+    if (n.type === "diesel_engine") {         // REQ-VEH-055: highest notch and its power
+      const rows = Array.isArray((n.params || {}).notches) ? n.params.notches : (main && main.default) || [];
+      const top = rows.reduce((a, r) => (Array.isArray(r) && Number(r[0]) > Number(a[0]) ? r : a), [0, 0, 0]);
+      sub = `${top[0]} notches · ${top[2]} kW`;
     }
     if (n.type === "traction_battery") {      // REQ-VEH-049: the arrangement is seen without opening the form
       const m = (n.params || {}).model;
@@ -378,6 +429,9 @@ class Diagram {
     svg.addEventListener("wheel", (ev) => { ev.preventDefault(); this.zoom(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX, ev.clientY); }, { passive: false });
     svg.addEventListener("keydown", (ev) => {
       if ((ev.key === "Delete" || ev.key === "Backspace") && this.sel) { ev.preventDefault(); this.deleteSelection(); }
+      if ((ev.key === "r" || ev.key === "R") && !ev.ctrlKey && !ev.metaKey && !ev.altKey && this.sel && this.sel.kind === "node" && !this.report) {
+        ev.preventDefault(); this.rotateSelection(ev.shiftKey ? -90 : 90);
+      }
     });
     svg.addEventListener("dragover", (ev) => { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; });
     svg.addEventListener("drop", (ev) => {

@@ -16,7 +16,9 @@ from collections import defaultdict
 LEVEL = {"pantograph": 0, "transformer": 1, "lv_distribution": 6, "line_filter": 2, "line_converter": 2, "dc_link": 3,
          "traction_inverter": 4, "brake_chopper": 4, "aux_converter": 4, "esc": 4, "traction_battery": 5,
          "traction_motor": 5, "brake_resistor": 5, "battery_charger": 5, "gearbox": 6, "battery": 6,
-         "wheelset": 7, "friction_brake": 8}
+         "wheelset": 7, "friction_brake": 8,
+         # diesel genset under the DC link, feeding it upwards (REQ-VEH-055…057)
+         "generator_converter": 4, "traction_generator": 5, "diesel_engine": 6}
 W, H, SLOT, ROW, GAP, TOP = 168, 60, 196, 104, 56, 60
 
 

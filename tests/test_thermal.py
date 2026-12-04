@@ -418,7 +418,7 @@ def test_project_of_format_4_opens_in_the_current_format():
     assert d["format_version"] == 4
     o = api.open_project(raw)
     p = o["project"]
-    assert p["format_version"] == FORMAT_VERSION == 7
+    assert p["format_version"] == FORMAT_VERSION == 8
     assert all("contacts" not in s for s in p["schematics"]["scenarios"]) and "ampacity_A" not in p["schematics"]
     assert p["schematics"]["corrections"] == [] and p["thermal"]["ambient_C"] == 25.0
     assert p["thermal"]["step_s"] == 2.0 and set(p["thermal"]["initial_C"]) == {"winding", "yoke", "rotor"}

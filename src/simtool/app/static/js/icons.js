@@ -20,6 +20,10 @@ const ARCH_ICONS = {
   battery: '<rect x="3" y="7" width="16" height="11" rx="2"/><path d="M21 10v5M7 12.5h4M9 10.5v4M14 12.5h2"/>',
   traction_battery: '<rect x="2" y="6" width="17" height="12" rx="2"/><path d="M21 10v4M6 9v6M10 9v6M14 9v6"/>',
   esc: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16M3 12h4l2-3 2 6 2-6 2 3h5"/>',
+  // diesel genset (REQ-VEH-055…057): engine block with a stack, generator «G», rectifier AC → DC
+  diesel_engine: '<rect x="3" y="9" width="14" height="10" rx="2"/><path d="M6 9V6h3v3M17 12h3v4h-3M6 13h8M6 16h8"/>',
+  traction_generator: '<circle cx="12" cy="12" r="8.5"/><path d="M15 9.5a3.5 3.5 0 1 0 0 5h-2.5v-2"/>',
+  generator_converter: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 21L21 3M6 8c1-2 2-2 3 0s2 2 3 0M13 16h6M13 18.5h6"/>',
 };
 
 /* Arrangement of a traction battery (REQ-VEH-049): «3p × 2s», parallel batteries first, then series */

@@ -112,6 +112,24 @@ class Battery:
                 "U_min_V": self.ns * self.u_min, "U_max_V": self.ns * self.u_max,
                 "cell_mass_kg": self.n_cells * self.cell.c["mass_kg"]}
 
+    def max_power(self, soc: float, T: float, charge: bool = False) -> float:
+        """Sustained power (W, at the DC bus, ≥ 0) the battery can give (``charge=False``) or take at (SOC, T): the cell
+        voltage stays inside its window with the whole resistance of the cell (R0 + R1 + R2, the RC branches charged)
+        and the connections, the current within the limit of the cells, and nothing beyond the edge of the SOC window
+        (REQ-PERF-065: the power of the ESS that limits the traction)."""
+        c = self.cell
+        R = sum(c.params(soc, T, charge)) + self.R_conn * self.np / self.ns
+        e = float(c.ocv(soc))
+        if charge:
+            if soc >= self.soc_max:
+                return 0.0
+            i = min(max(self.u_max - e, 0.0) / R, self.i_max)
+            return (e + R * i) * i * self.n_cells / self.eta
+        if soc <= self.soc_min:
+            return 0.0
+        i = min(e / (2 * R), max(e - self.u_min, 0.0) / R, self.i_max)
+        return max((e - R * i) * i, 0.0) * self.n_cells * self.eta
+
     # ----------------------------------------------------------------------------------------------------------
     def simulate(self, t, P, soc0=0.5, T0=25.0, T_amb=None, dt=0.5, T_coolant0=None, control=None) -> dict:
         """``control(k, t_k, soc, T)``: when given, the power of step ``k`` (W) is asked to it with the SOC (0-1) and the
@@ -226,14 +244,14 @@ class Battery:
                 "notes": notes}
 
     def from_run(self, r: dict, share: float = 1.0, P_limit_W: float | None = None, strategy: dict | None = None,
-                 gaps=(), **kw) -> dict:
+                 gaps=(), gensets=(), **kw) -> dict:
         """Battery under the power of one Performance result (``P_line`` of the train in W), or a share of it.
         ``P_limit_W``: rated power of the converter (ESC chopper): the power above it never reaches the battery and is
         reported as not served (discharge) or rejected (charge) (REQ-VEH-048).
         ``strategy``: energy management state machine (REQ-VEH-052): it decides at every step what the battery gives of
         the demand (the share of the train power) and what the line gives; ``gaps`` are the sections without catenary
         (km). Its result is under ``out["strategy"]``."""
-        t, P = np.asarray(r["t"], float), np.asarray(r["P_line"], float)
+        t, P = np.asarray(r["t"], float), np.asarray(r.get("P_sources", r["P_line"]), float)   # REQ-PERF-065
         o = np.argsort(t, kind="stable")
         t, P = t[o] - t[o][0], P[o] * share
         ctrl = None
@@ -243,7 +261,7 @@ class Battery:
             n0 = len(t)
             v = np.asarray(r.get("v_kmh", np.zeros(n0)), float)[o]
             x = np.asarray(r.get("x", np.zeros(n0)), float)[o]
-            ctrl = Controller(strategy, t, P, v, x, gaps)
+            ctrl = Controller(strategy, t, P, v, x, gaps, gensets)
 
             def control(k, tk, soc, T):
                 p = ctrl(k, tk, soc, T)

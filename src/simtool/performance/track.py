@@ -7,7 +7,7 @@ Workbook layout
               the end of the route (s).
 One sheet **per route**, each with a single table (header in row 1):
 
-    distance_m | gradient_permil | curve_radius_m | speed_limit_kmh | stop | stop_type | dwell_s | scheduled_time_from_start_s
+    distance_m | gradient_permil | curve_radius_m | speed_limit_kmh | stop | stop_type | dwell_s | scheduled_time_from_start_s | catenary
 
 Each row is a point of the route. Gradient, curve radius and speed limit hold
 from that point to the next row; an empty cell keeps the previous value
@@ -17,12 +17,14 @@ overrides the default dwell of that stop. ``scheduled_time_from_start_s`` is the
 timetable at that stop, counted from the departure at the first stop and including the dwells of the intermediate
 stops (REQ-PERF-032; used by the *scheduled* driving strategy). Files of earlier versions had
 ``scheduled_run_time_s`` (running time from the previous stop); they are converted when read. The first row is the
-start of the route and the last row is its end (end-of-route dwell).
+start of the route and the last row is its end (end-of-route dwell). ``catenary`` (REQ-PERF-067) is yes / no (1 / 0)
+from that point to the next row; empty keeps the previous value and the first row empty is yes, so files of earlier
+versions (without the column) have catenary everywhere.
 
 Track in the project (``performance.tracks[]``)::
 
     {id, name, gradients: [[x0, x1, ‰]], curves: [[x0, x1, R]], speed_limits: [[x0, x1, km/h]],
-     stops: [[x, name, type, dwell_s | null, scheduled_time_from_start_s | null]],
+     stops: [[x, name, type, dwell_s | null, scheduled_time_from_start_s | null]], no_catenary: [[x0, x1]],
      settings: {station_dwell_s, traffic_light_dwell_s, crossing_dwell_s, terminal_dwell_s}}
 """
 from __future__ import annotations
@@ -35,7 +37,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 COLUMNS = ["distance_m", "gradient_permil", "curve_radius_m", "speed_limit_kmh", "stop", "stop_type", "dwell_s",
-           "scheduled_time_from_start_s"]
+           "scheduled_time_from_start_s", "catenary"]
 OLD_TIME_COLUMN = "scheduled_run_time_s"              # files of 0.3.0 and older (running time from the previous stop)
 STOP_TYPES = ("station", "traffic_light", "crossing")
 DEFAULT_SETTINGS = {"station_dwell_s": 20.0, "traffic_light_dwell_s": 8.0, "crossing_dwell_s": 8.0,
@@ -48,58 +50,58 @@ HEAD = PatternFill("solid", fgColor="14171C")
 
 #: Generic example route (illustrative values).
 EXAMPLE_ROWS = [
-    [0, 0, 0, 30, "Depot Road", "station", None, None],
-    [300, None, None, 70, None, None, None, None],
-    [1200, 25, None, None, None, None, None, None],
-    [1600, None, None, None, "Market", "station", None, 150],
-    [1800, None, 120, None, None, None, None, None],
-    [1950, None, 0, None, None, None, None, None],
-    [2100, -10, None, None, None, None, None, None],
-    [2600, None, None, None, "Signal 12", "traffic_light", None, None],
-    [3300, 0, None, None, "Town Hall", "station", 25, 290],
-    [3500, None, None, 20, None, None, None, None],
-    [3600, None, 25, None, None, None, None, None],
-    [3700, None, 0, None, None, None, None, None],
-    [3800, None, None, 60, None, None, None, None],
-    [4300, None, None, None, "Crossing 4", "crossing", None, None],
-    [4900, None, None, None, "Hospital", "station", None, 480],
-    [5200, 40, None, None, None, None, None, None],
-    [6000, 0, None, None, None, None, None, None],
-    [6200, None, 300, None, None, None, None, None],
-    [6400, None, 0, None, None, None, None, None],
-    [7500, None, None, None, "University", "station", None, 690],
+    [0, 0, 0, 30, "Depot Road", "station", None, None, "yes"],
+    [300, None, None, 70, None, None, None, None, None],
+    [1200, 25, None, None, None, None, None, None, None],
+    [1600, None, None, None, "Market", "station", None, 150, None],
+    [1800, None, 120, None, None, None, None, None, None],
+    [1950, None, 0, None, None, None, None, None, None],
+    [2100, -10, None, None, None, None, None, None, None],
+    [2600, None, None, None, "Signal 12", "traffic_light", None, None, None],
+    [3300, 0, None, None, "Town Hall", "station", 25, 290, None],
+    [3500, None, None, 20, None, None, None, None, None],
+    [3600, None, 25, None, None, None, None, None, None],
+    [3700, None, 0, None, None, None, None, None, None],
+    [3800, None, None, 60, None, None, None, None, None],
+    [4300, None, None, None, "Crossing 4", "crossing", None, None, "no"],
+    [4900, None, None, None, "Hospital", "station", None, 480, None],
+    [5200, 40, None, None, None, None, None, None, None],
+    [6000, 0, None, None, None, None, None, None, "yes"],
+    [6200, None, 300, None, None, None, None, None, None],
+    [6400, None, 0, None, None, None, None, None, None],
+    [7500, None, None, None, "University", "station", None, 690, None],
 ]
 
 #: Longer generic example route (REQ-PERF-020): ~36 km, 27 stations, steep descending start, flat middle,
 #: rising suburban end. Illustrative values: averaged gradients, rough speed limits, no curves.
 EXAMPLE_LINE_A = [
-    [0, -20.0, 0, 40, "Stop 01", "station", None, None],
-    [600, -30.8, 0, 55, "Stop 02", "station", None, None],
-    [1120, -29.2, 0, 55, "Stop 03", "station", None, None],
-    [2180, -52.8, 0, 55, "Stop 04", "station", None, None],
-    [3410, -43.6, 0, 55, "Stop 05", "station", None, None],
-    [3960, -27.4, 0, 55, "Stop 06", "station", None, None],
-    [4910, -27.6, 0, 40, "Stop 07", "station", None, None],
-    [5490, -4.7, 0, 40, "Stop 08", "station", None, None],
-    [6130, -6.5, 0, 55, "Stop 09", "station", None, None],
-    [6750, -1.1, 0, 70, "Stop 10", "station", None, None],
-    [7640, -0.5, 0, 90, "Stop 11", "station", None, None],
-    [9620, 0.4, 0, 90, "Stop 12", "station", None, None],
-    [12390, 2.2, 0, 90, "Stop 13", "station", None, None],
-    [13730, 4.0, 0, 90, "Stop 14", "station", None, None],
-    [14970, 2.1, 0, 90, "Stop 15", "station", None, None],
-    [16850, 0.7, 0, 90, "Stop 16", "station", None, None],
-    [19800, -3.5, 0, 80, "Stop 17", "station", None, None],
-    [22090, 3.1, 0, 80, "Stop 18", "station", None, None],
-    [23360, 14.5, 0, 80, "Stop 19", "station", None, None],
-    [24460, 9.2, 0, 90, "Stop 20", "station", None, None],
-    [26300, 11.0, 0, 100, "Stop 21", "station", None, None],
-    [27660, 9.7, 0, 100, "Stop 22", "station", None, None],
-    [30760, 11.2, 0, 100, "Stop 23", "station", None, None],
-    [32990, 21.6, 0, 90, "Stop 24", "station", None, None],
-    [34150, 10.6, 0, 70, "Stop 25", "station", None, None],
-    [35090, 13.0, 0, 70, "Stop 26", "station", None, None],
-    [36010, None, None, None, "Stop 27", "station", None, None],
+    [0, -20.0, 0, 40, "Stop 01", "station", None, None, None],
+    [600, -30.8, 0, 55, "Stop 02", "station", None, None, None],
+    [1120, -29.2, 0, 55, "Stop 03", "station", None, None, None],
+    [2180, -52.8, 0, 55, "Stop 04", "station", None, None, None],
+    [3410, -43.6, 0, 55, "Stop 05", "station", None, None, None],
+    [3960, -27.4, 0, 55, "Stop 06", "station", None, None, None],
+    [4910, -27.6, 0, 40, "Stop 07", "station", None, None, None],
+    [5490, -4.7, 0, 40, "Stop 08", "station", None, None, None],
+    [6130, -6.5, 0, 55, "Stop 09", "station", None, None, None],
+    [6750, -1.1, 0, 70, "Stop 10", "station", None, None, None],
+    [7640, -0.5, 0, 90, "Stop 11", "station", None, None, None],
+    [9620, 0.4, 0, 90, "Stop 12", "station", None, None, None],
+    [12390, 2.2, 0, 90, "Stop 13", "station", None, None, None],
+    [13730, 4.0, 0, 90, "Stop 14", "station", None, None, None],
+    [14970, 2.1, 0, 90, "Stop 15", "station", None, None, None],
+    [16850, 0.7, 0, 90, "Stop 16", "station", None, None, None],
+    [19800, -3.5, 0, 80, "Stop 17", "station", None, None, None],
+    [22090, 3.1, 0, 80, "Stop 18", "station", None, None, None],
+    [23360, 14.5, 0, 80, "Stop 19", "station", None, None, None],
+    [24460, 9.2, 0, 90, "Stop 20", "station", None, None, None],
+    [26300, 11.0, 0, 100, "Stop 21", "station", None, None, None],
+    [27660, 9.7, 0, 100, "Stop 22", "station", None, None, None],
+    [30760, 11.2, 0, 100, "Stop 23", "station", None, None, None],
+    [32990, 21.6, 0, 90, "Stop 24", "station", None, None, None],
+    [34150, 10.6, 0, 70, "Stop 25", "station", None, None, None],
+    [35090, 13.0, 0, 70, "Stop 26", "station", None, None, None],
+    [36010, None, None, None, "Stop 27", "station", None, None, None],
 ]
 
 
@@ -135,7 +137,9 @@ def reverse_rows(rows: list) -> list:
         R = next((s[2] for s in seg["curves"] if s[0] < x <= s[1]), 0.0)
         v = next((s[2] for s in seg["speed_limits"] if s[0] < x <= s[1]), seg["speed_limits"][-1][2])
         st = next((r for r in rows if r[0] == x and r[4]), None)
-        out.append([xr, -g, R, v, st[4] if st else None, st[5] if st else None, st[6] if st else None, None])
+        cat = not any(a < x <= b for a, b in seg["no_catenary"])
+        out.append([xr, -g, R, v, st[4] if st else None, st[5] if st else None, st[6] if st else None, None,
+                    "yes" if cat else "no"])
     # timetable of the opposite direction: the same runs seen from the other end; the arrival at a stop is the
     # total time minus the forward arrival at that stop and its dwell (needs a target at the last stop)
     stops_fw = [r for r in rows if r[4]]
@@ -172,6 +176,7 @@ def template_xlsx(example: bool = True) -> bytes:
         ["stop", "Empty = no stop. Text = stop name (the vehicle stops at this distance)."],
         ["stop_type", "station (default), traffic_light or crossing (stops with a shorter standstill, e.g. signals and level crossings; each case chooses whether the vehicle stops at them)."],
         ["dwell_s", "Optional dwell of this stop in s; empty = default from Settings."],
+        ["catenary", "yes or no (1 or 0): whether there is catenary from this point to the next row. Empty = same as before; the first row empty = yes. Without catenary the line gives no power there: an electric case cannot draw from it, and a hybrid case uses its batteries and diesel."],
         ["scheduled_time_from_start_s", "Optional arrival time of the timetable at this stop, in s, counted from the departure at the first stop and including the dwells of the intermediate stops. Empty = this stop has no target of its own: the time to the next stop with a target is shared among the sections in between."],
         [],
         ["Rules"],
@@ -189,7 +194,7 @@ def template_xlsx(example: bool = True) -> bytes:
     for c in ("A3", "B3", "A7", "B7"):
         info[c].font = Font(bold=True, color="FFFFFF")
         info[c].fill = PatternFill("solid", fgColor=primary)
-    info["A17"].font = Font(bold=True, color=primary)
+    info["A18"].font = Font(bold=True, color=primary)
     info.column_dimensions["A"].width = 24
     info.column_dimensions["B"].width = 100
     st = wb.create_sheet("Settings")
@@ -202,7 +207,7 @@ def template_xlsx(example: bool = True) -> bytes:
     for name, data in routes.items():
         ws = wb.create_sheet(name)
         ws.append(COLUMNS)
-        _head(ws, len(COLUMNS), [16] * 4 + [20, 14, 10, 30])
+        _head(ws, len(COLUMNS), [16] * 4 + [20, 14, 10, 30, 11])
         ws.freeze_panes = "A2"
         for r in data:
             ws.append(r)
@@ -220,20 +225,42 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") or "route"
 
 
+def catenary_value(v, where: str = "") -> bool | None:
+    """A cell of the column ``catenary`` (REQ-PERF-067): yes / no, 1 / 0, true / false; empty = ``None``."""
+    if v in (None, ""):
+        return None
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        if v in (0, 1):
+            return bool(v)
+    else:
+        t = str(v).strip().lower()
+        if t in ("yes", "y", "true", "1", "si", "sí"):
+            return True
+        if t in ("no", "n", "false", "0"):
+            return False
+    raise ValueError(f"{where}catenary must be yes or no (got «{v}»)")
+
+
 def _fill(rows: list) -> list:
-    """Empty gradient / radius / speed cells take the previous value."""
+    """Empty gradient / radius / speed / catenary cells take the previous value (catenary: yes at the start)."""
     out, prev = [], [0.0, 0.0, None]
+    cat = True
     for r in sorted(rows, key=lambda r: r[0]):
+        r = list(r) + [None] * (9 - len(r))
         vals = []
         for j, p in zip((1, 2, 3), prev):
             vals.append(p if r[j] in (None, "") else float(r[j]))
         prev = vals
-        out.append([float(r[0]), *vals, *r[4:]])
+        c = catenary_value(r[8], f"distance {float(r[0]):.0f} m: ")
+        cat = cat if c is None else c
+        out.append([float(r[0]), *vals, *r[4:8], cat])
     return out
 
 
 def _segments(rows: list) -> dict:
-    seg = {"gradients": [], "curves": [], "speed_limits": []}
+    seg = {"gradients": [], "curves": [], "speed_limits": [], "no_catenary": []}
     for a, b in zip(rows, rows[1:]):
         if b[0] <= a[0]:
             continue
@@ -241,6 +268,8 @@ def _segments(rows: list) -> dict:
         if a[2]:
             seg["curves"].append([a[0], b[0], a[2]])
         seg["speed_limits"].append([a[0], b[0], a[3]])
+        if len(a) > 8 and a[8] is False:                 # REQ-PERF-067
+            seg["no_catenary"].append([a[0], b[0], 0])
     for k in seg:                                        # merge equal neighbours
         m = []
         for s in seg[k]:
@@ -249,6 +278,7 @@ def _segments(rows: list) -> dict:
             else:
                 m.append(list(s))
         seg[k] = m
+    seg["no_catenary"] = [[a, b] for a, b, _ in seg["no_catenary"]]
     return seg
 
 
@@ -351,6 +381,7 @@ def read_xlsx(data: bytes) -> list[dict]:
                     vals[j] = None if vals[j] in (None, "") else float(vals[j])
             except (TypeError, ValueError):
                 raise ValueError(f"Sheet «{sheet}», row {n}: non-numeric value") from None
+            vals[8] = catenary_value(vals[8], f"Sheet «{sheet}», row {n}: ")          # REQ-PERF-067
             data_rows.append(vals)
         tracks.append(from_rows(sheet, data_rows, settings, old_run_times=old))
     if not tracks:
@@ -359,6 +390,10 @@ def read_xlsx(data: bytes) -> list[dict]:
 
 
 def validate(track: dict) -> dict:
+    track["no_catenary"] = sorted([[float(a), float(b)] for a, b in (track.get("no_catenary") or [])])   # REQ-PERF-067
+    for a, b in track["no_catenary"]:
+        if b <= a:
+            raise ValueError(f"no_catenary: section {a:.0f}–{b:.0f} ends before it starts")
     for key in ("gradients", "curves", "speed_limits"):
         rows = sorted(track.get(key) or [], key=lambda r: r[0])
         for a, b in zip(rows, rows[1:]):

@@ -20,7 +20,7 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 7
+FORMAT_VERSION = 8
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
             "schematics")
 
@@ -251,7 +251,29 @@ def _migrate_6(d: dict, notes: list) -> dict:
     return out
 
 
-MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6}
+def _migrate_7(d: dict, notes: list) -> dict:
+    """Format 7 (simtool 0.1.0 before the diesel) → 8:
+    - components can be rotated (``rotation`` 0/90/180/270, REQ-VEH-059) and the ports are inputs and outputs in the
+      direction of the power in traction (REQ-VEH-060): the ESC has ``bat`` as input and ``dc`` as output and the
+      traction battery ``dc`` as output, the opposite sides of before, so both are rotated 180° and are drawn as before;
+    - every simulation case has its power source condition (REQ-PERF-065): Hybrid, what the earlier versions did;
+    - every static requirement has its power source condition (REQ-PERF-066): Electric, what they did."""
+    out = copy.deepcopy(d)
+    arch = out.get("architecture") if isinstance(out.get("architecture"), dict) else {}
+    for n in arch.get("nodes") or []:
+        if isinstance(n, dict) and n.get("type") in ("esc", "traction_battery"):
+            n["rotation"] = (int(n.get("rotation") or 0) + 180) % 360
+    perf = out.get("performance") if isinstance(out.get("performance"), dict) else {}
+    for c in perf.get("cases") or []:
+        if isinstance(c, dict) and not c.get("power_source"):
+            c["power_source"] = "hybrid"
+    for q in perf.get("requirements") or []:
+        if isinstance(q, dict) and not q.get("power_source"):
+            q["power_source"] = "electric"
+    return out
+
+
+MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:
