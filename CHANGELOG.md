@@ -1,0 +1,404 @@
+# Changelog
+
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- **Energy management as state machines** (REQ-VEH-052…054): new page *Vehicle → Energy management* with any number
+  of strategies of the vehicle control unit (YAML `simtool-strategy-1`, Appendix B of the vehicle requirements): states
+  (line limit, battery discharge/charge/idle, line or battery first, where the braking energy goes) and transitions
+  (text formula of the signals SOC, cell temperature, demand, catenary available, speed, position, time, and of the
+  parameters; priority). Every state and transition carries its SysFD reference; the file is checked completely and
+  nothing changes while any problem is left. Each Performance case chooses a strategy and gives its sections without
+  catenary (km); the state machine runs step by step with the battery and the results and the PDF show the state
+  along the run, the transitions with their SysFD reference and the energies per state. «Export requirements» writes
+  one functional requirement per initial state, state and transition (Markdown and CSV). New from an illustrative
+  example or imported from a file.
+- **ESC block and batteries in series/parallel** (REQ-VEH-048, 049): new «ESC» component (ESC chopper or connection box) between the battery and the DC link, with its efficiency, rated power, current and voltage limits (the chopper cuts the power over its rating); «Batteries in parallel» and «Batteries in series» per ESC; the icon shows the arrangement (stacked batteries and a «3p × 2s» badge). The DC/DC efficiency of the battery is replaced by that of the ESC. REQ-VEH-050 (strategy) is defined by phases, not coded yet.
+- **Traction motor model loaded like the traction battery** (REQ-VEH-046): the form of the *Traction motor* component has
+  «Load .yaml model» (thermal network, motor data and harmonic curves). The file is checked completely before anything
+  changes (UTF-8, YAML, duplicated and unknown keys, numbers and ranges, curves, the old `f1_Hz`/`patterns` layout) and
+  every problem is listed together; the model is copied into the component and the identical motors, kept in the
+  library of the user folder (asks before replacing a name), and can be exported or removed. The Thermal page uses the
+  same checks. Network parameters missing in the file take the generic values and are reported.
+- **Built-in model library** (REQ-VEH-047, REQ-GEN-043): the executable can carry a read-only library of battery and
+  motor models (`library/`), listed in the model lists marked «built-in». `packaging/bundle_library.py` fills it at
+  build time from the company workspace (git-ignored; stops if any model is unreadable or a name is repeated) and
+  `build_windows.bat` runs it. The executable built on GitHub has no models; a build with the library is internal.
+- **Towed load for locomotive cases** (REQ-PERF-064): «Towed static mass (t)» and «Towed dynamic mass (t)» in the simulation cases, the static requirements and the settings of the effort curves; the load has its own running resistance (A, B, C in N/kN, multiplied by its weight) in Vehicle → Axles and masses, and is pulled by all the vehicles in multiple traction. No adhesion or braking of the towed stock yet.
+- **Traction battery** (REQ-VEH-040…044): new architecture component with «Load .yaml model» (cell or pack,
+  format `simtool-battery-1`, Appendix A of the vehicle requirements). The file is checked completely before
+  anything changes and every problem is listed together; the model is copied into the component, kept in a library of
+  the user folder and can be exported. Inputs outside the file: packs in parallel (Ns, Np for a cell), ageing state,
+  initial SOC and temperatures, cables outside the packs, DC/DC efficiency and the cooling (none, ambient or liquid;
+  the cooling power has no default and an empty value stops the simulation). After every Performance case the
+  battery is calculated with the power of the train (or a share): SOC, voltage, current, losses, temperatures,
+  energy, power not served or rejected and warnings; shown in the results and in the PDF report. It does not limit the
+  tractive effort yet (REQ-VEH-045).
+- Multiple traction: «Vehicles» in the static requirements and in the simulation cases; the motion is that of one vehicle and efforts, line current, power and energies are those of the train; the catenary current limit is of the whole train (REQ-PERF-056).
+- Effort curves in Performance → Static requirements, with the acceleration requirements marked, a catenary current limit and one curve per line voltage to check (REQ-PERF-061, REQ-PERF-062).
+- **Welcome screen** (REQ-GEN-039): the application opens on a central screen with the version and three choices —
+  open an existing project, open the example project, create a new project — and the recent projects; «Close
+  project» on the start screen returns to it.
+- **Company images on the welcome screen** (REQ-GEN-041): uploaded in Settings (or in «branding/welcome» next to the
+  executable), shown large above the product name; never stored in the repository.
+
+- **Bogies in the power architecture** (REQ-VEH-039): a dashed box groups the wheelsets, gearboxes, motors and
+  friction brakes of each bogie, from the axle and bogie of the components; double-click its name to rename it.
+
+- **Part of a route** (REQ-PERF-044): «From» and «To» stations per case; the run goes from standstill at «From» to
+  the stop at «To», with the timetable counted from the departure at «From».
+- **Thermal settings per case** (REQ-THERM-025, REQ-THERM-027): repetition (one time, N cycles, up to a duration) and
+  initial state (cold, given winding·yoke·rotor, the 8 nodes) per simulation; shown in the tables, titles and report.
+- **Temperature limits of the motor** (REQ-THERM-026, REQ-PERF-046): winding and rotor limits (optional yoke and
+  outlet air) stored with the motor; values above them in red, limits as dashed lines, «n of N within the limits».
+- **Motor cycles export** (REQ-PERF-047) and **full results export** (REQ-PERF-049): Excel files with one sheet per
+  case (time, speed and torque of one motor; every quantity of the run versus time).
+- **Revisions of the simulation report** (REQ-PERF-048): every report is a new revision (--, A0, B0…) stored with its
+  motor cycles and full results next to the project file; the PDF carries the revision table and the full history
+  of changes; revisions can be opened and deleted from the results page.
+
+- **Network model of Schematics** (REQ-SCH-053…061, 063, 064, 066, 067): new page «Network model» to import the file of
+  internal connections (validated, previewed and merged), see its coverage against the lists, confirm entries and
+  export a review workbook; devices without internal connections listed independently of the sources; «Pins /
+  internal connections…» on any device; results state the model used and its unconfirmed entries; a whole vehicle
+  (8000 devices, 20000 wires) is handled in seconds.
+
+### Fixed
+- «Traction» of the static requirements above 1 p.u. (used as a number of vehicles) doubled the acceleration; it is now refused, use «Vehicles» (REQ-PERF-056).
+- **Report revisions in the browser** (REQ-PERF-050): «Export report» no longer asks again and again to save the
+  project when simtool runs in the browser; the revisions then go to the user folder (report_revisions).
+- **Faster report revision** (REQ-PERF-051): «Generate revision» returns once the PDF and the motor cycles are written;
+  the full results workbook is written afterwards in the background («Results: writing…») and faster.
+- **Choose the files of a revision** (REQ-PERF-053): the PDF is always written; motor cycles and full results only
+  when ticked in the confirmation (off by default, last choice remembered).
+- **One folder per revision** (REQ-PERF-054): «Rev --», «Rev A0»… inside the folder of the revisions, with the files
+  chosen for each.
+- **Thermal repetition in the simulation cases** (REQ-PERF-057, REQ-THERM-028): group «Thermal» of each case in
+  Performance → Simulation cases; Thermal → Simulations shows it read-only, with the settings and the per-simulation
+  table side by side.
+- **Faster PDF report** (REQ-PERF-058): the plots of each case are drawn from one point per second (peaks kept) and
+  the figures are drawn in parallel on several cores.
+- **Thermal section of the report** (REQ-THERM-029, REQ-THERM-030): short subsection titles («Motor temperatures
+  C-01») with the data of the simulation as text; the table of maximum temperatures has five columns.
+- **Report: axle masses and overview** (REQ-PERF-059, REQ-PERF-060): a table with the mass of each axle per load
+  case (and its rotating mass); the overview table of the cases defines them (route, load, mode, driving, electric
+  brake) without results.
+- **Fixed time step of the Excel exports** (REQ-PERF-052): full results one row every 4 s, motor cycles every 2 s
+  (values interpolated); about 20 times smaller files.
+
+### Changed
+- **Unused components removed from the power architecture** (REQ-VEH-051): main circuit breaker (HSCB), fuse,
+  disconnector / switch, main contactor, pre-charge contactor, pre-charge block, control unit and energy storage
+  (supercapacitors) are no longer in the component palette. None of them changed any result. Projects that still
+  contain them open normally: the components are dropped, a series component (breaker, fuse, contactor…) is replaced
+  by a direct connection so the circuit stays connected (the cable of its connection is kept), and the opening notes
+  list what was removed. The file on disk is not changed until the project is saved.
+- Layout of the effort curves: settings in a two-column card, compact table of line voltages, distinct colours per voltage (REQ-PERF-063).
+- The page «Effort curves» of Vehicle is removed (now in Static requirements, without motor envelopes) (REQ-PERF-061).
+- **First release: Vehicle, Performance and Thermal** (REQ-GEN-042): the modules are shown in this order; Auxiliaries,
+  Battery, Schematics and Harmonics & EMC are inhibited («Coming in later versions» on the start screen), usable only
+  as a preview with «Show modules in development» in Settings.
+- **Schematics imports only the wiring model** (REQ-SCH-069): one YAML file with the cars, devices, wires and internal
+  connections, produced from the schematics and the lists outside simtool; checked before import, it creates a
+  revision of the lists and merges its internal connections into the network model. The Excel lists are no longer
+  imported in the application.
+- **Editing in a window** (REQ-GEN-040): the right panels of the power architecture, the auxiliary single-line diagram
+  and the harmonics network show the selection read-only with an «Edit» button; «Edit» or a double-click opens a
+  window with the fields, which apply as before.
+
+### Fixed
+- **Car columns of the power architecture** (REQ-VEH-037): the diagram always shows one column per car of the
+  layout (drawn again when the cars change, renamed when a car is renamed); components with no car and no
+  connection go to a marked «No car» column.
+
+## Development before the first release
+
+Notes kept from development builds made before any version was released. The numbers were internal
+build numbers, not released versions; the first released version will be 0.1.0.
+
+### Development build 0.5.0 (2026-11-23)
+
+#### Added
+- **High-fidelity motor converters in the harmonics and EMC analyses** (REQ-HARM-025…036): every motor converter is a
+  source of its own, through its own path of the input circuit (its line filter, capacitors with ESR and ESL, cables,
+  shared elements), with its own operating point. Its DC current is synthesised in the time domain: modulation table
+  by fundamental frequency (asynchronous SVPWM, sinusoidal PWM with or without third harmonic, DPWM0/1/2/MAX,
+  synchronous PWM, programmed patterns, six-step; two-level and three-level NPC), dead time, semiconductor drops,
+  minimum pulse, and the real motor currents with their ripple from the equivalent circuit of the induction motor
+  (slip per spectral line), with the current control. The operating point comes from the motor model (field
+  weakening, voltage limit, traction and braking). Converters combine at the pantograph by carrier relationship
+  (independent, carrier groups with interleaving, worst case). The converters are also constant-power loads within
+  their control bandwidth, with a stability check of the input filter; the converter–DC-link interaction can be
+  iterated. Checked against analytic solutions (double Fourier for six modulations, six-step ripple, dead-time
+  lines, transfer per converter, constant-power damping).
+- Line Harmonics Report on that model: per-converter source, H(f) and contribution; converters out of service; voltage-
+  source representation (REQ-HARM-013); **worst case over the traction and braking envelope**; **line current along a
+  Performance case** (spectrogram); **validation against a measurement per band and fitting** of the uncertain
+  parameters, kept as a named set. The earlier model stays as «manual operating point».
+- Vehicles of the harmonic network can inject the emission of their motor converters (Norton equivalent).
+- Converter data in the motor converter form (section «Harmonics: converter», with the modulation table) and the
+  equivalent circuit of the motors (section «Harmonics: equivalent circuit»; empty fields from the thermal motor data).
+- **Identical components** (REQ-VEH-036): components of one type declared identical are edited once; name, car, axle,
+  tags and position stay per component; marked «=» in the diagram; made consistent at opening.
+- **Several simtool instances**, one project each (REQ-AST-017…021): `simtool app --headless --instance <name>
+  --project <file>`, `simtool instances --json` (or `simtool-mcp.exe --list-instances`), `simtool stop --instance
+  <name>`, bridge per instance (`--instance` or `SIMTOOL_INSTANCE`); a headless instance saves Claude's changes to its
+  file and can be watched in the browser at its address.
+- **Schematics: complete the network** (REQ-SCH-047…052): role of every device (pass-through, load, source, black box,
+  ignore) with generic pin-pair rules (poles, auxiliary and changeover contacts, coils never, terminals, mating
+  connectors), blocking devices ranked by what they cut off and taught by click for the device, its part number or
+  its class, circuits from the sources with a simplified view, guided steps with the coverage, loads proposed.
+- **Schematics ↔ vehicle model** (REQ-SCH-016…018, 022, 023; REQ-VEH-025…027, 029, 032): link proposals, consistency
+  check with «add to the vehicle model», wiring resistance of the connections with its origin, AC loads for the
+  auxiliary balance (REQ-AUX-033), power cables linked to physical cables or wires of the wire list (picker «same as
+  schematic cable…», proposals, update on every revision, broken links keep their last values). Schematics PDF report
+  (REQ-SCH-020).
+- Complete power schematic (REQ-VEH-023/024): fuse, disconnector, main contactor, pre-charge contactor and resistor,
+  battery distribution and control unit; switching components are ideal connections and pre-charge components have
+  no electrical effect.
+- Performance report (REQ-PERF-039…043): coloured timetable differences, track data section with only the plots and
+  the stations, traffic-light and crossing tables only when a case stops at them, cases moved up and down.
+
+#### Changed
+- The shield capacitance of power cables enters the harmonics vehicle model, half at each end (REQ-HARM-023).
+- Thermal section of the report without the table of every node (REQ-PERF-039).
+
+#### Fixed
+- Terminal boards no longer short-circuit different potentials: only the pins of the same terminal are joined
+  (REQ-SCH-046). The example lists always offer their sources and loads (replace, add or keep, REQ-SCH-045).
+
+### Development build 0.4.0 (2026-11-20)
+
+#### Added
+- **Claude assistant** (REQ-AST-001…016): simtool can be connected to Claude Desktop or to Claude Code (VS Code
+  extension or command line) through a local MCP bridge (`python -m simtool.mcp`, `simtool-mcp.exe` in the executable
+  folder). Claude works on the project open in simtool, the same one the user sees: it reads it, changes values in
+  one validated step and runs simtool's own calculations (vehicle, performance cases, auxiliary balance).
+- Changes made by Claude appear in simtool within a couple of seconds with a notice and an **Undo** button, and follow
+  the normal save and autosave. Changes based on an outdated revision of the project are refused; the user's edits
+  always win.
+- **Connect to Claude** on the start screen (header button, «Claude assistant» card, optional step in «Getting
+  started»): finds Claude Desktop and Claude Code, adds or removes only the `simtool` entry of their configuration
+  file with a backup copy, and keeps it up to date when a new version is unzipped elsewhere. The status bar shows
+  when Claude is connected.
+- Optional dependency `claude` (`pip install -e ".[claude]"`) for the bridge when running from the source code.
+
+#### Changed
+- The executable carries version information (product, version, description), the release workflow compiles the
+  PyInstaller bootloader instead of using the prebuilt one, and each release zip comes with its SHA-256
+  (REQ-GEN-029): fewer antivirus false positives. Code signing still needs a certificate.
+- Roadmap: 0.4 is dedicated to the Claude assistant; the former 0.4 and 0.5 contents move to 0.5 and 0.6.
+
+### Development build 0.3.5 (2026-11-19)
+
+#### Fixed
+- **The executable no longer closes with «Failed to resolve Python.Runtime.Loader.Initialize»** when the own window
+  cannot start on Windows (pythonnet / .NET runtime blocked or missing): the application opens in the browser instead.
+
+### Development build 0.3.4 (2026-11-18)
+
+#### Fixed
+- **Vehicle input circuit follows the topology drawn in the power architecture** (REQ-HARM-024). Line filters,
+  DC links and line-side cables are no longer added by type: the circuit between the pantograph and the DC bus is
+  solved as a network from the actual connections (series, parallel, mixed). Two identical 3 mH / 9 mF filters drawn
+  in parallel now give 1.5 mH, 18 mF and a resonance of about 30.6 Hz (before: 6 mH, 18 mF, 15.2 Hz).
+- The impedance of the vehicle, the transfer function and the resonance used by the Line Harmonics Report and by the
+  network analysis come from the same circuit; DC-side cables are included as series branches.
+
+#### Added
+- The Vehicle impedance page lists how the equivalent values were obtained (series/parallel steps) and warns about
+  elements not connected to the pantograph and about circuits that do not reduce to a single stage (values are then
+  indicative; the impedance is still exact).
+- Tests against analytical solutions for series, parallel and mixed arrangements (`tests/test_input_circuit.py`).
+
+### Development build 0.3.3 (2026-11-18)
+
+#### Added
+- **Stop type «crossing»** in the track Excel (REQ-PERF-038): own default standstill in the Settings sheet («Default
+  standstill at crossings (s)», equal to the traffic-light one when absent), `dwell_s` per row, marker in the route
+  figure; any other `stop_type` is still an error and the message lists the three valid types. The example route has a
+  crossing.
+- **Stop at traffic lights and at crossings, per case** (REQ-PERF-037): two check boxes in the case table and in the
+  case settings. Unchecked, the vehicle runs through the stops of that type with no braking and no standstill. Both are
+  checked by default, also for projects of earlier versions; they appear in the «Simulation overview» of the report.
+- **Static requirements in the simulation report** (REQ-PERF-035): a section of its own after «Vehicle performance»
+  with every requirement (type, conditions, required and achieved value, margin, pass/fail in colour), the number of
+  requirements met and acceleration curves with the required points marked. Always included.
+- **Schematic device tags** on the components of the power architecture (REQ-VEH-025): optional list in the component
+  form, a small dot with the tags in its tooltip on the diagram. Project file format 7 (older files open with empty tags).
+
+#### Changed
+- **Timetable tables list stations only** (REQ-PERF-034), on the results page, in the PDF and in the Excel export: no
+  «Type» column; a row goes from one station to the next and its actual time includes any standstill at traffic lights
+  or crossings in between. The target is always the timetable one (scheduled arrival at the destination minus scheduled
+  departure from the origin), also when the case drives all-out; a station without a scheduled time does not end a row.
+- **Times as hh:mm:ss everywhere** (REQ-PERF-036): results page, PDF report and Excel exports; differences keep their
+  sign (`+00:14:50`, `-00:00:03`). Inputs in seconds are unchanged.
+
+### Development build 0.3.2 (2026-11-18)
+
+#### Added
+- **Library of motor thermal models** (REQ-THERM-024): a whole motor thermal model (thermal network and motor data
+  with the harmonic curves) is imported from a YAML file in Thermal → Motor data, kept in the user folder and chosen
+  per motor (and the identical ones); its data are copied into the project. The model of a motor can be exported to
+  the same file. The advanced network settings apply on top of the chosen model.
+
+#### Fixed
+- Thermal: a load cycle repeated up to a duration is cut at the last point within it, without an interpolated
+  end point (Appendix A.4).
+
+### Development build 0.3.1 (2026-11-18)
+
+#### Added
+- Static requirement «Time to reach a distance»: time to cover a given distance at full effort, from standstill or
+  from a given speed, per load case, gradient and mode (REQ-PERF-033); example requirement P-08.
+- Timetable tables of every case: scheduled arrival, actual arrival and difference at each stop (REQ-PERF-032).
+
+#### Changed
+- **Thermal model of the traction motor: exactly the earlier model of the author (Appendix A of the thermal
+  requirements)** (REQ-THERM-016, 017, 018, 020): 8 nodes with mass and 2 air nodes without mass, no frame-to-ambient
+  path, yoke–outer air, heat exchanger and rotor core–frame links, ventilation 2·W·(T_AE − T_a), outlet air
+  2·T_AE − T_a; field-oriented losses with minimum-loss flux among 71 candidates, field weakening by frequency ratio
+  (braking voltage per simulation), copper losses with the temperature of their node at the start of each step;
+  losses on a 0.25 s grid averaged over the integration step (default 2 s); initial temperatures from winding, yoke
+  and rotor, or the eight nodes given. Parameters with the names of the model; new motor data template; the
+  defaults file has a `network` and a `motor` section and the example project takes its motor from it when present.
+  The loss-map and voltage-limit alternatives are withdrawn.
+- **Routes: the scheduled time of a stop is the timetable arrival counted from the departure at the first stop,
+  dwells included** (REQ-PERF-032; column `scheduled_time_from_start_s`). Scheduled driving aims at the absolute
+  timetable: a late arrival leaves less time to the next sections, which recover the delay; a section without a
+  target shares the time to the next stop with a target. Track Excel files and projects of earlier versions are
+  converted (cumulative running times and dwells) with a notice.
+- Project file format 6 (timetable times from the start; thermal settings and motor data of the new model; the motor
+  data of 0.3.0 are removed with a notice).
+
+#### Fixed
+- Scheduled times of the track Excel were read as running times from the previous stop (REQ-PERF-032).
+
+### Development build 0.3.0 (2026-11-17)
+
+#### Added
+- **Thermal validation of the traction motor** (REQ-THERM-001…022): thermal network of a self-ventilated motor (8
+  nodes with mass, inner and outer air, outlet air temperature) driven by the losses of the motor along every
+  Performance case (the efforts of the run shared out over the motors that pull or brake in that mode) or along an
+  external time–speed–torque profile from Excel. Ambient and pulse pattern per simulation, cold or given start,
+  cycles or a duration, integration step. Results: maximum temperatures per case, curves of every node, losses by
+  type; a section in the Performance PDF report (check box) and an Excel export.
+- Motor loss data in the traction motor component, saved with the project (REQ-VEH-011, REQ-VEH-035): Excel template
+  of the application (equivalent circuit, magnetising curve, iron, friction, additional and harmonic losses per pulse
+  pattern, or a loss map), import into one motor or all the identical ones, efficiency map and losses along the torque
+  envelope as a check. Losses from the equivalent circuit with minimum-loss flux and field weakening (traction and
+  braking voltage), copper losses at the temperature of their nodes, overload correction of the harmonic losses.
+- Thermal-network parameters preconfigured from a local defaults file outside the repository (generic illustrative
+  values without it), changed only in a hidden advanced page with «restore defaults» (REQ-THERM-018, 021).
+- **Save in the project's own file** (REQ-GEN-036): Save (Ctrl+S) writes back to the file the project was opened
+  from or saved to; Save as… (Ctrl+Shift+S) chooses another file; native dialogs in the desktop application; the
+  file is written whole or not at all, with one backup `<file>.bak` of the state before the first overwrite of each
+  session; recent projects reopen their own file.
+- **Autosave** (REQ-GEN-037): the project is saved to its file a few seconds after each change (check box in the
+  status bar, remembered on this computer); a project without a file keeps a recovery copy, offered at the next
+  start after a crash or a closed window.
+- Schematics, usable in one version (REQ-SCH-035):
+  - network view unfolding train → car → zone or SIGNAL group → device, lines coloured by SIGNAL group with a legend
+    and filter, islands and open ends marked, search by tag or wire name, voltages and currents after a calculation
+    (REQ-SCH-038);
+  - warnings grouped by kind, errors first, with where each one is fixed (in simtool, with a button to the place, or
+    in the schematic), acknowledgement of items or kinds with a note, filter to the calculated network, Excel for the
+    schematic team (REQ-SCH-034);
+  - corrections of single wires and devices kept in the project, never in the lists (REQ-SCH-039), and the cable type
+    library keyed by the full CABLE TYPE text, shared with the vehicle model (REQ-SCH-040);
+  - sources and loads chosen by device with their + and − pins proposed from the wire list, from the table or the
+    network view; pins not in the wire list are errors (REQ-SCH-032, 043);
+  - changes of a new revision against the previous one (wires and devices added, removed, changed; corrections
+    discarded when the Excel brings a value) (REQ-SCH-019);
+  - voltage at every device of the calculated network (REQ-SCH-042); device classes found in the lists without a
+    library entry, added in one step (REQ-SCH-033);
+  - reader separated from the rest: the Excel lists become one dataset (REQ-SCH-036);
+  - the example project has Schematics data: two cars, inter-car wires, a cable type completed by hand, a source,
+    six loads, two scenarios, a correction and deliberate problems to try the warnings (REQ-SCH-044).
+- Measurement FFT: maximum frequency shown in the spectrum plot (REQ-EMC-011).
+
+#### Changed
+- Project file format 5 (thermal settings, motor loss data, Schematics without contact states); older files are
+  converted when opened.
+- Schematics: every contact, relay, contactor, switch and fuse is closed (no states per scenario, REQ-SCH-041); no
+  fuse or ampacity check, the current of every wire is for information (REQ-SCH-042). Device classes match the library
+  ignoring case, spaces and a final plural S; the example library uses the plural classes of the real lists
+  (REQ-SCH-033). Shield wires mark their cable as shielded (REQ-SCH-027).
+
+#### Fixed
+- Schematics: the headers of the sources and loads tables are aligned with their values (REQ-SCH-031).
+- The executable ships the example component library of Schematics.
+
+### Development build 0.2.0 (2026-11-17)
+
+#### Fixed
+- A new project draws the power architecture top to bottom, like every other project; projects saved without the
+  drawing mode open top to bottom too (REQ-VEH-021).
+- Measurement import (REQ-EMC-010): CSV files with CR-only line endings, a UTF-8 BOM, tab separators or decimal comma
+  load correctly; a .mat file never goes to the CSV reader; every error names the file, its size and the reason.
+
+#### Changed
+- Project file format 4 (car letters, cable settings); older files are converted when opened.
+- Figures in the PDF reports are embedded at their full resolution.
+- Default theme with the company palette: accent #A8AD00 and plot series in the company colours.
+- Measurement files of any size: the file is loaded once (in the desktop application it is read in place, without
+  copying it) and only the variables chosen as time vector and channel are read; progress is shown while loading.
+
+#### Added
+- Catenary capacitance to earth C' per km on the network page, distributed along the line (REQ-HARM-014).
+- Icon of `simtool.exe`: a generic train in the company palette; the company logo uploaded in Settings is also the
+  icon of the page in the browser (REQ-GEN-035).
+- Auxiliary balance report (PDF) on the common template: converters, single-line diagram, loads, modes and cases,
+  results of every mode × case with a chart against the rating, warnings and conclusion (REQ-AUX-031).
+- Power architecture diagram in the simulation report, on its own landscape page after the overview, with the full
+  names of the components; a check box leaves it out (REQ-PERF-030).
+- **Schematics** module (part 1): import of the device list and the wire list of every car (Excel, recognised by
+  their headers), cars joined into one vehicle (inter-car wires counted once), import report, revisions, validation
+  (lengths, cross-sections, unknown devices, floating nodes, islands, library), SIGNAL classes and zones, component
+  library of internal connections, sources, loads (P / Z / I) and scenarios, DC nodal analysis of the low-voltage
+  network, devices by voltage drop, wires by current, path from a device to its source with the drop of every wire,
+  Excel export. The imported lists stay in the user folder, never in the project file (REQ-SCH-001…015, 020, 024…028).
+- Schematic car letter of every car (A, B, C…), unique, editable on the Layout page (REQ-VEH-034).
+- Power cables in the power architecture: a connection can be a cable (type from the cable library, length,
+  conductors in parallel, poles, return conductor), labelled on the diagram, with its equivalent R, L and C per pole
+  and of the loop; R' corrected to the operating temperature, one average L' for the project. Line-side cables enter
+  the vehicle input impedance of the harmonics module (REQ-VEH-028, 029 b, 030, 031, 033).
+- Cable library in Settings: generic example types plus your own types, kept on this computer (REQ-VEH-030).
+- K_AUX contactors anywhere in the auxiliary network: between two buses, on a main bus between two cars, or on the
+  feeder of a sub-bus, a load or a group. Loads cut by an open K_AUX are *disconnected* (on purpose, greyed out,
+  information only); loads that reach only converters out of service are *unfed* (warning) (REQ-AUX-021, REQ-AUX-024).
+- Bookmarks in every PDF report (sections and subsections, nested), and clickable entries in the table of contents
+  (REQ-GEN-034).
+
+### Development build 0.1.0 (2026-11-17)
+
+First release. It consolidates all the development done before the repository was reset (pre-release
+numbering 0.1–0.5.1, no longer used).
+
+#### Added
+- **Vehicle:** layout (cars, bogies, axles) drawn on the first screen; masses and dynamic masses per axle and load
+  case; power architecture as a drag-and-drop diagram with typed ports, laid out top to bottom by car; traction
+  motors with constant torque, constant power and breakdown regions (traction, brake and boost curves); friction
+  brakes per bogie; auxiliary converters; normal, degraded and boost modes derived from the architecture; effort
+  curves.
+- **Performance:** static requirements per mode; routes from an Excel workbook (one sheet per route, stations,
+  traffic lights, dwell times and customer times); batch of simulation cases with all-out or scheduled driving
+  (coasting or reduced effort), regenerative or rheostatic braking, brake blending, line voltage, current,
+  acceleration, deceleration and jerk limits, constant or variable auxiliaries; results page with interactive
+  plots and timetables; simulation report in PDF with fixed contents; Excel export.
+- **Auxiliary balance:** single-line diagram from the auxiliary converters of the architecture (buses across the
+  cars, K_AUX couplers, groups, sub-buses and transformers); load table; modes × cases; load on every converter
+  against its rating; Excel with a summary and one sheet per combination.
+- **Harmonics and EMC:** DC network by distance, DC load flow, harmonic analysis and impedance scans (impedance or
+  admittance, log-log or dB); vehicles on the network share the project architecture; EMC requirement sets loaded
+  from library files; evaluation of the model and of measurements (FFT of CSV or MATLAB .mat files); Excel export;
+  **Line Harmonics Report** of the propulsion inverters (SVPWM spectrum through the input filter of the vehicle,
+  against the line-current limits, with a measurement overlaid; PDF and Excel).
+- **Platform:** one YAML project file with a versioned format and automatic migration; start screen; company logo
+  and colours set in Settings and used in every plot and report; guidance inside the application; common template
+  for every PDF report and every Excel export; plot style with the logo as watermark; local web interface in its
+  own window; Windows executable built by GitHub Actions when a version tag is created.

@@ -1,0 +1,766 @@
+/* General pages: project and vehicle layout, power architecture, reserved modules and about. */
+"use strict";
+
+/* Vehicle information from the server (layout drawing, motors, failure choices), cached per change. */
+async function vehicleInfo(force = false) {
+  const c = S.cache["veh.info"];
+  if (c && !c.stale && !force) return c.data;
+  try {
+    const r = await api("/api/vehicle/info", { project: S.project });
+    S.cache["veh.info"] = { data: r, stale: false };
+    return r;
+  } catch (e) { toast(e.message, true); return null; }
+}
+
+/* ================================================================== side view of the vehicle */
+function trainSvg(info, opts = {}) {
+  const cars = info.cars || [];
+  const axW = 34, bogGap = 70, H = 170;
+  let x = 10, s = "";
+  const W = cars.reduce((w, c) => w + Math.max(150, c.bogies.length * (c.bogies[0] ? c.bogies[0].axles.length : 2) * axW + (c.bogies.length + 1) * bogGap) + 8, 20);
+  cars.forEach((c, ci) => {
+    const nb = c.bogies.length;
+    const naxMax = Math.max(1, ...c.bogies.map((b) => b.axles.length));
+    const w = Math.max(150, nb * naxMax * axW + (nb + 1) * bogGap);
+    const y0 = 36;
+    const hasPant = (c.components || []).some((n) => /pantograph/i.test(n));
+    s += `<rect x="${x}" y="${y0}" width="${w}" height="62" rx="${ci === 0 || ci === cars.length - 1 ? 18 : 6}" fill="var(--surface)" stroke="#3B4250" stroke-width="1.6"/>`;
+    for (let k = 0; k < Math.floor((w - 40) / 34); k++) s += `<rect x="${x + 20 + k * 34}" y="${y0 + 12}" width="24" height="20" rx="3" fill="#DCE6F5"/>`;
+    s += `<text x="${x + w / 2}" y="${y0 + 52}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">${esc(c.name)}</text>`;
+    if (hasPant) s += `<path d="M${x + w / 2 - 22},${y0} l14,-20 l16,0 l-14,20 M${x + w / 2 - 14},${y0 - 22} h40" fill="none" stroke="#3B4250" stroke-width="2"/>`;
+    const auxN = (c.components || []).filter((n) => !/pantograph/i.test(n));
+    if (auxN.length) s += `<text x="${x + 10}" y="${y0 - 6}" font-size="10" fill="#6150D6">${esc(auxN.join(" · "))}</text>`;
+    c.bogies.forEach((b, bi) => {
+      const span = b.axles.length * axW;
+      const bx = x + bogGap + bi * ((w - 2 * bogGap - span) / Math.max(1, nb - 1) || 0) + (nb === 1 ? (w - 2 * bogGap - span) / 2 : 0);
+      s += `<rect x="${bx - 6}" y="${y0 + 66}" width="${span + 12}" height="12" rx="4" fill="#5A6270"/>`;
+      if (b.friction) s += `<text x="${bx + span / 2}" y="${y0 + 108}" text-anchor="middle" font-size="9" fill="#B42318">● friction</text>`;
+      b.axles.forEach((a, ai) => {
+        const cx = bx + axW / 2 + ai * axW;
+        const mot = !!a.motor;
+        s += `<circle cx="${cx}" cy="${y0 + 84}" r="12" fill="${mot ? "var(--primary)" : "#fff"}" stroke="${mot ? "var(--primary)" : "#5A6270"}" stroke-width="2"><title>${esc(a.id)}${mot ? " · " + esc(a.motor) : " · trailer axle"}</title></circle>`;
+        if (opts.labels !== false) s += `<text x="${cx}" y="${y0 + 120}" text-anchor="middle" font-size="9" font-family="var(--mono)" fill="#5A6270">${esc(a.id)}</text>`;
+      });
+    });
+    x += w + 8;
+  });
+  s += `<line x1="0" y1="${36 + 96}" x2="${W}" y2="${36 + 96}" stroke="#8A929E" stroke-width="2"/>`;
+  return `<svg class="train" viewBox="0 0 ${W} ${H}" role="img" aria-label="Vehicle layout">${s}</svg>
+    <div class="legend"><span><i style="background:var(--primary);border-radius:50%"></i>Motored axle</span><span><i style="background:#fff;border:2px solid #5A6270;border-radius:50%"></i>Trailer axle</span>
+    <span class="muted">Motored axles come from the wheelsets driven by a motor in the architecture.</span></div>`;
+}
+
+/* ================================================================== start screen (REQ-GEN-009, GEN-013) */
+const MOD_ICONS = {
+  vehicle: '<path d="M4 15V8a3 3 0 013-3h10a3 3 0 013 3v7M4 15h16M4 15l-1 3M20 15l1 3M8 9h3M13 9h3"/><circle cx="8" cy="19" r="1.6"/><circle cx="16" cy="19" r="1.6"/>',
+  perf: '<path d="M3 20h18M5 16l4-5 4 3 6-8"/><circle cx="19" cy="6" r="1.6"/>',
+  aux: '<path d="M12 3v5M5 8h14M7 8v5M12 8v5M17 8v5M5 13h4M10 13h4M15 13h4M7 13v4M12 13v4M17 13v4"/>',
+  harm: '<path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0"/><path d="M2 20h20"/>',
+  thermal: '<path d="M12 3a2 2 0 012 2v9a4 4 0 11-4 0V5a2 2 0 012-2zM12 10v7"/>',
+  battery: '<rect x="3" y="7" width="16" height="11" rx="2"/><path d="M21 10v5M7 12.5h4M9 10.5v4"/>',
+  sch: '<path d="M4 6h5v4H4zM15 14h5v4h-5zM9 8h3v8h3M4 16h5M6.5 10v6"/>',
+};
+const modIcon = (id, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MOD_ICONS[id] || ""}</svg>`;
+
+function moduleStats(id) {
+  const P = S.project, v = P.vehicle, perf = P.performance, aux = P.auxiliaries || {}, h = P.harmonics;
+  const nodes = P.architecture.nodes;
+  switch (id) {
+    case "vehicle": return `${v.layout.cars.length} cars · ${nodes.length} components · ${(v.modes || []).length} modes`;
+    case "perf": return `${(perf.tracks || []).length} routes · ${(perf.cases || []).length} cases · ${(perf.requirements || []).length} static requirements`;
+    case "aux": return `${nodes.filter((n) => n.type === "aux_converter").length} converters · ${(aux.loads || []).filter((l) => !l.parent).length} loads · ${(aux.modes || []).length} modes × ${(aux.cases || []).length} cases`;
+    case "harm": return h ? `${(h.elements || []).length} network elements · ${(P.emc.requirements || []).length} EMC requirements` : "no network defined yet";
+    case "thermal": { const ms = P.architecture.nodes.filter((n) => n.type === "traction_motor"); const w = ms.filter((n) => ((n.params || {}).loss_data || {}).motor).length; return ms.length ? `${w} of ${ms.length} motors with their own loss data · ${(P.performance.cases || []).length} cases` : "no traction motor yet"; }
+    case "sch": { const s = P.schematics || {}, r = (s.revisions || []).slice(-1)[0]; return r ? `revision ${r.label} · ${new Set(r.files.map((f) => f.car)).size} cars · ${(s.loads || []).length} loads` : "no lists imported yet"; }
+    default: return "";
+  }
+}
+
+/* Getting started: each step is checked from the project itself. */
+function gettingStarted() {
+  const P = S.project, nodes = P.architecture.nodes;
+  const axles = Object.values(P.vehicle.axles || {});
+  return [
+    ["Describe the cars, bogies and axles", P.vehicle.layout.cars.length > 0 && axles.length > 0, "veh.layout"],
+    ["Draw the power architecture with its motors", nodes.some((n) => n.type === "traction_motor"), "arch"],
+    ["Enter the axle masses", axles.some((a) => Object.values(a.mass_t || {}).some((m) => Number(m) > 0)), "veh.masses"],
+    ["Load the routes (track data Excel)", (P.performance.tracks || []).length > 0, "perf.lines"],
+    ["Define and run simulation cases", (P.performance.cases || []).length > 0, "perf.cases"],
+    ["Enter the motor loss data and check its temperatures", nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor), "thermal.motor"],
+    ...(devModules() ? [["Fill in the auxiliary loads", ((P.auxiliaries || {}).loads || []).length > 0, "aux.table"]] : []),
+    ["Add your company logo and colours", !!S.hasLogo, "settings"],
+    ["Connect simtool to Claude (optional)", !!(S.claude && S.claude.connected), "claude"],
+  ];
+}
+
+function relTime(t) {
+  const d = (Date.now() / 1000 - t);
+  if (d < 90) return "just now";
+  if (d < 3600) return `${Math.round(d / 60)} min ago`;
+  if (d < 86400) return `${Math.round(d / 3600)} h ago`;
+  return new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/* ================================================================== welcome screen (REQ-GEN-039) */
+page("welcome", {
+  render(el) {
+    const t = S.theme || {}, name = t.product_name || "SimTool";
+    const imgs = (S.welcome || []).slice(0, 3);
+    el.innerHTML = `<section class="welcome-box${imgs.length ? " has-images" : ""}" aria-label="Welcome">
+        ${imgs.length ? `<div class="welcome-images n${imgs.length}">${imgs.map((n) => `<img src="/branding/welcome/${encodeURIComponent(n)}?v=${S.logoV || 0}" alt="">`).join("")}</div>` : ""}
+        ${S.hasLogo ? `<div class="welcome-logo">${logoHtml()}</div>` : imgs.length ? "" : `<span class="welcome-mark" aria-hidden="true">${ICON_MARK}</span>`}
+        <h1>${esc(name)}</h1><p class="welcome-ver">Version ${esc(S.info.version)}</p>
+        <p class="welcome-sub">Electrical modelling of railway vehicles: one vehicle model, every analysis.</p>
+        <div class="welcome-actions">
+          <button type="button" class="welcome-btn primary" data-act="open"><b>Open existing project</b><span>A project file (.yaml) on this computer</span></button>
+          <button type="button" class="welcome-btn" data-act="example"><b>Open example project</b><span>A complete invented vehicle to try every module</span></button>
+          <button type="button" class="welcome-btn" data-act="new"><b>Create new project</b><span>Start from an empty vehicle</span></button>
+        </div>
+        <div class="welcome-recent"><h2 class="section-title">Recent projects</h2><div id="recentBox"><p class="hint">Loading…</p></div></div>
+      </section>`;
+    recentList();
+  },
+});
+
+/* List of recent projects: opens the one clicked (start and welcome screens). */
+function recentList() {
+  api("/api/recent").then((r) => {
+    const box = $("recentBox");
+    if (!box) return;
+    box.innerHTML = r.recent.length ? `<ul class="recent">${r.recent.map((x) => `<li><button type="button" data-recent="${esc(x.file)}">
+        <span class="r-name">${esc(x.name)}</span><span class="r-sub">${esc(x.summary || "")}</span><span class="r-time">${relTime(x.time)}</span></button></li>`).join("")}</ul>`
+      : '<p class="hint">Projects you open or save appear here.</p>';
+    box.querySelectorAll("[data-recent]").forEach((b) => b.onclick = async () => {
+      if (!confirmDiscard()) return;
+      const o = await busy("Opening…", () => api("/api/recent/open", { file: b.dataset.recent }));
+      if (o) { setProject(o.project, o.filename, o.path); showNotes(o.notes, o.path ? `Opened ${o.path}` : ""); }
+    });
+  }).catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; });
+}
+
+page("home", {
+  render(el) {
+    const P = S.project, t = S.theme || {};
+    const steps = gettingStarted();
+    const done = steps.filter((x) => x[1]).length;
+    const nodes = P.architecture.nodes;
+    const facts = [["Vehicle", P.vehicle.name || "—"], ["Cars", P.vehicle.layout.cars.length], ["Axles", Object.keys(P.vehicle.axles || {}).length],
+      ["Traction motors", nodes.filter((n) => n.type === "traction_motor").length], ["Routes", (P.performance.tracks || []).length],
+      ["Simulation cases", (P.performance.cases || []).length], ["Aux converters", nodes.filter((n) => n.type === "aux_converter").length],
+      ["EMC requirements", ((P.emc || {}).requirements || []).length]];
+    el.innerHTML = `<section class="proj-head" aria-label="Project">
+        <div class="top"><div class="grow"><span class="eyebrow">Project${t.company ? " · " + esc(t.company) : ""}</span>
+          <h1 id="projName">${esc(P.project.name || "Untitled project")}</h1><p class="hint" id="projDesc" style="margin-top:2px" ${P.project.description ? "" : "hidden"}>${esc(P.project.description || "")}</p></div>
+          <div class="row"><button type="button" class="btn" data-act="new">New project</button><button type="button" class="btn" data-act="example">Example project</button></div>
+          ${S.hasLogo ? `<div class="proj-logo size-${esc(t.logo_size || "medium")}">${logoHtml()}</div>` : ""}</div>
+        <dl class="facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      </section>
+      <div class="hub">
+        <div><h2 class="section-title">Modules</h2><div class="mod-grid">${MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) => `<button type="button" class="mod-card${m.hold ? " on-hold" : ""}" data-route="${m.pages[0][0]}">
+            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)}${m.later ? ' <span class="pill muted">Preview</span>' : m.hold ? ` <span class="pill muted">${esc(m.hold)}</span>` : ""}</span>
+            <span class="mod-text">${esc(m.text)}</span><span class="mod-stats">${m.hold ? "" : esc(moduleStats(m.id))}</span></button>`).join("")}</div>
+          ${MODULES.some((m) => !moduleOpen(m) && !m.hidden) ? `<h2 class="section-title later-title">Coming in later versions</h2><div class="mod-grid later">${MODULES.filter((m) => !m.hidden && !moduleOpen(m)).map((m) => `<div class="mod-card later" aria-disabled="true" title="Not in this version">
+            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)} <span class="pill muted">Later version</span></span><span class="mod-text">${esc(m.text)}</span></div>`).join("")}</div>` : ""}</div>
+        <div class="hub-side">
+          ${typeof claudeCard === "function" ? claudeCard() : ""}
+          <div class="card"><div class="card-head"><span class="card-title">Getting started</span><span class="grow"></span><span class="mono muted">${done} / ${steps.length}</span></div>
+            <div class="progress"><i style="width:${(100 * done / steps.length).toFixed(0)}%"></i></div>
+            <ol class="checklist">${steps.map(([txt, ok, r]) => `<li class="${ok ? "done" : ""}"><button type="button" data-route="${r}"><span class="tick" aria-hidden="true">${ok ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>' : ""}</span>${esc(txt)}<span class="sr-only">${ok ? " (done)" : ""}</span></button></li>`).join("")}</ol></div>
+          <div class="card"><div class="card-head"><span class="card-title">Recent projects</span></div><div id="recentBox"><p class="hint">Loading…</p></div></div>
+          <div class="card"><div class="card-head"><span class="card-title">Project</span></div>
+            <div class="form">${bound("project", "name", "Name")}${bound("project", "author", "Author")}
+            <label class="field col"><span>Description</span><textarea class="ui" data-bind="project|description" rows="2">${esc(P.project.description || "")}</textarea></label>
+            <p class="hint">${S.path || S.handle ? `File: <span class="mono">${esc(S.path || S.filename)}</span>. Save (Ctrl+S) writes back to it; autosave does it a few seconds after each change.` : "Not saved to a file yet: Save (Ctrl+S) asks once where to keep it, and from then on writes back to that file. Until then a recovery copy is kept on this computer."}</p></div></div>
+        </div></div>`;
+    recentList();
+  },
+});
+
+/* ================================================================== vehicle layout */
+page("veh.layout", {
+  render(el) {
+    const v = S.project.vehicle;
+    const cars = v.layout.cars;
+    el.innerHTML = pageHead("Vehicle layout", "One vehicle per project, defined once and used by every module") + `
+      <div class="card"><div class="card-head"><span class="card-title">Side view</span><span class="muted" id="trainSub"></span></div>
+        <div class="card-body" id="trainBox"><p class="empty">Drawing…</p></div></div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><span class="card-title">Cars</span><span class="grow"></span>
+            <button type="button" class="btn small" id="carAdd">Add car</button></div>
+          <div class="form">${bound("veh", "name", "Vehicle name")}
+          <div class="table-wrap"><table class="table edit"><thead><tr><th>#</th><th>Car name</th><th>Letter ${helpBtn("Schematic car letter (A, B, C…): the letter that starts the zone codes of the schematic lists, so the cars of the power diagram and of Schematics are the same. Unique in the vehicle.")}</th><th>Bogies</th><th>Axles per bogie ${helpBtn("Axles of each bogie as a list: «2, 2» is two bogies of two axles; «2, 0, 2» is not valid, remove the bogie instead.")}</th><th></th></tr></thead><tbody>
+          ${cars.map((c, i) => `<tr><td class="mono">${i + 1}</td><td><input type="text" data-car="${i}|name" value="${esc(c.name)}" aria-label="Name of car ${i + 1}"></td>
+            <td><input type="text" data-car="${i}|letter" value="${esc(c.letter || "")}" maxlength="3" style="width:52px;text-transform:uppercase" aria-label="Schematic letter of car ${i + 1}"></td>
+            <td><input type="number" min="0" max="6" data-car="${i}|nb" value="${c.bogies.length}" style="width:64px" aria-label="Bogies of car ${i + 1}"></td>
+            <td><input type="text" data-car="${i}|ax" value="${esc(c.bogies.join(", "))}" style="width:110px" aria-label="Axles of each bogie of car ${i + 1}"></td>
+            <td><button type="button" class="btn small danger" data-cardel="${i}" aria-label="Remove car ${i + 1}" ${cars.length < 2 ? "disabled" : ""}>×</button></td></tr>`).join("")}
+          </tbody></table></div></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Masses per load case</span></div><div class="card-body" id="massBox"><p class="empty">…</p></div></div>
+      </div>`;
+    const changed = () => { markDirty(""); refresh(); };
+    el.querySelectorAll("[data-car]").forEach((inp) => inp.addEventListener("change", () => {
+      const [i, k] = inp.dataset.car.split("|");
+      const c = cars[Number(i)];
+      if (k === "name") c.name = inp.value.trim() || c.name;
+      if (k === "letter") {
+        const L = inp.value.trim().toUpperCase();
+        if (!L) { toast("Every car needs a letter", true); inp.value = c.letter || ""; return; }
+        if (cars.some((x, j) => j !== Number(i) && (x.letter || "").toUpperCase() === L)) { toast(`Letter ${L} is already used by another car`, true); inp.value = c.letter || ""; return; }
+        c.letter = L;
+      }
+      if (k === "nb") {
+        const n = Math.max(0, Math.min(6, Number(inp.value) || 0));
+        const a = c.bogies[0] || 2;
+        c.bogies = Array.from({ length: n }, (_, j) => c.bogies[j] || a);
+      }
+      if (k === "ax") c.bogies = inp.value.split(/[,;\s]+/).filter(Boolean).map((x) => Math.max(1, Math.min(6, Number(x) || 2)));
+      changed();
+    }));
+    el.querySelectorAll("[data-cardel]").forEach((b) => b.onclick = () => { cars.splice(Number(b.dataset.cardel), 1); changed(); });
+    $("carAdd").onclick = () => {
+      const used = new Set(cars.map((x) => (x.letter || "").toUpperCase()));
+      let L = "A";
+      for (let k = 0; k < 26 && used.has(L); k++) L = String.fromCharCode(66 + k);
+      cars.push({ name: `Car ${L}`, letter: L, bogies: [2, 2] }); changed();
+    };
+    vehicleInfo(true).then((info) => {
+      if (!info || !$("trainBox")) return;
+      $("trainSub").textContent = `${cars.length} cars · ${info.axles.length} axles · ${info.motors.length} motored`;
+      $("trainBox").innerHTML = trainSvg(info) + (info.errors.length ? `<div class="banner error">${info.errors.map(esc).join("<br>")}</div>` : "");
+      $("massBox").innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Load case</th><th class="num">Mass (t)</th><th class="num">Equivalent mass (t)</th><th class="num">On motored axles (t)</th></tr></thead>
+        <tbody>${info.masses.map((m) => `<tr><td><b>${esc(m.load)}</b></td><td class="num">${fmt(m.mass_t, 1)}</td><td class="num">${fmt(m.mass_eq_t, 1)}</td><td class="num">${fmt(m.motored_t, 1)}</td></tr>`).join("")}</tbody></table></div>
+        <p class="hint">Axle masses are edited in <a href="#" data-route="veh.masses">Axles and masses</a>.</p>`;
+    });
+  },
+});
+
+/* ================================================================== power architecture */
+page("arch", {
+  layout: "full",
+  render(el) {
+    const types = Object.fromEntries(S.lib.architecture.map((t) => [t.type, t]));
+    const cats = [...new Set(S.lib.architecture.map((t) => t.category))];
+    const arch = S.project.architecture;
+    el.innerHTML = `<div class="editor">
+      <aside class="panel left"><h2 class="label">Components</h2><p class="hint">Drag onto the diagram or click to add.</p>
+        ${cats.map((c) => `<div class="group">${esc(c)}</div>` + S.lib.architecture.filter((t) => t.category === c).map((t) =>
+          `<button type="button" class="pal" draggable="true" data-type="${t.type}"><span class="pal-ic" style="background:${t.color}1F">${archIconSvg(t.type, t.color, 18)}</span>${esc(t.label)}</button>`).join("")).join("")}
+      </aside>
+      <div class="editor-main">
+        <div class="toolbar"><span class="muted" id="archCount"></span><span class="grow"></span>
+          <button type="button" class="btn small" id="dzArrange" title="Draw top to bottom, one column per car">Auto-arrange</button>
+          <button type="button" class="btn small" id="dzOut" aria-label="Zoom out">−</button><button type="button" class="btn small" id="dzIn" aria-label="Zoom in">+</button>
+          <button type="button" class="btn small" id="dzFit">Fit</button><button type="button" class="btn small danger" id="dzDel">Delete selection</button></div>
+        <div id="diagramHost" class="diagram-host"></div>
+        <div class="legend">${["hv", "dc", "ac", "ac3", "mech", "lv"].map((k) => `<span><i class="k-${k}"></i>${{ hv: "Line", dc: "DC link", ac: "Single-phase AC", ac3: "Three-phase AC", mech: "Mechanical", lv: "Low voltage" }[k]}</span>`).join("")}
+          <span class="muted">Drag from one port to another to connect · Del to delete · wheel to zoom</span></div>
+      </div>
+      <aside class="panel right" id="archProps"></aside></div>`;
+    const d = new Diagram($("diagramHost"), {
+      types, model: arch, compatible: S.lib.compatible, vertical: true,
+      onChange: () => { markDirty(""); archProps(d, types); },
+      onSelect: () => archProps(d, types),
+    });
+    S.ui.diagram = d;
+    el.querySelectorAll(".pal").forEach((b) => {
+      b.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData("text/plain", b.dataset.type); ev.dataTransfer.effectAllowed = "copy"; });
+      b.addEventListener("click", () => d.addAtCenter(b.dataset.type));
+    });
+    const arrangeNow = async (quiet = false) => {
+      const r = quiet ? await api("/api/arch/arrange", { project: S.project }).catch(() => null)
+        : await busy("Arranging…", () => api("/api/arch/arrange", { project: S.project }));
+      if (!r) return;
+      Object.assign(arch, r.architecture);
+      d.model = arch;
+      d.vertical = true;
+      d.select(null);
+      d.fit();
+      markDirty("");
+      if (quiet) toast("Diagram drawn in one column per car (the cars of the layout changed)");
+    };
+    $("dzArrange").onclick = () => arrangeNow();
+    // Car columns always follow the layout (REQ-VEH-037): new or changed cars → arranged again; renamed → new names
+    const layCars = S.project.vehicle.layout.cars, cols = (arch.cars || []).filter((c) => c.car);
+    if (arch.nodes.length && cols.length !== layCars.length) arrangeNow(true);
+    else cols.forEach((c) => { const L = layCars[c.car - 1]; if (L && L.name && c.name !== L.name) c.name = L.name; });
+    $("dzIn").onclick = () => d.zoom(1.2);
+    $("dzOut").onclick = () => d.zoom(1 / 1.2);
+    $("dzFit").onclick = () => d.fit();
+    $("dzDel").onclick = () => d.deleteSelection();
+    requestAnimationFrame(() => d.fit());
+    propsPanel("archProps", $("diagramHost"));
+    vehicleInfo().then(() => archProps(d, types));
+    archProps(d, types);
+  },
+});
+
+/* A parameter with «show_if» (e.g. the data of an ESC chopper) is shown only while the others have that value. */
+function archShown(p, n) {
+  return !p.show_if || Object.entries(p.show_if).every(([k, v]) => ((n.params || {})[k] ?? ((arch_t(n) || {}).params || []).find((x) => x.key === k)?.default) === v);
+}
+const arch_t = (n) => (S.lib.architecture || []).find((t) => t.type === n.type);
+
+function archParamField(p, n) {
+  const v = n.params[p.key] ?? p.default;
+  const info = (S.cache["veh.info"] || {}).data || { axles: [], bogies: [], car_names: [] };
+  const lab = `<span>${esc(p.label)}${p.unit ? ` <em>${esc(p.unit)}</em>` : ""}</span>`;
+  if (["axle", "bogie", "car"].includes(p.kind)) {
+    const opts = p.kind === "axle" ? info.axles.map((a) => [a, a]) : p.kind === "bogie" ? info.bogies.map((b) => [b, b])
+      : info.car_names.map((c, i) => [String(i + 1), `${i + 1} · ${c}`]);
+    return `<label class="field">${lab}<select data-arch-param="${p.key}" data-kind="${p.kind}"><option value="">—</option>${opts.map(([k, l]) =>
+      `<option value="${esc(k)}" ${String(v) === String(k) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+  }
+  if (p.kind === "choice") {
+    return `<label class="field">${lab}<select data-arch-param="${p.key}" data-kind="choice">${(p.options || []).map(([k, l]) =>
+      `<option value="${esc(JSON.stringify(k))}" ${JSON.stringify(k) === JSON.stringify(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+  }
+  if (p.kind === "modtable") return modTableField(p, n, v);
+  if (p.kind === "table") {
+    const txt = (Array.isArray(v) ? v : []).map((r) => r.join(", ")).join("\n");
+    return `<label class="field col">${lab}<textarea data-arch-param="${p.key}" data-kind="table" rows="4" spellcheck="false" placeholder="${esc((p.columns || []).join(", "))} — one point per line">${esc(txt)}</textarea></label>`;
+  }
+  return `<label class="field">${lab}<input type="text" data-arch-param="${p.key}" value="${esc(v)}"></label>`;
+}
+
+/* Identical components (REQ-VEH-036): a group name in node.same; the data are edited once for the group, the data of
+   each installation stay per component. */
+const SAME_OWN = ["car", "carrier_phase_deg", "speed_factor"];
+function sameOwnKeys(t) { return new Set([...SAME_OWN, ...t.params.filter((p) => ["car", "axle", "bogie"].includes(p.kind)).map((p) => p.key)]); }
+function sameMembers(n) { return n.same ? S.project.architecture.nodes.filter((x) => x.same === n.same && x.type === n.type) : [n]; }
+function sameSpread(n, t, key) {
+  if (!n.same || sameOwnKeys(t).has(key)) return;
+  for (const x of sameMembers(n)) if (x !== n) (x.params = x.params || {})[key] = clone(n.params[key]);
+}
+function sameShared(n, t) {
+  const own = sameOwnKeys(t);
+  return Object.fromEntries(Object.entries(n.params || {}).filter(([k]) => !own.has(k)));
+}
+function sameCopy(from, to, t) {
+  const own = sameOwnKeys(t);
+  const keep = Object.fromEntries(Object.entries(to.params || {}).filter(([k]) => own.has(k)));
+  to.params = { ...clone(sameShared(from, t)), ...keep };
+}
+function sameField(n, t) {
+  const others = S.project.architecture.nodes.filter((x) => x.type === n.type && x.id !== n.id);
+  if (!others.length) return "";
+  const help = helpBtn("Identical components share their data: a change in any of them is applied to all of the group. Name, car, axle or bogie, schematic device tags and the position stay per component (for motor converters also the carrier phase and the speed factor, which belong to the installation).");
+  if (n.same) {
+    const mates = sameMembers(n).filter((x) => x !== n);
+    return `<fieldset><legend>Identical components ${help}</legend><p class="hint" title="Group «${esc(n.same)}»">Identical to ${mates.map((x) => `<b>${esc(x.name)}</b>`).join(", ")}: every change here applies to all of them.</p>
+      <div class="row"><button type="button" class="btn small" id="sameLeave">Not identical any more</button></div></fieldset>`;
+  }
+  return `<fieldset><legend>Identical components ${help}</legend>
+    ${others.map((x) => `<label class="check"><input type="checkbox" data-same="${esc(x.id)}"> ${esc(x.name)}${x.same ? ` <span class="muted">(group «${esc(x.same)}»)</span>` : ""}</label>`).join("")}
+    <div class="row"><button type="button" class="btn small" id="sameJoin">Identical to the ones ticked</button><button type="button" class="btn small" id="sameAll">Make all of this type identical</button></div></fieldset>`;
+}
+function sameDiffers(a, b, t) { return JSON.stringify(sameShared(a, t)) !== JSON.stringify(sameShared(b, t)); }
+function bindSame(d, types, n, t) {
+  const done = () => { d.changed(); d.render ? d.render() : null; archProps(d, types); };
+  if ($("sameLeave")) $("sameLeave").onclick = () => {
+    const g = n.same;
+    delete n.same;
+    const rest = S.project.architecture.nodes.filter((x) => x.same === g);
+    if (rest.length === 1) delete rest[0].same;
+    done();
+  };
+  const join = async (ids) => {
+    const picked = S.project.architecture.nodes.filter((x) => ids.includes(x.id));
+    if (!picked.length) { toast("Tick the components that are identical to this one", true); return; }
+    const existing = picked.find((x) => x.same);
+    let group = existing && existing.same;
+    if (!group) {                                   // a readable name: «Motor converter type 1», «… type 2»
+      const used = new Set(S.project.architecture.nodes.map((x) => x.same).filter(Boolean));
+      let k = 1;
+      while (used.has(`${t.label} type ${k}`)) k++;
+      group = `${t.label} type ${k}`;
+    }
+    const ref = existing || n;                     // joining a group: take its values; a new group: the values of this one
+    const members = [...new Set([n, ...picked, ...(existing ? sameMembers(existing) : [])])];
+    const differ = members.filter((x) => x !== ref && sameDiffers(ref, x, t));
+    if (differ.length) {
+      const v = await modal("Identical components", `<p>${differ.map((x) => `<b>${esc(x.name)}</b>`).join(", ")} ${differ.length > 1 ? "have" : "has"} data different from <b>${esc(ref.name)}</b>.</p>
+        <p>They will take the data of ${esc(ref.name)}; name, car, axle or bogie, tags and position stay as they are.</p>`, [["cancel", "Cancel", "ghost"], ["ok", "Make them identical", "primary"]]);
+      if (v !== "ok") return;
+    }
+    for (const x of members) { x.same = group; if (x !== ref) sameCopy(ref, x, t); }
+    toast(`${members.length} components are now identical: edit any of them`);
+    done();
+  };
+  if ($("sameJoin")) $("sameJoin").onclick = () => join([...document.querySelectorAll("[data-same]:checked")].map((x) => x.dataset.same));
+  if ($("sameAll")) $("sameAll").onclick = () => join(S.project.architecture.nodes.filter((x) => x.type === n.type && x.id !== n.id).map((x) => x.id));
+}
+
+/* «Same as schematic cable…» (REQ-SCH-022): search the physical cables (ID.CABLE, all cores) or wires (NAME) of the
+   wire list, in the car of the connection, and link the cable to the ones chosen. */
+async function cablePicker(l, d, types) {
+  const letters = typeof schLetters === "function" ? schLetters() : [];
+  let by = "cable", text = "", car = "";
+  const load = async () => (await api("/api/sch/power_cables", { project: S.project, text, car, by, min_section: 0 })).items;
+  let items;
+  try { items = await load(); } catch (e) { toast(e.message || "Import the Schematics lists first", true); return; }
+  const body = () => `<div class="row"><select id="cpBy"><option value="cable" ${by === "cable" ? "selected" : ""}>By physical cable (ID.CABLE)</option><option value="wire" ${by === "wire" ? "selected" : ""}>By wire (NAME)</option></select>
+      <select id="cpCar"><option value="">All cars</option>${letters.map((x) => `<option ${x === car ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+      <input type="text" id="cpText" value="${esc(text)}" placeholder="search: name, type, device"></div>
+    <div class="table-wrap" style="max-height:360px"><table class="table"><thead><tr><th></th><th>Car · id</th><th class="num">mm²</th><th>Type</th><th>Between</th></tr></thead><tbody>
+    ${items.map((x, i) => `<tr><td><input type="checkbox" id="cp${i}"></td><td>${esc(x.car)} · <b>${esc(x.id)}</b>${x.cores > 1 ? ` <span class="muted">(${x.cores} cores)</span>` : ""}</td><td class="num">${x.section != null ? fmt(x.section, 1) : "—"}</td><td>${esc(x.type || "")}</td><td class="muted">${esc(x.between)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nothing found.</td></tr>'}</tbody></table></div>`;
+  for (;;) {
+    const v = await modal("Same as schematic cable", body(), [["cancel", "Cancel", "ghost"], ["search", "Search"], ["ok", "Link", "primary"]]);
+    if (v === "cancel") return;
+    by = modal.values.cpBy; car = modal.values.cpCar; text = modal.values.cpText;
+    if (v === "search") { items = await load(); continue; }
+    const refs = items.filter((_, i) => modal.values[`cp${i}`]).map((x) => ({ car: x.car, id: x.id, by: x.by }));
+    if (!refs.length) { toast("Tick at least one cable or wire", true); continue; }
+    const res = await busy("Linking…", () => api("/api/sch/cables_sync", { project: S.project, link: l.id, refs }));
+    if (res) { l.cable = res.cables[l.id]; d.changed(); archProps(d, types); toast(`Cable linked: ${res.changes.map((q) => q.change).join("; ")}`); }
+    return;
+  }
+}
+
+/* Modulation table of a motor converter by fundamental frequency (REQ-HARM-028): one row per range. */
+const MODS = [["svpwm", "Asynchronous SVPWM"], ["spwm", "Sinusoidal PWM"], ["spwm3", "Sinusoidal PWM + 3rd harmonic"],
+  ["dpwm0", "DPWM0"], ["dpwm1", "DPWM1"], ["dpwm2", "DPWM2"], ["dpwmmax", "DPWMMAX"], ["sync", "Synchronous PWM"],
+  ["she", "Programmed pattern (angles)"], ["sixstep", "Six-step"]];
+function modTableField(p, n, v) {
+  const rows = Array.isArray(v) ? v : [];
+  const cell = (i, f, val, lab, unit, ph = "") => `<label class="field"><span>${lab}${unit ? ` <em>${unit}</em>` : ""}</span><input type="text" data-arch-param="modulation_table" data-kind="modrow" data-modrow="${i}|${f}" value="${esc(Array.isArray(val) ? val.join(", ") : val ?? "")}" placeholder="${esc(ph)}"></label>`;
+  return `<div class="modtable"><div class="field col"><span>${esc(p.label)} ${helpBtn("One block per range of fundamental (stator) frequency, never vehicle speed: up to f0 (empty in the last one = up to the maximum), the modulation, its switching frequency (asynchronous) or pulses per period (synchronous), the switching angles of the first quarter (programmed patterns, degrees) and the hysteresis of the change. Without ranges: asynchronous SVPWM at the switching frequency above.")}</span></div>
+    ${rows.map((r, i) => `<div class="modrow"><div class="modrow-head"><b>Range ${i + 1}</b><span class="grow"></span><button type="button" class="btn small danger" data-moddel="${i}" aria-label="Remove range ${i + 1}">×</button></div>
+      ${cell(i, "f0_to_Hz", r.f0_to_Hz, "Up to f0", "Hz", "maximum")}
+      <label class="field"><span>Modulation</span><select data-arch-param="modulation_table" data-kind="modrow" data-modrow="${i}|modulation">${MODS.map(([k, l]) => `<option value="${k}" ${k === (r.modulation || "svpwm") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${["sync", "she", "sixstep"].includes(r.modulation) ? "" : cell(i, "f_sw_Hz", r.f_sw_Hz, "Switching frequency", "Hz")}
+      ${r.modulation === "sync" ? cell(i, "pulses", r.pulses, "Pulses per period", "") : ""}
+      ${r.modulation === "she" ? cell(i, "angles_deg", r.angles_deg, "Switching angles", "°", "e.g. 12, 21, 30") : ""}
+      ${cell(i, "hyst_Hz", r.hyst_Hz, "Hysteresis of the change", "Hz", "0")}</div>`).join("") || '<p class="hint">Asynchronous SVPWM at the switching frequency of the converter.</p>'}
+    <button type="button" class="btn small" data-modadd="1">Add range</button></div>`;
+}
+
+function archProps(d, types) {
+  const box = $("archProps");
+  if (!box) return;
+  const m = S.project.architecture;
+  $("archCount").textContent = `${m.nodes.length} components · ${m.links.length} connections`;
+  const sel = d.sel;
+  if (sel && sel.kind === "node") {
+    const n = d.node(sel.id);
+    const t = types[n.type];
+    const secs = [...new Set(t.params.map((p) => p.section || "Parameters"))];
+    box.innerHTML = `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
+        <span class="muted">${esc(t.category)}${t.ports.length ? " · " + t.ports.map((p) => `${p.id} (${p.kind})`).join(", ") : ""}</span></div>
+      <fieldset><legend>Component</legend><label class="field"><span>Name</span><input type="text" data-arch="name" value="${esc(n.name)}"></label>
+        <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label></fieldset>
+      ${sameField(n, t)}
+      ${n.type === "traction_motor" ? motFormHtml(n) : ""}
+      ${n.type === "traction_battery" ? batFormHtml(n, t)
+        + `<fieldset><legend>Installation</legend>${t.params.filter((p) => p.kind === "car").map((p) => archParamField(p, n)).join("")}</fieldset>`
+        : secs.map((s) => `<fieldset><legend>${esc(s)}</legend>${t.params.filter((p) => (p.section || "Parameters") === s && archShown(p, n)).map((p) => archParamField(p, n)).join("")}</fieldset>`).join("")}
+      ${n.type === "traction_motor" ? '<p class="hint">Envelope: constant torque up to the base speed, constant power up to the start of the breakdown region, then power ∝ 1/n. A datasheet curve replaces it. The effort at the wheel comes from the gearbox and wheelset connected to the shaft.</p>' : ""}
+      ${n.type === "wheelset" ? '<p class="hint">The axle chosen here becomes a motored axle when a motor drives this wheelset.</p>' : ""}
+      ${t.effect === "ideal" ? '<p class="hint">In the calculations it is an ideal connection (zero impedance): drawn as in the schematic, no electrical effect.</p>' : ""}
+      <div class="row"><button type="button" class="btn danger" id="archDel">Delete component</button></div>`;
+    box.querySelectorAll("[data-arch],[data-arch-param]").forEach((inp) => inp.addEventListener("change", () => {
+      if (inp.dataset.arch === "tags") n.tags = inp.value.split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
+      else if (inp.dataset.arch) n.name = inp.value.trim() || n.name;
+      else if (inp.dataset.kind === "choice") n.params[inp.dataset.archParam] = JSON.parse(inp.value);
+      else if (inp.dataset.kind === "modrow") {
+        const [i, f] = inp.dataset.modrow.split("|");
+        const rows = n.params.modulation_table = n.params.modulation_table || [];
+        rows[Number(i)][f] = ["modulation", "angles_deg"].includes(f) ? inp.value : (inp.value.trim() === "" ? "" : Number(inp.value.replace(",", ".")));
+        if (f === "modulation") { sameSpread(n, t, "modulation_table"); d.changed(); archProps(d, types); return; }
+      } else if (inp.dataset.kind === "table") {
+        n.params[inp.dataset.archParam] = inp.value.split("\n").map((l) => l.split(/[,;\s]+/).filter(Boolean).map(Number))
+          .filter((r) => r.length >= 2 && r.every(Number.isFinite));
+      } else if (inp.dataset.kind) n.params[inp.dataset.archParam] = inp.dataset.kind === "car" ? Number(inp.value) || "" : inp.value;
+      else n.params[inp.dataset.archParam] = scalar(inp.value, n.params[inp.dataset.archParam]);
+      if (inp.dataset.archParam) sameSpread(n, t, inp.dataset.archParam);   // REQ-VEH-036: edited once for the group
+      d.changed();
+    }));
+    bindSame(d, types, n, t);
+    if (n.type === "traction_motor") { motLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); motBind(box, n, t, d, types); }
+    if (n.type === "traction_battery") { batLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); batBind(box, n, t, d, types); }
+    box.querySelectorAll("[data-modadd]").forEach((b) => b.onclick = () => {
+      const rows = n.params.modulation_table = n.params.modulation_table || [];
+      if (rows.length && rows[rows.length - 1].f0_to_Hz === "") rows[rows.length - 1].f0_to_Hz = 60;
+      rows.push({ f0_to_Hz: "", modulation: "svpwm", f_sw_Hz: n.params.f_sw_Hz || 1000, pulses: "", angles_deg: "", hyst_Hz: 2 });
+      sameSpread(n, t, "modulation_table");
+      d.changed(); archProps(d, types);
+    });
+    box.querySelectorAll("[data-moddel]").forEach((b) => b.onclick = () => {
+      n.params.modulation_table.splice(Number(b.dataset.moddel), 1);
+      sameSpread(n, t, "modulation_table");
+      d.changed(); archProps(d, types);
+    });
+    $("archDel").onclick = () => d.deleteSelection();
+    return;
+  }
+  if (sel && sel.kind === "link") {
+    const l = m.links.find((x) => x.id === sel.id);
+    const a = d.node(l.from.node), b = d.node(l.to.node);
+    const kind = d.kindOf(l.from);
+    const c = l.cable;
+    const lib = S.lib.cables || [];
+    const types = [...lib.map((t) => t.name), ...(c && c.type && !lib.some((t) => t.name === c.type) ? [c.type] : [])];
+    const linkedMode = c && c.mode === "schematic";
+    const cableForm = !c ? "" : `<fieldset><legend>Cable ${helpBtn("Two ways, chosen per cable: manual (type from the library, length, conductors) or linked to the Schematics wire list (it takes length, cross-section, type and conductors from the physical cable or wires chosen, and follows the new revisions). Switching to manual keeps the last values taken from the schematic.")}</legend>
+        <label class="field"><span>Definition</span><select data-cab="mode"><option value="manual" ${linkedMode ? "" : "selected"}>Manual</option><option value="schematic" ${linkedMode ? "selected" : ""}>Linked to the schematic</option></select></label>
+        ${linkedMode ? `<div class="kv-list"><div class="kv"><span>Schematic</span><b>${(c.schematic || []).map((x) => `${esc(x.car)} · ${esc(x.id)}`).join(", ") || "not chosen yet"}</b></div><div class="kv"><span>Origin</span><b>${esc(c.origin || "—")}</b></div></div>
+          ${c.broken ? `<p class="hint bad-text">${esc(c.broken)}: re-link it (proposals in Schematics → Vehicle links) or switch it to manual.</p>` : ""}
+          <div class="row"><button type="button" class="btn small" id="cabPick">Same as schematic cable…</button></div>` : ""}
+        <label class="field"><span>Name</span><input type="text" data-cab="name" value="${esc(c.name || "")}"></label>
+        <label class="field"><span>Cable type</span><select data-cab="type">${types.map((t) => `<option ${t === c.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+        <label class="field"><span>Length <em>m</em></span><input type="text" data-cab="length_m" value="${esc(c.length_m ?? "")}"></label>
+        <label class="field"><span>Phases or poles</span><input type="number" min="1" max="3" data-cab="poles" value="${esc(c.poles ?? 1)}"></label>
+        <label class="field"><span>Conductors in parallel per pole</span><input type="number" min="1" max="12" data-cab="parallel" value="${esc(c.parallel ?? 1)}"></label>
+        <label class="check"><input type="checkbox" data-cab="return" ${c.return ? "checked" : ""}> Return conductor of the same type ${helpBtn("For a DC or single-phase connection: the return cable (e.g. from the converter down to the rail) is counted in the loop R and L.")}</label>
+        <label class="field"><span>L' of this cable <em>µH/m</em> ${helpBtn("Leave it empty to use the average L' of the project (Architecture summary), or the value of the cable type.")}</span><input type="text" data-cab="L_uH_per_m" value="${esc(c.L_uH_per_m ?? "")}" placeholder="average"></label>
+        <div id="cabEq" class="kv-list"><p class="hint">Calculating…</p></div></fieldset>`;
+    box.innerHTML = `<div class="props-head"><span class="badge">Connection</span><h2>${esc(a.name)} → ${esc(b.name)}</h2>
+      <span class="muted">${esc(l.from.port)} → ${esc(l.to.port)} · ${esc(kind)}</span></div>
+      ${kind !== "mech" ? `<fieldset><legend>Power cable</legend><label class="check"><input type="checkbox" id="cabOn" ${c ? "checked" : ""}> This connection is a cable ${helpBtn("A connection that is not a cable is ideal (zero impedance). A cable adds its R, L and C to the vehicle model; the line-side cables enter the vehicle input impedance of the harmonics module.")}</label></fieldset>` : ""}
+      ${cableForm}
+      ${kind !== "mech" && !c ? `<fieldset><legend>Wiring resistance ${helpBtn("Loop resistance of the wiring of this connection (at least for low-voltage connections). Its origin is shown: estimated (default, so the early phase works without schematics), manual, or schematic rev. X (from Schematics → Vehicle links). A manual value is never replaced without confirming.")}</legend>
+        <label class="field"><span>Loop resistance <em>mΩ</em></span><input type="text" id="wirR" value="${esc((l.wiring || {}).R_mohm ?? "")}" placeholder="${kind === "lv" ? "10 (estimated)" : "—"}"></label>
+        <p class="hint">Origin: ${esc((l.wiring || {}).origin || (kind === "lv" ? "estimated" : "—"))}</p></fieldset>` : ""}
+      <div class="row"><button type="button" class="btn danger" id="archDel">Delete connection</button></div>`;
+    $("archDel").onclick = () => d.deleteSelection();
+    if ($("cabOn")) $("cabOn").onchange = (ev) => {
+      if (ev.target.checked) {
+        const n = m.links.filter((x) => x.cable).length + 1;
+        l.cable = { name: `W${n}`, type: (lib[0] || {}).name || "", length_m: 10, parallel: 1, poles: kind === "ac3" ? 3 : 1, return: kind === "hv" || kind === "dc" };
+      } else delete l.cable;
+      d.changed();
+    };
+    if ($("wirR")) $("wirR").onchange = (ev) => {
+      const v = ev.target.value.trim();
+      if (v === "") delete l.wiring; else l.wiring = { R_mohm: Number(v.replace(",", ".")), origin: "manual" };
+      d.changed(); archProps(d, types);
+    };
+    if ($("cabPick")) $("cabPick").onclick = () => cablePicker(l, d, types);
+    box.querySelectorAll("[data-cab]").forEach((inp) => inp.addEventListener("change", () => {
+      const k = inp.dataset.cab;
+      if (k === "mode") {
+        if (inp.value === "manual") { c.mode = "manual"; c.origin = c.origin ? `manual (last values from ${c.origin})` : "manual"; delete c.broken; }
+        else c.mode = "schematic";
+        d.changed(); archProps(d, types); return;
+      }
+      if (k === "return") c.return = inp.checked;
+      else if (k === "name" || k === "type") c[k] = inp.value;
+      else if (inp.value.trim() === "") delete c[k];
+      else c[k] = Number(inp.value.replace(",", ".")) || c[k];
+      d.changed();
+    }));
+    if (c) api("/api/vehicle/cables", { project: S.project }).then((r) => {
+      const e = r.cables.find((x) => x.link === l.id);
+      if (!e || !$("cabEq")) return;
+      $("cabEq").innerHTML = `${e.warnings.map((w) => `<p class="hint bad-text">${esc(w)}</p>`).join("")}
+        <div class="kv"><span>Cross-section</span><b>${e.section_mm2 ? fmt(e.section_mm2, 0) + " mm²" : "—"}${e.shielded ? " · shielded" : ""}</b></div>
+        <div class="kv"><span>R per pole at ${fmt(e.temperature_C, 0)} °C</span><b>${fmt(e.R_ohm * 1e3, 2)} mΩ</b></div>
+        <div class="kv"><span>L per pole</span><b>${fmt(e.L_uH, 1)} µH</b></div>
+        <div class="kv"><span>C per pole</span><b>${fmt(e.C_nF, 1)} nF</b></div>
+        ${c.return ? `<div class="kv"><span>Loop R · L</span><b>${fmt(e.R_loop_ohm * 1e3, 2)} mΩ · ${fmt(e.L_loop_uH, 1)} µH</b></div>` : ""}
+        <p class="hint">Origin: ${esc(e.origin)}</p>`;
+    }).catch((e2) => { if ($("cabEq")) $("cabEq").innerHTML = `<p class="hint bad-text">${esc(e2.message)}</p>`; });
+    return;
+  }
+  const byCat = {};
+  for (const n of m.nodes) { const c = (types[n.type] || {}).category || "Other"; byCat[c] = (byCat[c] || 0) + 1; }
+  const linked = new Set(m.links.flatMap((l) => [`${l.from.node}.${l.from.port}`, `${l.to.node}.${l.to.port}`]));
+  const free = m.nodes.flatMap((n) => (types[n.type] ? types[n.type].ports : []).filter((p) => !linked.has(`${n.id}.${p.id}`)).map((p) => `${n.name} · ${p.id}`));
+  const info = (S.cache["veh.info"] || {}).data;
+  box.innerHTML = `<div class="props-head"><span class="badge">Summary</span><h2>Architecture</h2><span class="muted">Select a component or a connection to edit it.</span></div>
+    <fieldset><legend>Components</legend>${Object.entries(byCat).map(([c, k]) => `<div class="kv"><span>${esc(c)}</span><b>${k}</b></div>`).join("") || '<p class="hint">Empty: drag components from the left.</p>'}</fieldset>
+    ${info ? `<fieldset><legend>Motors (${info.motors.length})</legend>${info.motors.map((x) => `<div class="kv"><span>${esc(x.name)} · axle ${esc(x.axle)}</span><b>${esc(x.inverter || "no converter")}</b></div>`).join("") || '<p class="hint">No motor with gearbox and wheelset yet.</p>'}
+      ${info.errors.length ? `<ul class="warn-list">${info.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}</fieldset>` : ""}
+    <fieldset><legend>Cables ${helpBtn("Settings of every power cable of the vehicle: R' is corrected to the operating temperature (copper +0.39 %/K); L' is one average value for every cable, since it depends on the routing.")}</legend>
+      <div class="kv"><span>Power cables</span><b>${m.links.filter((x) => x.cable).length}</b></div>
+      <label class="field"><span>Operating temperature <em>°C</em></span><input type="text" id="cabT" value="${esc((m.cable_settings || {}).temperature_C ?? 20)}"></label>
+      <label class="field"><span>Average L' <em>µH/m</em></span><input type="text" id="cabL" value="${esc((m.cable_settings || {}).L_uH_per_m ?? 1)}"></label></fieldset>
+    <fieldset><legend>Unconnected ports (${free.length})</legend>${free.length ? `<ul class="warn-list">${free.slice(0, 12).map((f) => `<li>${esc(f)}</li>`).join("")}${free.length > 12 ? `<li>… and ${free.length - 12} more</li>` : ""}</ul>` : '<p class="hint">Everything is connected.</p>'}</fieldset>`;
+  const cs = () => { m.cable_settings = { temperature_C: Number(($("cabT").value || "20").replace(",", ".")) || 20, L_uH_per_m: Number(($("cabL").value || "1").replace(",", ".")) || 1 }; markDirty(""); };
+  $("cabT").onchange = cs;
+  $("cabL").onchange = cs;
+}
+
+function cabLibDraw() {
+  const lib = S.lib.cables || [];
+  if (!S.ui.cabOwn) S.ui.cabOwn = lib.filter((t) => t.source === "user").map((t) => ({ ...t }));
+  const own = S.ui.cabOwn;
+  const ex = lib.filter((t) => t.source === "example" && !own.some((o) => o.name === t.name));
+  const cell = (i, k, v, w = 80) => `<td><input type="text" data-cl="${i}|${k}" value="${esc(v ?? "")}" style="width:${w}px"></td>`;
+  $("cabLib").innerHTML = `<table class="table edit"><thead><tr><th>Name</th><th class="num">Section (mm²)</th><th>Material</th><th>Rated voltage</th><th>Shielded</th><th class="num">R' 20 °C (Ω/km)</th><th class="num">C' (nF/km)</th><th class="num">L' (µH/m)</th><th></th></tr></thead><tbody>
+    ${own.map((t, i) => `<tr>${cell(i, "name", t.name, 220)}${cell(i, "section_mm2", t.section_mm2, 64)}<td><select data-cl="${i}|material"><option ${t.material === "Cu" ? "selected" : ""}>Cu</option><option ${t.material === "Al" ? "selected" : ""}>Al</option></select></td>
+      ${cell(i, "U_rated", t.U_rated, 76)}<td class="ctr"><input type="checkbox" data-cl="${i}|shielded" ${t.shielded ? "checked" : ""}></td>${cell(i, "R20_ohm_per_km", t.R20_ohm_per_km, 70)}${cell(i, "C_nF_per_km", t.C_nF_per_km, 64)}${cell(i, "L_uH_per_m", t.L_uH_per_m, 56)}
+      <td><button type="button" class="btn small danger" data-cldel="${i}" aria-label="Remove type">×</button></td></tr>`).join("")}
+    ${ex.map((t) => `<tr class="muted-row"><td>${esc(t.name)} <span class="tag">example</span></td><td class="num">${fmt(t.section_mm2, 0)}</td><td>${esc(t.material)}</td><td>${esc(t.U_rated || "")}</td><td class="ctr">${t.shielded ? "yes" : ""}</td><td class="num">${fmt(t.R20_ohm_per_km, 3)}</td><td class="num">${t.C_nF_per_km ?? ""}</td><td class="num">${t.L_uH_per_m ?? ""}</td><td></td></tr>`).join("")}</tbody></table>`;
+  document.querySelectorAll("[data-cl]").forEach((inp) => inp.onchange = () => {
+    const [i, k] = inp.dataset.cl.split("|");
+    own[Number(i)][k] = inp.type === "checkbox" ? inp.checked : inp.value;
+  });
+  document.querySelectorAll("[data-cldel]").forEach((b) => b.onclick = () => { own.splice(Number(b.dataset.cldel), 1); cabLibDraw(); });
+}
+
+/* Short label of a power cable on the diagram: name · length · cross-section · M (manual) (REQ-VEH-028). */
+function cableLabel(c) {
+  const t = (S.lib.cables || []).find((x) => x.name === c.type);
+  const n = Number(c.parallel) > 1 ? `${c.parallel}×` : "";
+  return [c.name || "cable", c.length_m !== undefined && c.length_m !== "" ? `${fmt(Number(c.length_m), 0)} m` : "", t ? `${n}${fmt(t.section_mm2, 0)} mm²` : "", "M"].filter(Boolean).join(" · ");
+}
+
+/* ================================================================== reserved modules */
+page("battery", { render(el) {
+  el.innerHTML = pageHead("Battery balance", "On hold: requirements in definition") + onHoldCard("Battery balance", [
+    "Whole low-voltage DC network: LVPS, batteries and DC loads", "P / Z / I load types at minimum, nominal and maximum voltage",
+    "Installed power of the LVPS", "Autonomy profiles with the LVPS out of service"]);
+} });
+
+function kpi(v, k, cls = "") { return `<div class="kpi ${cls}"><span class="v">${v}</span><span class="k">${esc(k)}</span></div>`; }
+
+/* ================================================================== settings: company theme (REQ-GEN-011, GEN-012) */
+function svgToPng(svgText, height = 480) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = height / (img.naturalHeight || height);
+      const w = Math.max(1, Math.round((img.naturalWidth || height) * k));
+      const c = document.createElement("canvas");
+      c.width = w; c.height = height;
+      c.getContext("2d").drawImage(img, 0, 0, w, height);
+      res(c.toDataURL("image/png"));
+    };
+    img.onerror = () => rej(new Error("The SVG could not be read"));
+    img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgText)));
+  });
+}
+
+const COLOR_LABELS = {
+  primary: ["Primary", "Main buttons, logo mark, table headers of the Excel exports and the cover of the PDF."],
+  accent: ["Highlight", "Lines, bars and fills only: selected tab, progress, selected rows, totals of the Excel exports. Never used for text."],
+  background: ["Background", "Background of the application window."],
+};
+
+page("settings", {
+  render(el) {
+    const t = S.theme, c = t.colors;
+    const series = (t.series || S.defaultSeries || []).slice(0, 8);
+    while (series.length < 8) series.push((S.defaultSeries || ["#888888"])[series.length % (S.defaultSeries || [1]).length] || "#888888");
+    const size = t.logo_size || "medium";
+    const lg = S.hasLogo ? logoHtml() : '<span class="muted">No logo</span>';
+    el.innerHTML = pageHead("Company theme", "Stored on this computer, not in the project files: every project opens with your theme.") + `
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><span class="card-title">Logo</span></div><div class="card-body">
+          <div class="row"><button type="button" class="btn primary" id="logoUp">Upload logo…</button>${S.hasLogo ? '<button type="button" class="btn danger" id="logoDel">Remove</button>' : ""}
+            <span class="grow"></span><label class="field inline-sel"><span>Size on the start screen and reports ${helpBtn("The logo always fits inside a fixed box; this chooses the box on the start screen, the PDF cover and the Excel cover. In the top bar and on the plots it is always small.")}</span>
+            <select id="logoSize">${["small", "medium", "large"].map((k) => `<option value="${k}" ${k === size ? "selected" : ""}>${k[0].toUpperCase() + k.slice(1)}</option>`).join("")}</select></label></div>
+          <div class="logo-previews">
+            <figure><div class="pv"><div class="pv-bar">${S.hasLogo ? logoHtml("small") : lg}</div></div><figcaption>Top bar</figcaption></figure>
+            <figure><div class="pv"><div class="proj-logo size-${esc(size)}" style="border:0;padding:0">${lg}</div></div><figcaption>Start screen</figcaption></figure>
+            <figure><div class="pv pv-plot"><svg viewBox="0 0 160 70" aria-hidden="true"><path d="M8 60 L40 20 L80 28 L120 12 L152 30" fill="none" stroke="${esc(series[0])}" stroke-width="2"/><path d="M8 62 L40 44 L80 50 L120 36 L152 46" fill="none" stroke="${esc(series[1])}" stroke-width="2"/></svg>${S.hasLogo ? `<span class="pv-wm">${logoHtml()}</span>` : ""}</div><figcaption>Plots: watermark</figcaption></figure>
+            <figure><div class="pv"><div class="pv-cover size-${esc(size)}">${lg}</div></div><figcaption>PDF and Excel cover</figcaption></figure>
+          </div>
+          <p class="hint">PNG or SVG. Empty margins around the logo are removed automatically when it is uploaded.</p></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Modules in development</span>${helpBtn("Auxiliaries, Battery, Schematics and Harmonics & EMC are not part of this version: they are hidden from the menus. Turn this on, on this computer only, to use them as a preview.")}</div><div class="card-body">
+          <label class="check"><input type="checkbox" id="devMods" ${devModules() ? "checked" : ""}> Show modules in development (preview)</label></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Welcome screen images</span>${helpBtn("Images shown large on the welcome screen, side by side (up to three), e.g. vehicles of the company. PNG with a transparent background looks best; PNG, JPEG or WebP up to 8 MB. They stay on this computer (or in the company brand folder «branding/welcome» next to the executable), never in the repository.")}</div><div class="card-body">
+          <div class="welcome-thumbs">${(S.welcome || []).map((n, i) => `<figure><img src="/branding/welcome/${encodeURIComponent(n)}?v=${S.logoV || 0}" alt=""><figcaption><span class="ell">${esc(n)}</span>
+            <button type="button" class="btn small icon" data-wmove="${i}:-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(n)} left">◀</button><button type="button" class="btn small icon" data-wmove="${i}:1" ${i === S.welcome.length - 1 ? "disabled" : ""} aria-label="Move ${esc(n)} right">▶</button>
+            <button type="button" class="btn small danger" data-wdel="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></figcaption></figure>`).join("") || '<p class="hint">No images: the welcome screen shows the product mark.</p>'}</div>
+          <div class="row"><button type="button" class="btn" id="welUp">Add image…</button></div></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Company and colours</span></div><div class="form">
+          <label class="field"><span>Company name ${helpBtn("Shown on the start screen, the PDF cover and the page footers of the reports.")}</span><input type="text" id="coName" value="${esc(t.company || "")}"></label>
+          ${Object.entries(COLOR_LABELS).map(([k, [lab, help]]) => `<label class="field"><span>${lab} ${helpBtn(help)}</span>
+            <span class="color-in"><input type="color" data-col="${k}" value="${esc(c[k])}" aria-label="${lab} colour"><input type="text" data-colt="${k}" value="${esc(c[k])}" class="mono" style="width:96px" aria-label="${lab} hex code"></span></label>`).join("")}
+          <fieldset><legend>Plot series ${helpBtn("Colours of the curves of every plot, in this order: first case, second case… Keep them distinguishable from each other and readable on white.")}</legend>
+            <div class="palette-grid">${series.map((v, i) => `<label><input type="color" data-ser="${i}" value="${esc(v)}" aria-label="Series ${i + 1}"><span class="mono">${i + 1}</span></label>`).join("")}</div></fieldset>
+          <div class="swatches"><span class="sw-ok" title="Pass">Pass</span><span class="sw-bad" title="Fail">Fail</span><span class="muted" style="border:0">fixed, readable with any theme</span></div>
+          <div class="row"><button type="button" class="btn primary" id="thSave">Save</button><button type="button" class="btn" id="thReset">Default colours</button></div></div></div>
+      </div>
+      <div class="card"><div class="card-head"><span class="card-title">Share the theme</span></div><div class="card-body">
+        <div class="row"><button type="button" class="btn" id="thExport">Export theme…</button><button type="button" class="btn" id="thImport">Import theme…</button></div>
+        <p class="hint">A small YAML file with the company name, colours, series palette and logo size, to set up another computer the same way. The logo is uploaded separately.</p></div></div>
+      <div class="card"><div class="card-head"><span class="card-title">Cable library</span><span class="muted">Types of the power cables of the vehicle (REQ-VEH-030); your own types are kept on this computer</span><span class="grow"></span>
+        <button type="button" class="btn small" id="cabAdd">Add type</button><button type="button" class="btn small primary" id="cabSave">Save</button></div>
+        <div class="table-wrap" id="cabLib"></div>
+        <p class="hint">R' at 20 °C; C' only for shielded cables (conductor to shield, from the data sheet); L' empty uses the average of the project. The example types are generic: add your own (a type with the name of an example replaces it).</p></div>`;
+    cabLibDraw();
+    $("cabAdd").onclick = () => { S.ui.cabOwn.push({ name: "", section_mm2: "", material: "Cu", U_rated: "", shielded: false, R20_ohm_per_km: "" }); cabLibDraw(); };
+    $("cabSave").onclick = async () => {
+      const r = await busy("Saving…", () => api("/api/cables/save", { types: S.ui.cabOwn.filter((t) => String(t.name).trim()) }));
+      if (r) { S.lib.cables = r.cables; S.ui.cabOwn = null; cabLibDraw(); toast("Cable library saved"); }
+    };
+    const sync = (k, v) => {
+      el.querySelector(`[data-col="${k}"]`).value = v;
+      el.querySelector(`[data-colt="${k}"]`).value = v;
+      document.documentElement.style.setProperty("--" + k, v);
+    };
+    el.querySelectorAll("[data-col]").forEach((i) => i.oninput = () => sync(i.dataset.col, i.value.toUpperCase()));
+    el.querySelectorAll("[data-colt]").forEach((i) => i.onchange = () => { if (/^#[0-9a-f]{6}$/i.test(i.value)) sync(i.dataset.colt, i.value.toUpperCase()); else toast("Use a #RRGGBB colour", true); });
+    const after = async (r) => { if (!r) return; await loadSettings(); renderHeader(); refresh(); toast("Theme saved"); };
+    $("thSave").onclick = async () => {
+      const colors = Object.fromEntries(Object.keys(COLOR_LABELS).map((k) => [k, el.querySelector(`[data-colt="${k}"]`).value]));
+      const series = [...el.querySelectorAll("[data-ser]")].map((i) => i.value.toUpperCase());
+      after(await busy("Saving…", () => api("/api/settings/save", { company: $("coName").value, colors, series, logo_size: $("logoSize").value })));
+    };
+    $("logoSize").onchange = async () => after(await busy("Saving…", () => api("/api/settings/save", { logo_size: $("logoSize").value })));
+    $("thReset").onclick = async () => after(await busy("Saving…", () => api("/api/settings/reset", { logo: false, colors: true })));
+    // PNG files are read as data URLs (base64), SVG files as text.
+    $("devMods").onchange = (ev) => { try { localStorage.setItem("simtool.devModules", ev.target.checked ? "on" : "off"); } catch (_) {} renderHeader(); toast(ev.target.checked ? "Modules in development shown (preview)" : "Modules in development hidden"); };
+    const welAfter = async (r) => { if (r) { S.welcome = r.welcome || []; S.logoV = Date.now(); refresh(); } };
+    $("welUp").onclick = () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp";
+      inp.multiple = true;
+      inp.onchange = async () => {
+        let r = null;
+        for (const file of inp.files) {
+          const data = await readFile(file, true);
+          r = await busy("Saving image…", () => api("/api/settings/welcome", { action: "add", data, name: file.name })) || r;
+        }
+        welAfter(r);
+      };
+      inp.click();
+    };
+    el.querySelectorAll("[data-wdel]").forEach((b) => b.onclick = async () => welAfter(await api("/api/settings/welcome", { action: "remove", name: b.dataset.wdel })));
+    el.querySelectorAll("[data-wmove]").forEach((b) => b.onclick = async () => {
+      const [i, d] = b.dataset.wmove.split(":").map(Number), o = S.welcome.slice();
+      [o[i], o[i + d]] = [o[i + d], o[i]];
+      welAfter(await api("/api/settings/welcome", { action: "order", order: o }));
+    });
+    $("logoUp").onclick = async () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".png,.svg,image/png,image/svg+xml";
+      inp.onchange = async () => {
+        const file = inp.files[0];
+        if (!file) return;
+        if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
+          const text = await readFile(file, false);
+          let png;
+          try { png = await svgToPng(text); } catch (e) { toast(e.message, true); return; }
+          after(await busy("Saving logo…", () => api("/api/settings/logo", { png, svg: text })));
+        } else {
+          const png = await readFile(file, true);
+          after(await busy("Saving logo…", () => api("/api/settings/logo", { png })));
+        }
+      };
+      inp.click();
+    };
+    if ($("logoDel")) $("logoDel").onclick = async () => after(await busy("Removing…", () => api("/api/settings/reset", { logo: true, colors: false })));
+    $("thExport").onclick = async () => { const b = await busy("Exporting…", () => api("/api/settings/export")); if (b) download(b, "simtool_theme.yaml"); };
+    $("thImport").onclick = async () => {
+      const f = await pickFile(".yaml,.yml", false);
+      if (f) after(await busy("Importing…", () => api("/api/settings/import", { text: f.data })));
+    };
+  },
+});
+
+/* ================================================================== about */
+page("about", { render(el) {
+  const i = S.info, t = S.theme;
+  el.innerHTML = pageHead(`${t.product_name} v${i.version}`, esc(t.tagline || "") + (t.company ? " · " + esc(t.company) : "")) + `
+    <div class="grid-2"><div class="card"><div class="card-head"><span class="card-title">Modules</span></div><div class="card-body">
+      ${i.modules.map((m) => `<div class="kv"><span>${esc(m.name)}</span>${m.status === "available" ? '<span class="tag ok">Available</span>' : `<span class="hold">${esc(m.status)}</span>`}</div>`).join("")}
+      <div class="kv"><span>Project file format</span><b>${i.format_version}</b></div>
+      <p class="hint">Projects saved with earlier versions are converted automatically when they are opened.</p></div></div>
+    <div class="card"><div class="card-head"><span class="card-title">Fonts</span></div><div class="card-body"><p class="hint">
+      Plus Jakarta Sans and JetBrains Mono, under the SIL Open Font License, bundled with the application.</p></div></div></div>`;
+} });

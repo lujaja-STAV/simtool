@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simtool"
+dynamic = ["version"]
+description = "Platform for electrical modelling of railway vehicles"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7", "pyyaml>=6.0", "openpyxl>=3.1"]
+
+[project.optional-dependencies]
+app = ["pywebview>=5.0"]
+claude = ["mcp>=1.2"]
+dev = ["pytest>=7", "pyinstaller>=6.0"]
+
+[project.scripts]
+simtool = "simtool.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "simtool.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+simtool = ["app/static/*", "app/static/js/*", "app/static/fonts/*", "core/fonts/*", "examples/*.yaml", "vehicle/*.yaml", "schematics/*.yaml", "strategy/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,270 @@
+"""Energy management strategy file ``simtool-strategy-1`` (REQ-VEH-052, Appendix B of the vehicle requirements).
+
+The file is checked completely before it is used: every problem is listed together and nothing is half loaded. The
+result of :func:`parse` / :func:`check` is a plain dict (JSON and YAML friendly) that the project keeps; the formulas
+are compiled again when the strategy runs (:mod:`.engine`)."""
+from __future__ import annotations
+
+import ast
+import math
+
+import yaml
+
+FORMAT = "simtool-strategy-1"
+
+#: signals the simulation gives to the state machine at every step (name: (unit, description))
+SIGNALS = {
+    "soc": ("%", "State of charge of the battery"),
+    "t_batt": ("°C", "Cell temperature"),
+    "p_demand": ("kW", "Power demanded from the sources by this battery's share of the train (> 0 traction)"),
+    "line_available": ("", "Catenary available (false in the sections without catenary of the case)"),
+    "v_kmh": ("km/h", "Speed"),
+    "x_km": ("km", "Position on the route"),
+    "t_s": ("s", "Time from the start of the run"),
+    "time_in_state_s": ("s", "Time spent in the present state"),
+}
+BATTERY_MODES = ("discharge", "charge", "idle")
+PRIORITIES = ("line", "battery")
+REGEN = ("battery", "line", "battery_then_line", "line_then_battery", "none")
+STATE_KEYS = {"description", "sysfd", "line", "line_limit_kW", "battery", "priority", "battery_limit_kW", "charge_kW", "regen"}
+TRANSITION_KEYS = {"id", "from", "to", "when", "sysfd", "priority", "note"}
+TOP_KEYS = {"format", "name", "description", "sysfd", "parameters", "initial", "states", "transitions"}
+RESERVED = {"true", "false", "and", "or", "not"}
+
+_ALLOWED = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.UAdd, ast.Compare,
+            ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq, ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+            ast.Name, ast.Load, ast.Constant)
+
+
+class StrategyError(ValueError):
+    """The strategy cannot be used; ``problems`` lists every reason."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        super().__init__("The strategy is not valid:\n - " + "\n - ".join(self.problems))
+
+
+def _formula(text: str, names: set[str]) -> tuple[ast.Expression | None, list[str]]:
+    """Parse a formula and list what is not allowed in it."""
+    src = str(text).strip()
+    py = " ".join({"true": "True", "false": "False"}.get(w, w) for w in src.replace("(", " ( ").replace(")", " ) ").split())
+    try:
+        tree = ast.parse(py, mode="eval")
+    except SyntaxError:
+        return None, [f"«{src}» is not a valid formula"]
+    bad = []
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED):
+            bad.append(f"«{src}»: {type(node).__name__.lower()} not allowed (only numbers, names, + - * /, comparisons, and, or, not)")
+        elif isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, bool)):
+            bad.append(f"«{src}»: only numbers, true and false can be written")
+        elif isinstance(node, ast.Name) and node.id not in names:
+            bad.append(f"«{src}»: «{node.id}» is not a signal or a parameter")
+    return tree, sorted(set(bad))
+
+
+def compile_formula(text: str, names: set[str]):
+    """Code object of a checked formula (raises ``StrategyError`` if it is not allowed)."""
+    tree, bad = _formula(text, names)
+    if bad or tree is None:
+        raise StrategyError(bad or [f"«{text}» is not a valid formula"])
+    return compile(tree, "<strategy>", "eval")
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check(d) -> dict:
+    """The strategy normalised (defaults filled in), or ``StrategyError`` with every problem."""
+    P: list[str] = []
+    if not isinstance(d, dict):
+        raise StrategyError(["The file is not a YAML mapping (key: value)"])
+    if d.get("format") != FORMAT:
+        P.append(f"format must be «{FORMAT}» (found «{d.get('format')}»)")
+    P += [f"unknown key «{k}» at the top of the file" for k in d if k not in TOP_KEYS]
+    name = d.get("name")
+    if not isinstance(name, str) or not name.strip():
+        P.append("name is missing")
+    sysfd = d.get("sysfd") or {}
+    if not isinstance(sysfd, dict):
+        P.append("sysfd must be a mapping (document, version)")
+        sysfd = {}
+    params = d.get("parameters") or {}
+    if not isinstance(params, dict):
+        P.append("parameters must be a mapping")
+        params = {}
+    par = {}
+    for k, v in params.items():
+        k = str(k)
+        if not k.isidentifier() or k in RESERVED:
+            P.append(f"parameter «{k}»: the name must be letters, digits and _ (not starting with a digit)")
+        elif k in SIGNALS:
+            P.append(f"parameter «{k}»: it is the name of a signal")
+        v = v if isinstance(v, dict) else {"value": v}
+        if not _num(v.get("value")):
+            P.append(f"parameter «{k}»: value «{v.get('value')}» is not a number")
+        par[k] = {"value": v.get("value"), "unit": str(v.get("unit") or ""), "description": str(v.get("description") or "")}
+    names = set(SIGNALS) | set(par)
+
+    def limit(where, key, v):
+        if v in (None, ""):
+            return None
+        if _num(v):
+            if v < 0:
+                P.append(f"{where}: {key} must be 0 or more")
+            return v
+        if isinstance(v, str) and v in par:
+            return v
+        P.append(f"{where}: {key} = «{v}» is not a number or a parameter")
+        return None
+
+    states = d.get("states") or {}
+    if not isinstance(states, dict) or not states:
+        P.append("states: at least one state is needed")
+        states = {}
+    st = {}
+    for k, v in states.items():
+        k, w = str(k), f"state {k}"
+        if not isinstance(v, dict):
+            P.append(f"{w}: must be a mapping")
+            continue
+        P += [f"{w}: unknown key «{x}»" for x in v if x not in STATE_KEYS]
+        if not str(v.get("sysfd") or "").strip():
+            P.append(f"{w}: the SysFD reference (sysfd) is missing")
+        mode = v.get("battery", "idle")
+        if mode not in BATTERY_MODES:
+            P.append(f"{w}: battery must be one of {', '.join(BATTERY_MODES)}")
+        pr = v.get("priority", "line")
+        if pr not in PRIORITIES:
+            P.append(f"{w}: priority must be line or battery")
+        rg = v.get("regen", "battery_then_line")
+        if rg not in REGEN:
+            P.append(f"{w}: regen must be one of {', '.join(REGEN)}")
+        line = v.get("line", True)
+        if not isinstance(line, bool):
+            P.append(f"{w}: line must be true or false")
+        s = {"description": str(v.get("description") or ""), "sysfd": str(v.get("sysfd") or "").strip(),
+             "line": line is not False, "line_limit_kW": limit(w, "line_limit_kW", v.get("line_limit_kW")),
+             "battery": mode, "priority": pr, "battery_limit_kW": limit(w, "battery_limit_kW", v.get("battery_limit_kW")),
+             "charge_kW": limit(w, "charge_kW", v.get("charge_kW")), "regen": rg}
+        if mode == "charge" and s["charge_kW"] is None:
+            P.append(f"{w}: charge_kW is needed when the battery charges")
+        st[k] = s
+    init = d.get("initial")
+    if init not in st:
+        P.append(f"initial state «{init}» is not one of the states")
+
+    trs = d.get("transitions") or []
+    if not isinstance(trs, list):
+        P.append("transitions must be a list")
+        trs = []
+    tr, ids = [], set()
+    for n, t in enumerate(trs, 1):
+        if not isinstance(t, dict):
+            P.append(f"transition {n}: must be a mapping")
+            continue
+        tid = str(t.get("id") or f"T{n:02d}")
+        w = f"transition {tid}"
+        if tid in ids:
+            P.append(f"{w}: the id is repeated")
+        ids.add(tid)
+        P += [f"{w}: unknown key «{x}»" for x in t if x not in TRANSITION_KEYS]
+        fr = t.get("from")
+        fr = ["*"] if fr == "*" else [fr] if isinstance(fr, str) else fr
+        if not isinstance(fr, list) or not fr:
+            P.append(f"{w}: from must be a state, a list of states or \"*\"")
+            fr = []
+        fr = [str(x) for x in fr]
+        P += [f"{w}: state «{x}» does not exist" for x in fr if x != "*" and x not in st]
+        to = str(t.get("to"))
+        if to not in st:
+            P.append(f"{w}: state «{to}» (to) does not exist")
+        if not str(t.get("sysfd") or "").strip():
+            P.append(f"{w}: the SysFD reference (sysfd) is missing")
+        when = t.get("when")
+        if when in (None, ""):
+            P.append(f"{w}: the condition (when) is missing")
+        else:
+            P += [f"{w}: {x}" for x in _formula(str(when), names)[1]]
+        prio = t.get("priority", 10)
+        if not _num(prio):
+            P.append(f"{w}: priority must be a number")
+            prio = 10
+        tr.append({"id": tid, "from": fr, "to": to, "when": str(when if when is not None else "").strip(),
+                   "sysfd": str(t.get("sysfd") or "").strip(), "priority": prio, "note": str(t.get("note") or "")})
+    if st and init in st:               # every state must be reachable from the initial one
+        reach, grow = {init}, True
+        while grow:
+            grow = False
+            for t in tr:
+                if t["to"] in st and t["to"] not in reach and ("*" in t["from"] or reach & set(t["from"])):
+                    reach.add(t["to"])
+                    grow = True
+        P += [f"state {k} cannot be reached from the initial state" for k in st if k not in reach]
+    if P:
+        raise StrategyError(P)
+    return {"format": FORMAT, "name": name.strip(), "description": str(d.get("description") or ""),
+            "sysfd": {"document": str(sysfd.get("document") or ""), "version": str(sysfd.get("version") or "")},
+            "parameters": par, "initial": init, "states": st, "transitions": tr}
+
+
+class _Loader(yaml.SafeLoader):
+    pass
+
+
+def _no_dupes(loader, node, deep=False):
+    keys = set()
+    for k, _ in node.value:
+        key = loader.construct_object(k, deep=deep)
+        if key in keys:
+            raise yaml.constructor.ConstructorError(None, None, f"key «{key}» is repeated", k.start_mark)
+        keys.add(key)
+    return loader.construct_mapping(node, deep)
+
+
+_Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dupes)
+
+
+def parse(text: str | bytes) -> dict:
+    """Read and check a strategy YAML (``StrategyError`` with every problem)."""
+    if isinstance(text, bytes):
+        try:
+            text = text.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise StrategyError(["The file is not UTF-8 text"]) from None
+    try:
+        d = yaml.load(text, Loader=_Loader)
+    except yaml.YAMLError as exc:
+        raise StrategyError([f"YAML: {str(exc).splitlines()[0] if str(exc) else exc}"]) from None
+    return check(d)
+
+
+def dump(s: dict) -> str:
+    """The strategy as YAML text (what «Export» writes and the text editor shows)."""
+    out = {"format": FORMAT, "name": s["name"]}
+    if s.get("description"):
+        out["description"] = s["description"]
+    if any((s.get("sysfd") or {}).values()):
+        out["sysfd"] = s["sysfd"]
+    if s.get("parameters"):
+        out["parameters"] = {k: {kk: vv for kk, vv in v.items() if vv not in ("", None)} for k, v in s["parameters"].items()}
+    out["initial"] = s["initial"]
+    out["states"] = {}
+    for k, v in s["states"].items():
+        x = {"description": v["description"], "sysfd": v["sysfd"], "line": v["line"], "line_limit_kW": v["line_limit_kW"],
+             "battery": v["battery"], "priority": v["priority"], "battery_limit_kW": v["battery_limit_kW"],
+             "charge_kW": v["charge_kW"], "regen": v["regen"]}
+        if v["battery"] != "discharge":
+            x.pop("priority")
+        if v["battery"] != "charge":
+            x.pop("charge_kW")
+        out["states"][k] = {kk: vv for kk, vv in x.items() if vv not in (None, "")}
+    out["transitions"] = []
+    for t in s["transitions"]:
+        x = {"id": t["id"], "from": t["from"][0] if len(t["from"]) == 1 else t["from"], "to": t["to"], "when": t["when"],
+             "sysfd": t["sysfd"], "priority": t["priority"]}
+        if t.get("note"):
+            x["note"] = t["note"]
+        out["transitions"].append(x)
+    return yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=120)

@@ -1,0 +1,15 @@
+{
+  "product_name": "simtool",
+  "company": "Company name",
+  "tagline": "Electrical modelling of railway vehicles",
+  "colors": {
+    "primary": "#0B3F75",
+    "header_bg": "#0B3F75",
+    "header_fg": "#FFFFFF",
+    "accent": "#A8AD00",
+    "surface": "#FFFFFF",
+    "background": "#F4F5F7",
+    "ink": "#161B22"
+  },
+  "logo": "logo.svg"
+}

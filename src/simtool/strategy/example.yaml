@@ -1,0 +1,56 @@
+# Illustrative energy management strategy (REQ-VEH-052, Appendix B of the vehicle requirements). Invented numbers.
+format: simtool-strategy-1
+name: Catenary + battery hybrid (illustrative)
+description: The line powers the train and keeps the battery charged; the battery helps above the line limit and runs the sections without catenary.
+sysfd: {document: SysFD-ENERGY (illustrative), version: A}
+parameters:
+  soc_low: {value: 30, unit: "%", description: Below it the battery stops helping the line}
+  soc_high: {value: 80, unit: "%", description: Above it the line stops charging the battery}
+  soc_min: {value: 15, unit: "%", description: Protection floor without catenary}
+  p_line_max: {value: 600, unit: kW, description: Power taken from the catenary}
+  p_charge: {value: 150, unit: kW, description: Charging power from the line}
+  t_batt_max: {value: 45, unit: "°C", description: Battery protection temperature}
+initial: LINE_CHARGE
+states:
+  LINE_CHARGE:
+    description: Line powers the train and charges the battery.
+    sysfd: "§4.2.1"
+    line_limit_kW: p_line_max
+    battery: charge
+    charge_kW: p_charge
+    regen: battery_then_line
+  LINE_ONLY:
+    description: Line powers the train, battery idle.
+    sysfd: "§4.2.2"
+    line_limit_kW: p_line_max
+    battery: idle
+    regen: line_then_battery
+  HYBRID_BOOST:
+    description: Battery gives the power above the line limit.
+    sysfd: "§4.3.1"
+    line_limit_kW: p_line_max
+    battery: discharge
+    priority: line
+    regen: battery_then_line
+  BATTERY_ONLY:
+    description: Section without catenary, the battery alone.
+    sysfd: "§4.4.1"
+    line: false
+    battery: discharge
+    regen: battery
+  DEGRADED:
+    description: Battery protected, line only.
+    sysfd: "§4.5.1"
+    line_limit_kW: p_line_max
+    battery: idle
+    regen: line
+transitions:
+  - {id: T01, from: LINE_CHARGE, to: LINE_ONLY, when: "soc >= soc_high", sysfd: "§4.2.3"}
+  - {id: T02, from: LINE_ONLY, to: LINE_CHARGE, when: "soc <= soc_high - 5", sysfd: "§4.2.3", note: 5 % hysteresis}
+  - {id: T03, from: [LINE_CHARGE, LINE_ONLY], to: HYBRID_BOOST, when: "p_demand > p_line_max and soc > soc_low", sysfd: "§4.3.2"}
+  - {id: T04, from: HYBRID_BOOST, to: LINE_CHARGE, when: "p_demand <= p_line_max or soc <= soc_low", sysfd: "§4.3.3"}
+  - {id: T05, from: [LINE_CHARGE, LINE_ONLY, HYBRID_BOOST], to: BATTERY_ONLY, when: "not line_available", sysfd: "§4.4.2", priority: 1}
+  - {id: T06, from: BATTERY_ONLY, to: LINE_CHARGE, when: "line_available", sysfd: "§4.4.3"}
+  - {id: T07, from: BATTERY_ONLY, to: DEGRADED, when: "soc <= soc_min", sysfd: "§4.5.2", priority: 1}
+  - {id: T08, from: "*", to: DEGRADED, when: "t_batt > t_batt_max", sysfd: "§4.5.3", priority: 0}
+  - {id: T09, from: DEGRADED, to: LINE_CHARGE, when: "line_available and t_batt < t_batt_max - 5 and soc > soc_min + 5", sysfd: "§4.5.4"}

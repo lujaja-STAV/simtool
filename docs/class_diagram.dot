@@ -1,0 +1,101 @@
+digraph simtool {
+  graph [rankdir=TB, fontname="Helvetica", bgcolor="white", nodesep=0.35, ranksep=0.6, pad=0.3];
+  node  [shape=plain, fontname="Helvetica", fontsize=10];
+  edge  [fontname="Helvetica", fontsize=9, color="#52514e", arrowsize=0.7];
+
+  RailNetwork [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#2a78d6">
+    <tr><td bgcolor="#2a78d6"><font color="white"><b>RailNetwork</b></font></td></tr>
+    <tr><td align="left">conductors · elements · sections<br align="left"/>positions · splits · nodes</td></tr>
+    <tr><td align="left">resolve(ref, x) · conductor_nodes(cond)<br align="left"/>element(name) · of_type(cls)</td></tr></table>>];
+
+  ConductorSet [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#52514e">
+    <tr><td bgcolor="#e6e5e0"><b>ConductorSet</b></td></tr>
+    <tr><td align="left">names · R_dc · kR · kX · L · G · C</td></tr>
+    <tr><td align="left">Zp(f) · Yp(f)</td></tr></table>>];
+
+  LineSection [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#52514e">
+    <tr><td bgcolor="#e6e5e0"><b>LineSection</b></td></tr>
+    <tr><td align="left">x0 · x1 · left/right nodes<br align="left"/>model: exact | pi</td></tr>
+    <tr><td align="left">blocks(f) · stamp(f) · end_currents(f, V)</td></tr></table>>];
+
+  Component [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#eb6834">
+    <tr><td bgcolor="#eb6834"><font color="white"><b>«abstract» Component</b></font></td></tr>
+    <tr><td align="left">name · x</td></tr>
+    <tr><td align="left">terminals() · internal_nodes() · splits() · port()<br align="left"/>stamp(f, sources, omit_port) · results(f, V)<br align="left"/>dc_init() · dc_stamp(state) · dc_update(V, state)<br align="left"/><i>time_model()  — future phase</i></td></tr></table>>];
+
+  Stamp [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#52514e">
+    <tr><td bgcolor="#e6e5e0"><b>Stamp</b></td></tr>
+    <tr><td align="left">nodes · Y · I</td></tr></table>>];
+
+  Substation [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#eb6834">
+    <tr><td><b>Substation</b></td></tr>
+    <tr><td align="left">rectifier · reactor · output_filter<br align="left"/>feeders · returns · earthing<br align="left"/>U0 · R_i · operating_current</td></tr></table>>];
+  Vehicle [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#eb6834">
+    <tr><td><b>Vehicle</b></td></tr>
+    <tr><td align="left">admittance Y(f) · harmonic_current<br align="left"/>P · P_aux · rails · R_wheel</td></tr></table>>];
+  InsulatedJoint [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>InsulatedJoint</b></td></tr><tr><td align="left">conductors · leakage</td></tr></table>>];
+  ImpedanceBond [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>ImpedanceBond</b></td></tr><tr><td align="left">L_half · k · R_half<br align="left"/>asymmetry · tuning</td></tr></table>>];
+  Branch [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>Branch</b></td></tr><tr><td align="left">a · b · impedance · source</td></tr></table>>];
+  CrossBond [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>CrossBond</b></td></tr></table>>];
+  EarthConnection [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>EarthConnection</b></td></tr></table>>];
+  TrackCircuitTransmitter [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>TrackCircuitTransmitter</b></td></tr></table>>];
+  TrackCircuitReceiver [label=<<table border="1" cellborder="0" cellpadding="4" color="#eb6834"><tr><td><b>TrackCircuitReceiver</b></td></tr></table>>];
+
+  Rectifier [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1baf7a">
+    <tr><td bgcolor="#1baf7a"><font color="white"><b>Rectifier</b></font></td></tr>
+    <tr><td align="left">bridges · connection · grid</td></tr>
+    <tr><td align="left">waveform(Id) · harmonics(Id, f_max)<br align="left"/>U0() · R_i() · source_impedance(f)</td></tr></table>>];
+  Bridge [label=<<table border="1" cellborder="0" cellpadding="4" color="#1baf7a"><tr><td><b>Bridge</b></td></tr><tr><td align="left">U_ll · phase_shift · X_c[3]<br align="left"/>R_ac · phase_factors[3]</td></tr></table>>];
+  GridSupply [label=<<table border="1" cellborder="0" cellpadding="4" color="#1baf7a"><tr><td><b>GridSupply</b></td></tr><tr><td align="left">f · u_neg · phase · harmonics</td></tr></table>>];
+
+  Impedance [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#6250d6">
+    <tr><td bgcolor="#6250d6"><font color="white"><b>«abstract» Impedance</b></font></td></tr>
+    <tr><td align="left">Z(f) · Y(f) · primitives()</td></tr>
+    <tr><td align="left">Resistor · Inductor · Capacitor · Series<br align="left"/>Parallel · Table · Open · Short</td></tr></table>>];
+
+  HarmonicSolver [label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#2a78d6">
+    <tr><td bgcolor="#2a78d6"><font color="white"><b>HarmonicSolver</b></font></td></tr>
+    <tr><td align="left">frequencies(f_max) · solve(freqs)<br align="left"/>impedance_scan(freqs, port)</td></tr></table>>];
+  DCLoadFlow [label=<<table border="1" cellborder="0" cellpadding="4" color="#2a78d6"><tr><td bgcolor="#2a78d6"><font color="white"><b>DCLoadFlow</b></font></td></tr><tr><td align="left">solve() — diodos y potencia constante</td></tr></table>>];
+  TransientSolver [label=<<table border="1" cellborder="0" cellpadding="4" color="#8a8984" style="dashed"><tr><td><i>TransientSolver (futuro)</i></td></tr><tr><td align="left"><i>usa time_model() y celdas π</i></td></tr></table>>];
+  Solutions [label=<<table border="1" cellborder="0" cellpadding="4" color="#52514e"><tr><td bgcolor="#e6e5e0"><b>HarmonicSolution · DCSolution</b></td></tr><tr><td align="left">voltage(ref) · element(name) · profile(cond, f)</td></tr></table>>];
+
+  {rank=same; HarmonicSolver; DCLoadFlow; TransientSolver}
+
+  RailNetwork -> ConductorSet [arrowhead=diamond, dir=back, label=" 1"];
+  RailNetwork -> LineSection  [arrowhead=diamond, dir=back, label=" 1..*"];
+  RailNetwork -> Component    [arrowhead=odiamond, dir=back, label=" 0..*"];
+  LineSection -> ConductorSet [style=dashed, label=" usa"];
+  Component -> Stamp [style=dashed, label=" genera"];
+  LineSection -> Stamp [style=dashed];
+
+  edge [arrowhead=onormal, color="#eb6834"];
+  Substation -> Component; Vehicle -> Component; InsulatedJoint -> Component;
+  ImpedanceBond -> Component; Branch -> Component;
+  CrossBond -> Branch; EarthConnection -> Branch;
+  TrackCircuitTransmitter -> Branch; TrackCircuitReceiver -> Branch;
+
+  edge [arrowhead=normal, color="#52514e"];
+  Substation -> Rectifier [label=" 1"];
+  Rectifier -> Bridge [label=" 1..*"];
+  Rectifier -> GridSupply [label=" 1"];
+  Substation -> Impedance [style=dashed, label=" filtro, bobina, cables"];
+  Vehicle -> Impedance [style=dashed, label=" Y(f)"];
+  Branch -> Impedance [style=dashed];
+
+  HarmonicSolver -> RailNetwork [style=dashed, label=" monta Y(f)·V = I"];
+  DCLoadFlow -> RailNetwork [style=dashed];
+  TransientSolver -> RailNetwork [style=dotted, color="#8a8984"];
+  HarmonicSolver -> Solutions [style=dashed];
+  DCLoadFlow -> Solutions [style=dashed];
+}

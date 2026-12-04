@@ -1,0 +1,62 @@
+name: release-windows
+# Pushing a vX.Y.Z tag builds the Windows executable and publishes it as a release.
+# It can also be started by hand from the Actions tab (it leaves the .zip as an artefact).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencies
+        shell: pwsh
+        run: |
+          pip install . pywebview mcp pytest
+          # PyInstaller with its bootloader compiled here instead of the prebuilt one, which many antivirus programs
+          # flag because it is shared by thousands of executables (REQ-GEN-029); falls back to the prebuilt one.
+          $env:PYINSTALLER_COMPILE_BOOTLOADER = "1"
+          pip install --no-binary pyinstaller pyinstaller
+          if ($LASTEXITCODE -ne 0) { pip install pyinstaller }
+      - name: Tests
+        run: pytest -q
+      - name: Icon
+        run: python packaging/make_icon.py
+      - name: Executable
+        run: pyinstaller --noconfirm --clean packaging/simtool.spec
+      - name: Zip
+        shell: pwsh
+        run: |
+          $v = python -c "import simtool; print(simtool.__version__)"
+          Copy-Item -Recurse branding.example dist/simtool/branding.example
+          Compress-Archive -Path dist/simtool/* -DestinationPath "simtool-$v-windows.zip"
+          $h = (Get-FileHash "simtool-$v-windows.zip" -Algorithm SHA256).Hash.ToLower()
+          "$h  simtool-$v-windows.zip" | Out-File -Encoding ascii "simtool-$v-windows.zip.sha256"
+          echo "ZIP=simtool-$v-windows.zip" >> $env:GITHUB_ENV
+      # Kept for one day only: artefacts count against the account's Actions storage quota; the release keeps the .zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simtool-windows
+          retention-days: 1
+          path: |
+            ${{ env.ZIP }}
+            ${{ env.ZIP }}.sha256
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          # If the release already exists (created by hand on GitHub), the .zip is added to it
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" --title "simtool ${{ github.ref_name }}" --notes-file CHANGELOG.md
+          }

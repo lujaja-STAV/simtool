@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.venv/
+venv/
+results_*/
+resultados_*/
+# A branding/ folder at the root is a local override (the company brand lives in src/simtool/branding/)
+/branding/
+# Generated at build time from the company logo
+packaging/simtool.ico
+# Local thermal defaults (company data, never in Git)
+/thermal/
+thermal_defaults.yaml
+# Built-in model library bundled at build time (company data, never in Git; REQ-GEN-043)
+/packaging/library/
+/packaging/_library_old_*/

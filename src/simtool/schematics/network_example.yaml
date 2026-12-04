@@ -1,0 +1,44 @@
+# Generic invented network model (REQ-SCH-056): used by the example project and the tests. Real models hold
+# company part numbers and live in the user folder or the company brand folder, never in the repository.
+format: 1
+header:
+  name: Example network model
+  generated_by: invented example
+  generated_on: '2026-11-30'
+  lists_revision: B0
+  cars: [A, B]
+  documents: [Example schematics]
+entries:
+- match: {type: TERMINAL BOARDS}
+  rule: terminal
+  status: confirmed
+- match: {type: TERMINALS}
+  rule: terminal_single
+  status: confirmed
+- match: {type: CONNECTORS}
+  role: pass
+  rule: connector
+  status: confirmed
+- match: {type: APPARATUS}
+  role: blackbox
+  status: confirmed
+- match: {type: CIRCUIT BREAKERS}
+  links:
+  - {a: '1', b: '2', kind: fuse}
+  status: confirmed
+- match: {type: FUSES}
+  links:
+  - {a: '1', b: '2', kind: fuse}
+  status: confirmed
+- match: {type: CONTACTORS}
+  links:
+  - {a: '1', b: '2', kind: contact}
+  status: confirmed
+- match: {type: RELAYS}
+  links:
+  - {a: '11', b: '14', kind: contact}
+  status: confirmed
+- match: {type: PUSHBUTTONS AND SWITCHES}
+  links:
+  - {a: '1', b: '2', kind: contact}
+  status: confirmed

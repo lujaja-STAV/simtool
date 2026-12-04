@@ -1,0 +1,638 @@
+"""Batch of simulation cases (REQ-PERF-011) and the simulation report (REQ-PERF-021)."""
+from __future__ import annotations
+
+import numpy as np
+
+from ..vehicle.model import KMH, capability
+from . import plots
+from .run import case_settings, simulate
+from .track import default_dwell, route_part
+
+def find_track(project: dict, track_id: str | None) -> dict:
+    tracks = (project.get("performance") or {}).get("tracks") or []
+    if not tracks:
+        raise ValueError("No route loaded: upload the track data (Excel) first")
+    if not track_id:
+        return tracks[0]
+    for t in tracks:
+        if t.get("id") == track_id:
+            return t
+    raise ValueError(f"Route {track_id} not found (loaded: {', '.join(t.get('id', '?') for t in tracks)})")
+
+
+def run_case(project: dict, case: dict) -> dict:
+    c = case_settings(case)
+    cap = capability(project, str(c["load"]), c.get("mode"), c["adhesion_traction"], c["adhesion_brake"],
+                     c["vehicles"], c["towed_static_t"], c["towed_dynamic_t"])          # REQ-PERF-064
+    track = find_track(project, c.get("track"))
+    track, part = route_part(track, c.get("from_station"), c.get("to_station"))     # REQ-PERF-044
+    res = simulate(cap, track, c)
+    res["case"] = {"id": case.get("id"), "name": case.get("name"), "track": track["id"],
+                   "track_name": track["name"] + (f" ({part})" if part else ""), "range": part,
+                   "load": c["load"], "mode": cap.mode.get("name", c.get("mode")), "vehicles": c["vehicles"],
+                   "towed_static_t": c["towed_static_t"], "towed_dynamic_t": c["towed_dynamic_t"]}
+    # motors that pull and brake in this mode, for the thermal load profile (REQ-THERM-010)
+    ds = [d for d, _ in cap.drives_tr] or [d for d, _ in cap.drives_all]
+    brake = {d.id for d, _ in cap.drives_rg + cap.drives_rh}
+    if ds:
+        d0 = ds[0]
+        n = c["vehicles"]                       # motors of the whole train (REQ-PERF-056)
+        res["drive"] = {"motor_id": d0.id, "n_traction": len(cap.drives_tr) * n, "n_brake": len(brake) * n, "ratio": d0.ratio,
+                        "eta_gear": d0.eta_gear, "D": d0.D, "traction_ids": [d.id for d, _ in cap.drives_tr],
+                        "brake_ids": sorted(brake)}
+    # traction batteries of the architecture, calculated after the run (REQ-VEH-044); wrong inputs stop the case
+    from ..battery.run import of_case
+    res["batteries"] = of_case(project, res, c)          # c: energy strategy of the case (REQ-VEH-053)
+    return res
+
+
+def run_cases(project: dict, ids: list[str] | None = None) -> list[dict]:
+    """All cases (or the selected ones); a failing case returns its error instead of stopping the batch."""
+    out = []
+    for case in (project.get("performance") or {}).get("cases") or []:
+        if ids and case.get("id") not in ids:
+            continue
+        try:
+            out.append(run_case(project, case))
+        except (ValueError, KeyError, TypeError) as exc:
+            out.append({"case": {"id": case.get("id"), "name": case.get("name")}, "error": str(exc)})
+    return out
+
+
+SUMMARY_COLUMNS = [
+    ("id", "Case"), ("name", "Name"), ("track_name", "Route"), ("load", "Load"), ("mode", "Mode"), ("vehicles", "Vehicles"),
+    ("time_running_s", "Running time (hh:mm:ss)"), ("time_total_s", "Total time (hh:mm:ss)"), ("v_commercial_kmh", "Commercial speed (km/h)"),
+    ("late_sections", "Late sections"), ("max_delay_s", "Max delay (hh:mm:ss)"), ("E_line_net_kWh", "Net line energy (kWh)"),
+    ("kWh_per_km", "kWh/km"), ("E_regenerated_kWh", "Regenerated (kWh)"), ("E_rheostatic_kWh", "Rheostatic (kWh)"),
+    ("E_friction_kWh", "Friction (kWh)"), ("I_line_max_A", "Max line current (A)"), ("I_pantograph_max_A", "Max pantograph current (A)"),
+    ("P_line_max_kW", "Max line power (kW)"), ("F_rms_kN", "RMS effort (kN)"),
+]
+
+
+def summary_rows(results: list) -> list[list]:
+    rows = []
+    for r in results:
+        c, s = r["case"], r.get("summary") or {}
+        row = [c.get(k) if k in c else (r.get("error") if k == "time_running_s" and "error" in r else s.get(k))
+               for k, _ in SUMMARY_COLUMNS]
+        for n, (k, _) in enumerate(SUMMARY_COLUMNS):          # times as hh:mm:ss (REQ-PERF-036)
+            if k in ("time_running_s", "time_total_s", "max_delay_s") and isinstance(row[n], (int, float)):
+                row[n] = _clock(row[n], signed=k == "max_delay_s")
+        rows.append(row)
+    return rows
+
+
+def _label(r):
+    c = r["case"]
+    lab = f"{c['id']} · {c.get('name') or ''}".strip(" ·")
+    return f"{lab} · {c['range']}" if c.get("range") else lab          # part of the route (REQ-PERF-044)
+
+
+def _mmss(s):
+    return _clock(s) if s is not None else "—"
+
+
+def _same_decimals(vals: list) -> list:
+    """Numbers of one row with the same decimals (at most 3); texts unchanged (REQ-PERF-028)."""
+    nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if not nums:
+        return vals
+    d = max(next((k for k in range(4) if abs(round(float(v), k) - float(v)) < 1e-9), 3) for v in nums)
+    return [f"{float(v):.{d}f}" if isinstance(v, (int, float)) and not isinstance(v, bool) else v for v in vals]
+
+
+def _choice(key, val):
+    from .run import CHOICES
+    return dict(CHOICES.get(key, [])).get(val, val)
+
+
+def pdf_report(project: dict, results: list, content=None, theme: dict | None = None,
+               diagram_png: bytes | None = None, revision: str | None = None, history: list | None = None) -> bytes:
+    """Simulation report (REQ-PERF-021) on the common template (REQ-GEN-022). The contents are fixed, always in
+    this order: overview, vehicle, vehicle performance, track data, simulation overview and the results of every
+    case. The user chooses the cases and whether the power architecture diagram goes in (``content={"diagram":
+    False}`` leaves it out); ``diagram_png`` is the diagram drawn by the application (REQ-PERF-030): without it
+    (command line) the figure is replaced by a note."""
+    from ..core.pdfreport import PdfReport
+    from ..vehicle import axles_of, drives, masses
+    from ..vehicle.powertrain import Graph
+    from .run import CASE_FIELDS
+    ok = [r for r in results if "error" not in r]
+    bad = [r for r in results if "error" in r]
+    veh = project.get("vehicle") or {}
+    loads = list(veh.get("load_cases") or [])
+    modes = list(veh.get("modes") or [])
+    tracks, seen = [], set()
+    for r in ok:
+        if r["case"]["track"] not in seen:
+            seen.add(r["case"]["track"])
+            tracks.append(find_track(project, r["case"]["track"]))
+    rep = PdfReport("Simulation report", project, theme, revision=revision,
+                    description="Running-time and energy simulation of the vehicle on its routes.")
+    k0 = 0
+    if revision and history:                 # REQ-PERF-048: revision table and the history of every revision
+        from .revisions import code_index
+        k0 = 2
+        hist = sorted(history, key=lambda h: code_index(h["code"]))
+        rep.section("Revisions")
+        rep.table(["Rev", "Date", "Description", "Summary of changes"],
+                  [[h["code"], h.get("date") or "", h.get("description") or "", h.get("summary") or ""] for h in hist],
+                  "Revisions of this report")
+        rep.section("Revision history")
+        rep.text(["Changes of every revision with respect to the revision before it, newest first."])
+        for h in reversed(hist):
+            rep.subsection(f"Revision {h['code']} · {h.get('date') or ''}"
+                           + (f" · compared with {h['compared_with']}" if h.get("compared_with") else ""))
+            rep.text([f"{g['group']}" + (": " + "; ".join(g["items"]) if g.get("items") else ".")
+                      for g in h.get("changes") or []] or ["No change."])
+
+    # 1 ------------------------------------------------------------------ overview
+    rep.section("Overview")
+    p = project.get("project") or {}
+    lst = lambda xs: ", ".join(xs) or "—"  # noqa: E731
+    rep.text([f"Project: {p.get('name') or '—'}. Vehicle: {veh.get('name') or '—'}.",
+              f"This report covers {len(ok)} simulation case{'s' if len(ok) != 1 else ''} on {len(tracks)} "
+              f"route{'s' if len(tracks) != 1 else ''} ({lst([t['name'] for t in tracks])}), with the load cases "
+              f"{lst(sorted({str(r['case']['load']) for r in ok}))} and the modes "
+              f"{lst(sorted({r['case']['mode'] for r in ok}))}.",
+              f"Section {k0 + 2} describes the vehicle, section {k0 + 3} its performance in every traction mode, section "
+              f"{k0 + 4} the evaluation of the static requirements, section {k0 + 5} the track data, section {k0 + 6} the "
+              f"settings of every case and section {k0 + 7} the results of each case."]
+             + ([p["description"]] if p.get("description") else []))
+    want_diagram = not (isinstance(content, dict) and content.get("diagram") is False)
+    if want_diagram and diagram_png:
+        rep.image(diagram_png, f"Power architecture of {veh.get('name') or 'the vehicle'}, as defined in the vehicle "
+                               f"model (top to bottom, one column per car)")
+    elif want_diagram and (project.get("architecture") or {}).get("nodes"):
+        rep.text("The power architecture diagram is added when the report is generated from the application.")
+    cset = {c.get("id"): case_settings(c) for c in (project.get("performance") or {}).get("cases") or []}
+    from .run import CHOICES
+    ch = lambda k, v: dict(CHOICES.get(k, [])).get(v, v)            # noqa: E731
+    rep.table(["Case", "Name", "Route", "Load", "Mode", "Vehicles", "Driving", "Electric brake"],   # REQ-PERF-060/056
+              [[r["case"]["id"], r["case"].get("name") or "", r["case"]["track_name"], r["case"]["load"], r["case"]["mode"],
+                str(r["case"].get("vehicles") or 1),
+                ch("driving", cset.get(r["case"]["id"], {}).get("driving", "")) + (
+                    f" ({ch('scheduled_strategy', cset[r['case']['id']].get('scheduled_strategy'))})"
+                    if cset.get(r["case"]["id"], {}).get("driving") == "scheduled" else ""),
+                ch("braking", cset.get(r["case"]["id"], {}).get("braking", ""))] for r in ok],
+              "Cases in this report")
+    if bad:
+        rep.text(["Cases that could not be simulated: " + "; ".join(f"{_label(r)}: {r['error']}" for r in bad) + "."])
+
+    # 2 ------------------------------------------------------------------ vehicle
+    rep.section("Vehicle")
+    lay = veh.get("layout") or {}
+    cars = lay.get("cars") or []
+    g = Graph.from_architecture(project.get("architecture"))
+    ds = drives(g)
+    ax = axles_of(lay)
+    dav = veh.get("davis") or {}
+    adh = veh.get("adhesion") or {}
+    rows = [["Name", veh.get("name") or "—"], ["Cars", f"{len(cars)} ({', '.join(c.get('name', '') for c in cars)})"],
+            ["Axles", len(ax)], ["Motored axles", len({d.axle for d in ds})], ["Traction motors", len(ds)],
+            ["Propulsion inverters", len(g.of_type("traction_inverter"))],
+            ["Running resistance", f"A = {dav.get('A_kN', '—')} kN, B = {dav.get('B_kN_per_kmh', '—')} kN/(km/h), "
+                                   f"C = {dav.get('C_kN_per_kmh2', '—')} kN/(km/h)²"],
+            ["Adhesion (traction / braking)", f"{adh.get('traction', '—')} / {adh.get('brake', '—')}"],
+            ["Traction modes", len(modes)]]
+    rep.table(["Characteristic", "Value"], rows, "Main characteristics of the vehicle")
+    mrows = []
+    for L in loads:
+        try:
+            m, meq = masses(veh, L)
+            mrows.append([L, round(m / 1e3, 2), round(meq / 1e3, 2)])
+        except ValueError as exc:
+            mrows.append([L, str(exc), ""])
+    rep.table(["Load case", "Mass (t)", "Equivalent mass with rotating inertia (t)"], mrows, "Mass per load case")
+    try:                                          # mass of each axle per load case (REQ-PERF-059)
+        from ..vehicle.layout import axle_mass, axles_of
+        ids = [a.id for a in axles_of(veh.get("layout"))]
+        arows = [[i] + [round(axle_mass(veh, i, L) / 1e3, 2) for L in loads]
+                 + [round(float((veh["axles"][i].get("rotating_mass_t") or 0)), 3)] for i in ids]
+        if arows:
+            arows.append(["Total"] + [round(sum(r[1 + k] for r in arows), 2) for k in range(len(loads))]
+                         + [round(sum(r[-1] for r in arows), 3)])
+            rep.table(["Axle (car.bogie.axle)"] + [f"{L} (t)" for L in loads] + ["Rotating mass (t)"], arows, "Axle masses")
+    except (ValueError, KeyError):
+        pass
+    if ds:
+        rep.table(["Motor", "Axle", "Gear ratio", "Wheel diameter (mm)", "Maximum speed (km/h)"],
+                  [[d.name, d.axle, d.ratio, round(d.D * 1e3), round(d.v_max * KMH, 1)] for d in ds], "Traction motors")
+        seen_m = set()
+        for d in ds:
+            key = (d.env["traction"].T_max, d.env["traction"].P_max, d.env["brake"].T_max, d.env["brake"].P_max)
+            if key not in seen_m:
+                seen_m.add(key)
+                rep.figure(plots.plot_motor(d, ""), f"Torque envelope of {d.name}")
+
+    # 3 ------------------------------------------------------------------ vehicle performance
+    rep.section("Vehicle performance")
+    rep.text(["Effort at the wheel and acceleration on level track in every traction mode of the architecture, "
+              "with the adhesion of the vehicle; acceleration for every load case."])
+    heavy = loads[-1] if loads else None
+    for md in modes:
+        rep.subsection(md.get("name") or md.get("id"))
+        try:
+            prow, ser = [], []
+            for L in loads:
+                cap = capability(project, L, md.get("id"))
+                v = np.linspace(0, cap.v_max, 200)
+                ser.append((L, v * KMH, cap.acceleration(v)))
+                prow.append([L, round(cap.m / 1e3, 1), round(float(cap.traction(0.01)) / 1e3, 1),
+                             round(float(cap.acceleration(0.01)), 2), round(cap.v_max * KMH, 1),
+                             f"{len(cap.drives_tr)} of {len(cap.drives_all)}"])
+            rep.table(["Load case", "Mass (t)", "Starting effort (kN)", "Starting acceleration (m/s²)",
+                       "Maximum speed (km/h)", "Motors in traction"], prow, f"Performance in mode {md.get('name')}")
+            cap = capability(project, heavy, md.get("id"))
+            rep.figure(plots.plot_effort(vehicle_curves(cap), ""),
+                       f"Effort and power at the wheel, mode {md.get('name')}, load {heavy}")
+            rep.figure(plots.plot_acceleration(ser, ""), f"Acceleration on level track per load case, mode {md.get('name')}")
+        except (ValueError, KeyError) as exc:
+            rep.text([f"This mode cannot be evaluated: {exc}"])
+
+    # 4 ------------------------------------------------------------------ static requirements (REQ-PERF-035)
+    _static_section(rep, project)
+
+    # 5 ------------------------------------------------------------------ track data
+    rep.section("Track data")
+    # REQ-PERF-041/042: per route only the plots, the stations and, if any case of the report stops at them, the
+    # traffic lights and the crossings; no point-by-point tables of the track data.
+    case_set = {c.get("id"): c for c in project["performance"].get("cases") or []}
+    stops_at = {"traffic_light": set(), "crossing": set()}
+    for r in ok:
+        cs_ = case_settings(case_set.get(r["case"]["id"], {}))
+        tid = r["case"]["track"]
+        if cs_.get("stop_traffic_lights"):
+            stops_at["traffic_light"].add(tid)
+        if cs_.get("stop_crossings"):
+            stops_at["crossing"].add(tid)
+    for t in tracks:
+        rep.subsection(t["name"])
+        st = t.get("stops") or []
+        sets = t.get("settings") or {}
+        rep.figure(plots.plot_track(t), f"Line profile, gradients, curves and speed limits of {t['name']}")
+        stations = [s_ for s_ in st if (s_[2] or "station") == "station"]
+        srows = []
+        for k, s_ in enumerate(stations):
+            dw = ("—" if k == 0 else f"{sets.get('terminal_dwell_s', 0):.0f} (end)" if k == len(stations) - 1
+                  else f"{s_[3]:.0f}" if s_[3] is not None else f"{default_dwell(sets, s_[2]):.0f} (default)")
+            srows.append([round(s_[0]), s_[1], _clock(s_[4]) if s_[4] else "—", dw])
+        rep.table(["Distance (m)", "Station", "Scheduled time from the start (hh:mm:ss)", "Dwell (s)"], srows,
+                  f"Stations and timetable of {t['name']}")
+        for kind, title in (("traffic_light", "Traffic lights"), ("crossing", "Crossings")):
+            if t["id"] not in stops_at[kind]:
+                continue
+            rows_k = [[round(s_[0]), s_[1], f"{s_[3]:.0f}" if s_[3] is not None else f"{default_dwell(sets, kind):.0f}"]
+                      for s_ in st if s_[2] == kind]
+            if rows_k:
+                rep.table(["Distance (m)", "Stop", "Dwell (s)"], rows_k, f"{title} of {t['name']}")
+
+    # 6 ------------------------------------------------------------------ simulation overview
+    rep.section("Simulation overview")
+    rep.text(["Settings of every simulation case, one column per case. The units are given with each setting."])
+    keys = ["track", "load", "mode", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
+            "regen_fraction", "blending", "U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A",
+            "I_pantograph_max_A", "a_max_mps2", "decel_mps2", "jerk_mps3", "aux_mode", "aux_P_kW", "aux_k", "dx_m",
+            "stop_traffic_lights", "stop_crossings"]
+    per = 5
+    for k0 in range(0, len(ok), per):
+        grp = ok[k0:k0 + per]
+        cs = [case_settings(next((c for c in project["performance"]["cases"] if c.get("id") == r["case"]["id"]), {}))
+              for r in grp]
+        body = []
+        for k in keys:
+            vals = []
+            for r, c in zip(grp, cs):
+                v = r["case"]["track_name"] if k == "track" else r["case"]["mode"] if k == "mode" else c.get(k)
+                vals.append(("Yes" if v else "No") if isinstance(v, bool) else _choice(k, v) if isinstance(v, str) else v)
+            body.append([CASE_FIELDS.get(k, k)] + _same_decimals(vals))
+        rep.table(["Setting"] + [r["case"]["id"] for r in grp], body,
+                  "Settings of the cases " + ", ".join(r["case"]["id"] for r in grp), transposed=True)
+
+    # 7 ------------------------------------------------------------------ results
+    rep.section("Results")
+    for r in ok:
+        lab = _label(r)
+        t = find_track(project, r["case"]["track"])
+        s = r["summary"]
+        rep.subsection(lab)
+        n0 = rep._fig + 1
+        rep.text([f"{r['case']['track_name']}, load {r['case']['load']}, mode {r['case']['mode']}. Figures {n0} to "
+                  f"{n0 + 2} show, against time, the speed with the speed limit seen by the vehicle, the efforts at "
+                  "the wheel and the catenary power and current; the tables give the key results, the energy and "
+                  "the timetable."])
+        loss = s["E_line_in_kWh"] - s["E_aux_kWh"] - s["E_wheel_traction_kWh"]
+        rep.table(["Result", "Value"], [
+            ["Running time / total time", f"{_mmss(s['time_running_s'])} / {_mmss(s['time_total_s'])}"],
+            ["Commercial speed", f"{s['v_commercial_kmh']:.1f} km/h"], ["Maximum speed", f"{s['v_max_kmh']:.1f} km/h"],
+            ["Energy at the wheel in traction", f"{s['E_wheel_traction_kWh']:.1f} kWh"],
+            ["Energy from the line", f"{s['E_line_in_kWh']:.1f} kWh"],
+            ["Energy returned to the line (regenerated)", f"{s['E_regenerated_kWh']:.1f} kWh"],
+            ["Energy in the brake resistors (rheostatic)", f"{s['E_rheostatic_kWh']:.1f} kWh"],
+            ["Energy in the friction brake", f"{s['E_friction_kWh']:.1f} kWh"],
+            ["Auxiliaries", f"{s['E_aux_kWh']:.1f} kWh"],
+            ["Losses of the drive in traction (line − auxiliaries − wheel)", f"{loss:.1f} kWh"],
+            ["Net energy from the line", f"{s['E_line_net_kWh']:.1f} kWh ({s['kWh_per_km']:.2f} kWh/km)"],
+            ["Maximum catenary current / pantograph current",
+             f"{s['I_line_max_A']:.0f} A / {s['I_pantograph_max_A']:.0f} A" + (f" (limit {s['I_limit_A']:.0f} A)" if s.get("I_limit_A") else "")],
+            ["Maximum line power", f"{s['P_line_max_kW']:.0f} kW"], ["RMS effort", f"{s['F_rms_kN']:.1f} kN"]],
+            f"Key results of {r['case']['id']}")
+        rp = thin_for_plot(r)                      # one point per second, peaks kept (REQ-PERF-058)
+        rep.figure(plots.plot_speed_time([(lab, rp)], ""), f"{lab}: speed against time with the speed limit on {t['name']}")
+        rep.figure(plots.plot_efforts(rp, ""), f"{lab}: efforts at the wheel against time (traction, electric and "
+                                              "friction brake)")
+        rep.figure(plots.plot_line(rp, "", s.get("I_limit_A")), f"{lab}: catenary power and current")
+        for b in r.get("batteries") or []:         # REQ-VEH-044: the battery is calculated after the run
+            _battery_report(rep, r, b, lab, thin_for_plot)
+        rep.table(ARRIVAL_HEAD, arrival_rows(r), f"Arrival at each stop, {r['case']['id']}", sign_col=3)
+        rep.table(SECTION_HEAD, section_rows(r), f"Running time between stops: target, actual and difference, {r['case']['id']}", sign_col=5)
+    # 8 ------------------------------------------------------------------ thermal validation (REQ-THERM-015)
+    want_thermal = not (isinstance(content, dict) and content.get("thermal") is False)
+    if want_thermal and ok:
+        from ..thermal import defaults as tdef
+        from ..thermal import report as trep
+        from ..thermal import run as trun
+        from ..thermal.losses import check
+        try:
+            node = trun.motor_node(project, trun.settings(project).get("motor") or None)
+            has = not check(trun.loss_data(node)[0])
+        except ValueError:
+            has = False
+        if has:
+            runs, errors = trun.run_results(project, ok)
+            trep.pdf_section(rep, project, runs, trun.settings(project), tdef.load()[2], trun.limits(node))
+            if errors:
+                rep.text(["Thermal simulations not run: " + "; ".join(errors)])
+    return rep.build()
+
+
+def _battery_report(rep, r: dict, b: dict, lab: str, thin) -> None:
+    """Traction battery of one case in the PDF: inputs used, key results, warnings and the plot (REQ-VEH-044)."""
+    if "error" in b:
+        rep.text([f"Traction battery {b['name']}: {b['error']}."])
+        return
+    s, z = b["summary"], b["size"]
+    rep.table(["Quantity", "Value"], [
+        ["Model / ageing state", f"{b['model']} / {b['state']}"],
+        ["Size", f"{z['n_packs']} in parallel × {z.get('n_series', 1)} in series: {z['ns']} cells in series × "
+                 f"{z['np']} strings in parallel, {z['E_total_kWh']:.1f} kWh total"],
+        ["Converter (ESC)", b.get("esc") or "—"],
+        ["Share of the train power", f"{b['share'] * 100:.0f} %"], ["Cooling used", b["cooling"]],
+        ["SOC start / end / minimum", f"{s['soc_start'] * 100:.1f} / {s['soc_end'] * 100:.1f} / {s['soc_min'] * 100:.1f} %"],
+        ["Voltage (minimum to maximum)", f"{s['U_min_V']:.0f} to {s['U_max_V']:.0f} V"],
+        ["Current (discharge positive)", f"{s['I_min_A']:.0f} to {s['I_max_A']:.0f} A, RMS {s['I_rms_A']:.0f} A"],
+        ["Energy given / taken by the battery", f"{s['E_discharged_kWh']:.2f} / {s['E_charged_kWh']:.2f} kWh"],
+        ["Losses", f"{s['E_loss_kWh']:.2f} kWh"],
+        ["Cell temperature end / maximum", f"{s['T_end_C']:.1f} / {s['T_max_C']:.1f} °C"],
+        ["Rate 30 s peak / RMS", f"{s['C_peak_30s']:.2f} C / {s['C_rms']:.2f} C"],
+        ["Power not served / not taken", f"{s['E_unserved_kWh']:.3f} / {s['E_rejected_kWh']:.3f} kWh"]],
+        f"Traction battery {b['name']}, {r['case']['id']}")
+    from .. import battery as _b
+    rep.text([_b.run.NOT_LIMITING + " Warnings: " + ("; ".join(b["notes"]) + "." if b["notes"] else "none.")])
+    keep = thin({"t": b["t"], "soc": b["soc"], "U": b["U"], "I": b["I"], "T": b["T"], "T_coolant": b["T_coolant"],
+                 "v_kmh": np.ones(len(b["t"]))})
+    rep.figure(plots.plot_battery(keep, ""), f"{lab}: traction battery {b['name']}, SOC, voltage, current and temperature")
+    st = b.get("strategy")
+    if st is not None:                       # REQ-VEH-052: states, energies and transitions with the SysFD references
+        doc = st.get("sysfd") or {}
+        ref = f" (references to {doc['document']}{', version ' + doc['version'] if doc.get('version') else ''})" if doc.get("document") else ""
+        rep.table(["State", "SysFD", "Time (s)", "Line (kWh)", "Battery out / in (kWh)", "Not supplied (kWh)", "Rheostat (kWh)"],
+                  [[p["state"], p["sysfd"], f"{p['time_s']:.0f}", f"{p['E_line_kWh']:.2f}",
+                    f"{p['E_battery_out_kWh']:.2f} / {p['E_battery_in_kWh']:.2f}", f"{p['E_not_supplied_kWh']:.2f}",
+                    f"{p['E_rheostat_kWh']:.2f}"] for p in st["per_state"]],
+                  f"Energy strategy «{st['name']}», {r['case']['id']}: time and energy per state{ref}")
+        tr = st["transitions"]
+        if tr:
+            keep_tr = tr[:60]
+            rep.table(["Time (s)", "km", "Transition", "From → to", "SysFD", "SOC (%)"],
+                      [[f"{x['t_s']:.1f}", f"{x['x_km']:.2f}", x["id"], f"{x['from']} → {x['to']}", x["sysfd"], f"{x['soc_pct']:.1f}"]
+                       for x in keep_tr],
+                      f"Energy strategy «{st['name']}», {r['case']['id']}: transitions"
+                      + (f" (first {len(keep_tr)} of {len(tr)})" if len(tr) > len(keep_tr) else ""))
+        else:
+            rep.text([f"Energy strategy «{st['name']}»: no transition, the run stays in state {st['initial']}."])
+
+
+def _conditions(req: dict, meta: dict) -> str:
+    """Conditions of a static requirement as one text: load case, mode, gradient, traction, speeds, distance."""
+    f = meta["fields"]
+    out = [f"load {req.get('load')}"] if "load" in f else []
+    if "mode" in f and req.get("mode"):
+        out.append(f"mode {req['mode']}")
+    if "gradient_permil" in f:
+        out.append(f"gradient {req.get('gradient_permil') or 0:g} ‰")
+    if "traction_fraction" in f and float(req.get("traction_fraction") if req.get("traction_fraction") not in (None, "") else 1.0) != 1.0:
+        out.append(f"traction {float(req['traction_fraction']):g} p.u.")
+    if "vehicles" in f and str(req.get("vehicles") or 1) not in ("1", "1.0"):
+        out.append(f"{req['vehicles']} vehicles")
+    if "towed_static_t" in f and req.get("towed_static_t") not in (None, "", 0, "0", 0.0):             # REQ-PERF-064
+        dyn = req.get("towed_dynamic_t")
+        out.append(f"towed {req['towed_static_t']} t" + (f" (dynamic {dyn} t)" if dyn not in (None, "") else ""))
+    if "v_kmh" in f:
+        out.append(f"at {req.get('v_kmh')} km/h")
+    if "v2_kmh" in f:
+        out.append(f"{req.get('v1_kmh') or 0} to {req.get('v2_kmh')} km/h")
+    elif "distance_m" in f:
+        out.append(f"{req.get('distance_m')} m from {req.get('v1_kmh') or 0} km/h")
+    return ", ".join(out)
+
+
+def _static_section(rep, project: dict) -> None:
+    """Evaluation of every static requirement of the project (REQ-PERF-035): always included, independent of the
+    cases chosen for the report."""
+    from .static import REQUIREMENT_TYPES, evaluate
+    reqs = (project.get("performance") or {}).get("requirements") or []
+    rep.section("Static requirements")
+    if not reqs:
+        rep.text(["The project has no static requirements (Performance → Static requirements)."])
+        return
+    res = [evaluate(project, q) for q in reqs]
+    n_ok = sum(1 for r in res if r.get("pass"))
+    rep.text([f"{n_ok} of {len(res)} static requirements are met. The achieved value is calculated without a route, "
+              "from the capability of the vehicle in the load case, mode and gradient of each requirement; the margin "
+              "is relative to the required value (positive = better than required)."])
+    rows = []
+    for q, r in zip(reqs, res):
+        meta = REQUIREMENT_TYPES.get(q.get("type"), {"label": q.get("type"), "unit": "", "op": "", "fields": []})
+        got = r.get("value")
+        rows.append([q.get("id"), q.get("name") or "", meta["label"], _conditions(q, meta),
+                     f"{'≥' if meta['op'] == '>=' else '≤'} {q.get('limit')} {meta['unit']}".strip(),
+                     "—" if got is None else f"{got:.2f} {meta['unit']}".strip(),
+                     "—" if r.get("margin_pct") is None else f"{r['margin_pct']:+.1f} %",
+                     "Error" if r.get("error") else "Pass" if r.get("pass") else "Fail"])
+    rep.table(["Id", "Requirement", "Type", "Conditions", "Required", "Achieved", "Margin", "Result"], rows,
+              "Evaluation of the static requirements", status_col=7)
+    bad = [r for r in res if r.get("error")]
+    if bad:
+        rep.text(["Requirements that could not be evaluated: " + "; ".join(f"{r['id']}: {r['error']}" for r in bad) + "."])
+    # acceleration curves with the required point marked, one figure per mode, load case, gradient and traction
+    groups: dict = {}
+    for q in reqs:
+        if q.get("type") in ("acc_initial", "acc_at_speed"):
+            key = (q.get("load"), q.get("mode") or None, float(q.get("gradient_permil") or 0),
+                   float(q.get("traction_fraction") if q.get("traction_fraction") not in (None, "") else 1.0),
+                   int(float(q.get("vehicles") or 1)), q.get("towed_static_t") or 0, q.get("towed_dynamic_t") or "")
+            groups.setdefault(key, []).append(q)
+    for (load, mode, g, k, nv, ts, td), qs in list(groups.items())[:6]:
+        try:
+            cap = capability(project, str(load), mode, vehicles=nv, towed_static_t=ts, towed_dynamic_t=td)
+        except (ValueError, KeyError):
+            continue
+        v = np.linspace(0, cap.v_max, 200)
+        pts = [(float(q.get("v_kmh") or 0.0) if q["type"] == "acc_at_speed" else 0.0, float(q["limit"]), q.get("id"))
+               for q in qs]
+        rep.figure(plots.plot_requirement_acceleration(v * KMH, cap.acceleration(v, g, k), pts),
+                   f"Acceleration of load {load}, mode {mode or 'default'}, gradient {g:g} ‰, traction {k:g} p.u., with "
+                   "the required values marked")
+
+
+def vehicle_curves(cap, v_max_kmh: float | None = None) -> dict:
+    v = np.linspace(0, (v_max_kmh or cap.v_max * KMH) / KMH, 300)
+    E = cap.electric_brake(v)
+    return {"v_kmh": v * KMH, "traction": cap.traction(v), "brake": E, "friction": cap.friction_capacity(E),
+            "resistance": cap.resistance(v)}
+
+
+# ----------------------------------------------------------------------------- timetables (REQ-PERF-022)
+def _clock(s: float | None, signed: bool = False) -> str:
+    """Seconds as hh:mm:ss, always two digits for hours, minutes and seconds (REQ-PERF-036); differences keep
+    their sign (+00:14:50, -00:00:03)."""
+    if s is None:
+        return "—"
+    r_ = round(float(s))
+    sign = ("+" if r_ > 0 else "-" if r_ < 0 else "±") if signed else ("-" if r_ < 0 else "")
+    h, rem = divmod(abs(r_), 3600)
+    m, sec = divmod(rem, 60)
+    return f"{sign}{h:02d}:{m:02d}:{sec:02d}"
+
+
+clock = _clock
+
+
+def _station_points(r: dict) -> list[dict]:
+    """The stations of the run (the first and the last stop always count) with the actual arrival and departure
+    and the timetable arrival; traffic lights and crossings are not listed (REQ-PERF-034). Times from the departure
+    at the first stop (REQ-PERF-032); ``x`` is the distance from the first stop."""
+    secs = r["sections"]
+    if not secs:
+        return []
+    pts = [{"stop": secs[0]["from"], "x": 0.0, "arr": None, "dep": secs[0]["departure_s"], "dwell": None, "sched": None}]
+    x = 0.0
+    for k, s in enumerate(secs):
+        x += s["distance_m"]
+        last = k == len(secs) - 1
+        if last or (s.get("to_type") or "station") == "station":
+            pts.append({"stop": s["to"], "x": x, "arr": s["arrival_s"], "dep": None if last else s["arrival_s"] + s["dwell_s"],
+                        "dwell": None if last else s["dwell_s"], "sched": s.get("scheduled_arrival_s")})
+    return pts
+
+
+def arrivals(r: dict) -> list[dict]:
+    """Scheduled and actual arrival, difference and departure at every station (REQ-PERF-034)."""
+    return [{"stop": p["stop"], "type": "station", "arrival_s": p["arr"], "departure_s": p["dep"], "dwell_s": p["dwell"],
+             "scheduled_s": p["sched"], "diff_s": (p["arr"] - p["sched"]) if p["sched"] is not None and p["arr"] is not None else None}
+            for p in _station_points(r)]
+
+
+def section_times(r: dict) -> list[dict]:
+    """Running time from station to station: target, actual and difference (REQ-PERF-034). The actual time goes from
+    the departure of the first station to the arrival at the next one, so it includes any standstill at traffic
+    lights or crossings in between. The target comes from the timetable whatever the driving strategy: scheduled
+    arrival at the destination minus scheduled departure from the origin (its scheduled arrival plus its dwell; 0 for
+    the first station). A station without a scheduled time does not end a row: the row goes on to the next station
+    that has one. Without any timetable every station is the end of a row and the target is empty."""
+    pts = _station_points(r)
+    if len(pts) < 2:
+        return []
+    timed = [i for i, p in enumerate(pts) if i > 0 and p["sched"] is not None]
+    cuts = sorted({0, len(pts) - 1, *timed}) if timed else list(range(len(pts)))
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        o, d = pts[a], pts[b]
+        dep = 0.0 if a == 0 else (o["sched"] + o["dwell"]) if o["sched"] is not None and o["dwell"] is not None else None
+        target = (d["sched"] - dep) if d["sched"] is not None and dep is not None else None
+        actual = d["arr"] - o["dep"]
+        out.append({"from": o["stop"], "to": d["stop"], "distance_m": d["x"] - o["x"], "target_s": target,
+                    "actual_s": actual, "diff_s": (actual - target) if target is not None else None})
+    return out
+
+
+ARRIVAL_HEAD = ["Stop", "Scheduled", "Arrival", "Difference", "Departure", "Dwell (s)"]
+SECTION_HEAD = ["From", "To", "Distance (m)", "Target", "Actual", "Difference"]
+
+
+def arrival_rows(r: dict) -> list[list]:
+    return [[a["stop"], _clock(a["scheduled_s"]), _clock(a["arrival_s"]),
+             _clock(a["diff_s"], signed=True) if a["diff_s"] is not None else "—", _clock(a["departure_s"]),
+             None if a["dwell_s"] is None else round(a["dwell_s"])] for a in arrivals(r)]
+
+
+def section_rows(r: dict) -> list[list]:
+    return [[s["from"], s["to"], round(s["distance_m"]), _clock(s["target_s"]), _clock(s["actual_s"]),
+             _clock(s["diff_s"], signed=True) if s["diff_s"] is not None else "—"] for s in section_times(r)]
+
+
+#: quantities of the interactive plot of a case (key → label, unit)
+SERIES = {"t": ("Time", "s"), "x": ("Distance", "km"), "v": ("Speed", "km/h"), "vlim": ("Speed limit", "km/h"),
+          "a": ("Acceleration", "m/s²"), "F_trac": ("Traction effort", "kN"), "F_el": ("Electric brake effort", "kN"),
+          "F_fric": ("Friction brake effort", "kN"), "F": ("Total effort", "kN"), "P_line": ("Line power", "kW"),
+          "I_line": ("Line current", "A"), "E": ("Net energy from the line", "kWh"), "grad": ("Gradient", "‰")}
+
+
+PLOT_STEP_S = 1.0                 # REQ-PERF-058: the PDF plots of the cases, one point per second
+PLOT_KEYS = ("v_kmh", "vlim", "F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "U_dc", "grad")
+
+
+def thin_for_plot(r: dict, step: float = PLOT_STEP_S) -> dict:
+    """The run of one case with one point every ``step`` seconds for the PDF plots: in each interval the first point
+    and the points of the maximum and minimum of every plotted quantity are kept (no peak is lost), with the last
+    point and every standstill point. The other values of the run are untouched."""
+    t = np.asarray(r["t"], float)
+    n = len(t)
+    if n < 3:
+        return r
+    order = np.argsort(t, kind="stable")
+    ts = t[order]
+    b = np.floor((ts - ts[0]) / step).astype(np.int64)
+    starts = np.flatnonzero(np.r_[True, b[1:] != b[:-1]])          # first point of each interval
+    keep = np.zeros(n, bool)
+    keep[starts] = True
+    keep[-1] = True
+    ends = np.r_[starts[1:], n]
+    for k in PLOT_KEYS:
+        if k not in r or np.ndim(r[k]) != 1 or len(r[k]) != n:
+            continue
+        y = np.asarray(r[k], float)[order]
+        if not np.all(np.isfinite(y)):
+            continue
+        keep[starts + np.array([np.argmax(y[a:e]) for a, e in zip(starts, ends)])] = True
+        keep[starts + np.array([np.argmin(y[a:e]) for a, e in zip(starts, ends)])] = True
+    v = np.asarray(r.get("v_kmh", np.ones(n)), float)[order]
+    keep |= v < 0.05
+    idx = order[np.flatnonzero(keep)]
+    return {k: (np.asarray(val)[idx] if isinstance(val, (list, np.ndarray)) and np.ndim(val) == 1 and len(val) == n else val)
+            for k, val in r.items()}
+
+
+def series(r: dict, max_points: int = 4000) -> dict:
+    """Time series of one case for the interactive plot, thinned to at most ``max_points`` (stop points kept)."""
+    t = np.asarray(r["t"], float)
+    v = np.asarray(r["v_kmh"], float)
+    dt = np.diff(t)
+    a = np.zeros_like(v)
+    ok = dt > 1e-6
+    a[1:][ok] = np.diff(v)[ok] / 3.6 / dt[ok]
+    P = np.asarray(r["P_line"], float)
+    E = np.concatenate([[0.0], np.cumsum((P[1:] + P[:-1]) / 2 * np.where(dt > 0, dt, 0))]) / 3.6e6
+    d = {"t": t, "x": np.asarray(r["x"], float) / 1e3, "v": v, "vlim": np.asarray(r["vlim"], float) * KMH, "a": a,
+         "F_trac": r["F_trac"] / 1e3, "F_el": -np.asarray(r["F_el"]) / 1e3, "F_fric": -np.asarray(r["F_fric"]) / 1e3,
+         "F": r["F"] / 1e3, "P_line": P / 1e3, "I_line": r["I_line"], "E": E, "grad": r["grad"]}
+    n = len(t)
+    idx = np.arange(n)
+    if n > max_points:
+        keep = np.zeros(n, bool)
+        keep[:: max(1, n // max_points)] = True
+        keep[v < 0.05] = True
+        keep[-1] = True
+        idx = idx[keep]
+    return {k: [round(float(x), 4) for x in np.asarray(val, float)[idx]] for k, val in d.items()}

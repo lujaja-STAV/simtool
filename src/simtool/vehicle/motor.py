@@ -1,0 +1,112 @@
+"""Traction motor torque envelope and effort at the wheel.
+
+Three regions (supplier datasheet style), for traction and for braking:
+
+    constant torque     T = T_max                       n ≤ n_1 = P_max / T_max
+    constant power      T = P_max / ω                   n_1 < n ≤ n_bd
+    breakdown           T = P_max · n_bd / (ω · n)      n_bd < n ≤ n_max   (power ∝ 1/n, torque ∝ 1/n²)
+
+ω is the shaft speed in rad/s. A datasheet table [[rpm, N·m], ...] replaces
+the analytic envelope when it is given (linear interpolation, zero above the
+last point). Boost modes use their own maximum torque and power (zero = no
+boost, same as normal).
+
+Wheel effort from the shaft torque, with gear ratio i, gearbox efficiency η_g
+and wheel diameter D:
+    traction  F = T · i · η_g / r
+    braking   F = T · i / (η_g · r)        (power flows from the wheel to the motor)
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+RPM = 2 * math.pi / 60
+
+
+@dataclass
+class Envelope:
+    T_max: float            # N·m
+    P_max: float            # W
+    n_bd: float             # rpm, start of breakdown region (≥ base speed)
+    n_max: float            # rpm
+    table: np.ndarray | None = None   # [[rpm, N·m]]
+
+    def torque(self, n):
+        n = np.asarray(n, float)
+        if self.table is not None:
+            return np.interp(n, self.table[:, 0], self.table[:, 1], right=0.0)
+        w = np.maximum(n, 1e-9) * RPM
+        T = np.minimum(self.T_max, self.P_max / w)
+        nbd = max(self.n_bd, self.P_max / max(self.T_max, 1e-9) / RPM)
+        T = np.where(n > nbd, self.P_max * nbd / (w * np.maximum(n, 1e-9)), T)
+        return np.where(n <= self.n_max + 1e-9, T, 0.0)
+
+
+def _table(v):
+    if not v:
+        return None
+    rows = [r for r in v if isinstance(r, (list, tuple)) and len(r) >= 2]
+    if len(rows) < 2:
+        return None
+    t = np.array([[float(r[0]), float(r[1])] for r in rows])
+    return t[np.argsort(t[:, 0])]
+
+
+def envelopes(p: dict) -> dict[str, Envelope]:
+    """Envelopes 'traction', 'brake', 'traction_boost', 'brake_boost' from motor parameters."""
+    f = lambda k, d=0.0: float(p.get(k) if p.get(k) not in (None, "") else d)
+    n_max = f("n_max_rpm", 5000)
+    tr = Envelope(f("T_max_Nm", 1000), f("P_max_kW", 150) * 1e3, f("n_bd_rpm", n_max), n_max, _table(p.get("curve_traction")))
+    br = Envelope(f("T_brake_max_Nm", tr.T_max), f("P_brake_max_kW", tr.P_max / 1e3) * 1e3,
+                  f("n_bd_brake_rpm", tr.n_bd), n_max, _table(p.get("curve_brake")))
+    tb = Envelope(f("T_boost_Nm") or tr.T_max, (f("P_boost_kW") * 1e3) or tr.P_max, tr.n_bd, n_max, None) \
+        if (f("T_boost_Nm") or f("P_boost_kW")) else tr
+    bb = Envelope(f("T_brake_boost_Nm") or br.T_max, (f("P_brake_boost_kW") * 1e3) or br.P_max, br.n_bd, n_max, None) \
+        if (f("T_brake_boost_Nm") or f("P_brake_boost_kW")) else br
+    return {"traction": tr, "brake": br, "traction_boost": tb, "brake_boost": bb}
+
+
+@dataclass
+class Drive:
+    """One motor with its gearbox and wheelset."""
+    id: str
+    name: str
+    axle: str
+    env: dict
+    ratio: float
+    eta_gear: float
+    eta_motor: float
+    D: float                # m
+    inverter: str | None
+    eta_inv: float
+
+    @property
+    def r(self) -> float:
+        return self.D / 2
+
+    def n_of_v(self, v):
+        """Motor speed (rpm) at vehicle speed v (m/s)."""
+        return np.asarray(v, float) / self.r * self.ratio / RPM
+
+    @property
+    def v_max(self) -> float:
+        return self.env["traction"].n_max * RPM / self.ratio * self.r
+
+    def force(self, v, kind: str = "traction"):
+        T = self.env[kind].torque(self.n_of_v(v))
+        if kind.startswith("traction"):
+            return T * self.ratio * self.eta_gear / self.r
+        return T * self.ratio / (self.eta_gear * self.r)
+
+    @property
+    def eta_traction(self) -> float:
+        """DC link → wheel."""
+        return self.eta_inv * self.eta_motor * self.eta_gear
+
+    @property
+    def eta_brake(self) -> float:
+        """Wheel → DC link."""
+        return self.eta_inv * self.eta_motor * self.eta_gear

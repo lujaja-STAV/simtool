@@ -1,0 +1,469 @@
+"""Running a route: one simulation case (REQ-PERF-003…019).
+
+Method
+------
+The route is split into **sections between consecutive stops** (stations, and
+traffic lights and crossings where the case stops at them, REQ-PERF-037); the vehicle starts and ends every section at standstill, so
+each one is solved on its own distance mesh (step dx):
+
+1. Speed envelope: track limits, the mode limit, the motors' maximum speed;
+   zero at both stops.
+2. Forward pass: v² grows by 2·a·dx with
+       a = min(a_max, (k·F_trac(v) − R(v) − F_grade − F_curve) / m_eq),
+   the increase of a limited by the jerk limit (Δa ≤ j·Δt). F_trac is the sum
+   of the available motors, each limited by the adhesion of its axle, and
+   limited by the line current: P_line = P_wheel/η + P_aux ≤ I_max·U_traction.
+   When coasting, F_trac = 0 from the coasting point onwards.
+3. Backward pass from the next stop with the braking deceleration
+       b = min(d_brake, (F_el,max + F_friction,max + R + F_grade) / m_eq),
+   also jerk limited (the deceleration builds up and fades out gradually).
+4. The speed profile is the minimum of both passes. The effort at the wheel
+   follows from the equation of motion on every step and is split into
+   traction, electric brake (regenerative to the line and/or rheostatic to
+   the resistor) and friction brake.
+
+Driving strategies: *all-out* (minimum time) or *scheduled*: the vehicle aims at the absolute timetable
+(arrival times from the start of the route, REQ-PERF-032). The target running time of a section is the scheduled
+arrival at its end minus the actual departure (so a delay is recovered by the next sections); without a target of its
+own, the time to the next stop with a target is shared among the sections in between. Each section meets its target
+either by **coasting** from a point (bisection on the coasting point) or by **reduced effort** (bisection on the
+traction fraction). If even all-out is too slow, the delay is reported.
+
+Brake blending when a motor converter is out:
+*electric_priority* — the remaining motors brake as much as they can and the
+friction brake supplies the rest; *friction_substitutes* — the remaining
+motors keep their normal share and the friction brake supplies exactly what
+the failed motors would have given.
+
+Approximation: the jerk limit is applied at the start and the end of each
+acceleration and braking phase; the step between traction and braking where
+both passes meet is not smoothed.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..vehicle.model import KMH, Capability, towed_masses
+from .track import dwell, effective_stops
+
+DEFAULT_CASE = {
+    "id": "C-01", "name": "All-out AW2", "track": None, "load": "AW2", "mode": "normal",
+    "adhesion_traction": 0.30, "adhesion_brake": 0.25,
+    "driving": "all_out", "scheduled_strategy": "coasting",
+    "braking": "regenerative", "regen_fraction": 1.0, "blending": "electric_priority",
+    "U_traction_V": 750, "U_regen_V": 800, "U_rheostatic_V": 750,
+    "I_catenary_max_A": 0, "I_pantograph_max_A": 0, "vehicles": 1,
+    "towed_static_t": 0.0, "towed_dynamic_t": "",
+    "a_max_mps2": 1.2, "decel_mps2": 1.0, "jerk_mps3": 0.8,
+    "aux_mode": "constant", "aux_P_kW": 40, "aux_k": 0.0, "dx_m": 2.0,
+    "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
+    "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
+    "energy_strategy": "", "no_catenary_km": "",
+}
+
+CASE_FIELDS = {
+    "load": "Load case", "mode": "Mode", "track": "Route", "adhesion_traction": "Adhesion in traction μ",
+    "adhesion_brake": "Adhesion in braking μ", "driving": "Driving", "scheduled_strategy": "Scheduled strategy",
+    "braking": "Electric brake", "regen_fraction": "Regenerated share of the electric brake (p.u.)",
+    "blending": "Brake blending with a motor converter out", "U_traction_V": "Line voltage in traction (V)",
+    "U_regen_V": "Line voltage in regenerative braking (V)", "U_rheostatic_V": "Line voltage in rheostatic braking (V)",
+    "I_catenary_max_A": "Catenary current limit of the train (A, 0 = none)",
+    "vehicles": "Vehicles in multiple traction",
+    "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)",
+    "I_pantograph_max_A": "Pantograph current limit (A, 0 = from the pantograph)",
+    "a_max_mps2": "Acceleration limit (m/s²)", "decel_mps2": "Braking deceleration (m/s²)", "jerk_mps3": "Jerk limit (m/s³)",
+    "aux_mode": "Auxiliary consumption", "aux_P_kW": "Auxiliary power per vehicle (kW)",
+    "aux_k": "Variable auxiliaries: kW per kW at the wheel", "dx_m": "Calculation step (m)",
+    "stop_traffic_lights": "Stop at traffic lights", "stop_crossings": "Stop at crossings",
+    "from_station": "From (station)", "to_station": "To (station)",
+    "thermal_repeat": "Thermal repetition", "thermal_cycles": "Thermal cycles", "thermal_duration_h": "Thermal duration (h)",
+    "energy_strategy": "Energy strategy (state machine)", "no_catenary_km": "Sections without catenary (km, e.g. 8-14; 20-21)",
+}
+CHOICES = {
+    "driving": [["all_out", "All-out"], ["scheduled", "Scheduled"]],
+    "scheduled_strategy": [["coasting", "Coasting"], ["reduced_effort", "Reduced effort"]],
+    "braking": [["regenerative", "Regenerative"], ["rheostatic", "Rheostatic"]],
+    "blending": [["electric_priority", "Electric priority"], ["friction_substitutes", "Friction substitutes the failed motors"]],
+    "aux_mode": [["constant", "Constant power"], ["variable", "Variable with wheel power"]],
+    "thermal_repeat": [["", "default (Thermal setting)"], ["once", "one time"], ["cycles", "N cycles"],
+                       ["duration", "up to a duration"]],
+}
+
+
+def case_settings(case: dict) -> dict:
+    c = {**DEFAULT_CASE, **{k: v for k, v in (case or {}).items() if v not in (None, "")}}
+    for k, v in DEFAULT_CASE.items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            try:
+                c[k] = float(c[k])
+            except (TypeError, ValueError):
+                raise ValueError(f"{CASE_FIELDS.get(k, k)}: «{c[k]}» is not a number") from None
+    n = c["vehicles"]
+    if n < 1 or n != int(n):
+        raise ValueError(f"{CASE_FIELDS['vehicles']}: «{case.get('vehicles')}» must be a whole number of 1 or more")
+    c["vehicles"] = int(n)
+    c["towed_static_t"], td = towed_masses(c["towed_static_t"], c["towed_dynamic_t"])     # REQ-PERF-064
+    c["towed_dynamic_t"] = td
+    for k in ("stop_traffic_lights", "stop_crossings"):           # REQ-PERF-037: absent (older projects) = checked
+        v = c[k]
+        c[k] = (v.strip().lower() not in ("false", "no", "0", "off")) if isinstance(v, str) else bool(v)
+    return c
+
+
+class _Tables:
+    """Capability curves tabulated on a uniform speed grid (fast scalar lookups in the passes)."""
+
+    def __init__(self, cap: Capability, c: dict, k: float):
+        self.dv = 0.05
+        vmax = max(cap.v_max, 1.0) + 1.0
+        self.v = np.arange(0.0, vmax + self.dv, self.dv)
+        v = self.v
+        eta_t = cap.eta_traction
+        P0 = c["aux_P_kW"] * 1e3
+        kk = c["aux_k"] if c["aux_mode"] == "variable" else 0.0
+        self.P0, self.kk = P0, kk
+        I_lim = self.I_lim = _current_limit(cap, c)
+        F = cap.traction(v) * k
+        if I_lim > 0:
+            P_w = max(I_lim * c["U_traction_V"] - P0, 0.0) / (1 / eta_t + kk)
+            F = np.minimum(F, P_w / np.maximum(v, 1e-3))
+        self.F_trac = F
+        E = self.electric_capacity(cap, c, v)
+        self.E_cap = E
+        self.B_cap = E + cap.friction_capacity(E)
+
+    @staticmethod
+    def electric_capacity(cap: Capability, c: dict, v):
+        v = np.asarray(v, float)
+        eta_b = cap.eta_brake
+        vv = np.maximum(v, 1e-3)
+        if c["braking"] == "rheostatic":
+            E = cap.electric_brake(v, rheostatic_only=True)
+            return np.minimum(E, cap.P_chopper / (vv * eta_b)) if cap.P_chopper > 0 else E * 0
+        E = cap.electric_brake(v)
+        r = min(max(c["regen_fraction"], 0.0), 1.0)
+        I_lim = _current_limit(cap, c)
+        line_max = (I_lim * c["U_regen_V"] + c["aux_P_kW"] * 1e3) if I_lim > 0 else math.inf
+        P_dc_max = line_max + cap.P_chopper if cap.P_chopper > 0 else line_max
+        if r < 1 and cap.P_chopper <= 0:                  # nowhere to send the rheostatic share
+            P_dc_max = min(P_dc_max, line_max)
+        return np.minimum(E, P_dc_max / (vv * eta_b))
+
+    def at(self, arr, v: float) -> float:
+        i = v / self.dv
+        j = int(i)
+        if j >= len(arr) - 1:
+            return float(arr[-1])
+        f = i - j
+        return float(arr[j] * (1 - f) + arr[j + 1] * f)
+
+
+def _current_limit(cap: Capability, c: dict) -> float:
+    lims = []
+    I_p = c["I_pantograph_max_A"] or cap.I_pant
+    if I_p > 0 and cap.n_pant > 0:
+        lims.append(I_p * cap.n_pant)
+    if c["I_catenary_max_A"] > 0:                     # limit of the whole train, shared by its vehicles (REQ-PERF-056)
+        lims.append(c["I_catenary_max_A"] / max(int(c.get("vehicles") or 1), 1))
+    return min(lims) if lims else 0.0
+
+
+def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _Tables, x_coast: float | None):
+    n = max(int(math.ceil((xb - xa) / c["dx_m"])), 2) + 1
+    x = np.linspace(xa, xb, n)
+    dx = float(x[1] - x[0])
+    xm = (x[1:] + x[:-1]) / 2
+    pw = lambda rows, d: _piecewise(xm, rows, d)
+    grad, rad = pw(track.get("gradients") or [], 0.0), pw(track.get("curves") or [], 0.0)
+    vlim = np.minimum(pw(track.get("speed_limits") or [], np.inf), cap.v_max * KMH) / KMH
+    Fs = (cap.grade_force(grad) + cap.curve_force(rad)).tolist()
+    vlim_pt = np.concatenate([[0.0], np.minimum(vlim[:-1], vlim[1:]), [0.0]]).tolist()
+    meq, amax, j, d = cap.m_eq, c["a_max_mps2"], max(c["jerk_mps3"], 1e-3), max(c["decel_mps2"], 0.05)
+    A, B, C = cap.A, cap.B, cap.C
+    res = lambda v: A + B * v * KMH + C * (v * KMH) ** 2
+    vf = [0.0] * n
+    a_prev = 0.0
+    for i in range(n - 1):
+        v = vf[i]
+        dt = dx / max(v, math.sqrt(dx * 0.5))
+        if x_coast is not None and x[i] >= x_coast:
+            a = (-res(v) - Fs[i]) / meq
+        else:
+            a = min(amax, (tab.at(tab.F_trac, v) - res(v) - Fs[i]) / meq)
+            a = min(a, max(a_prev, 0.0) + j * dt)
+        v2 = v * v + 2 * a * dx
+        vn = math.sqrt(v2) if v2 > 0 else 0.0
+        if vn > vlim_pt[i + 1]:
+            vn = vlim_pt[i + 1]
+        if vn <= 1e-6 and i < n - 2:
+            return None                                   # cannot move on (gradient too steep / coasting stopped)
+        a_prev = (vn * vn - v * v) / (2 * dx)
+        vf[i + 1] = vn
+    vb = vf[:]
+    vb[-1] = 0.0
+    b_prev = 0.0
+    for i in range(n - 2, -1, -1):
+        v = vb[i + 1]
+        dt = dx / max(v, math.sqrt(dx * 0.5))
+        cap_b = (tab.at(tab.B_cap, v) + res(v) + Fs[i]) / meq
+        b = min(d, cap_b, b_prev + j * dt)
+        if b <= 0.01:
+            b = min(0.01 + j * dt, max(cap_b, 0.01))
+        vv = math.sqrt(v * v + 2 * b * dx)
+        if vv < vb[i]:
+            b_prev = b
+            vb[i] = vv
+        else:
+            # the braking curve meets the profile: the next braking ramp (further back) starts from the deceleration
+            # the profile already has here, never from 0, so a braking curve that runs along a decelerating
+            # profile (coasting uphill) joins it once instead of crossing it again and again (REQ-PERF-031)
+            b_prev = max(0.0, (vb[i] * vb[i] - v * v) / (2 * dx))
+    return x, np.array(vb), grad, rad, vlim, np.array(Fs)
+
+
+def _piecewise(x: np.ndarray, rows, default: float) -> np.ndarray:
+    out = np.full_like(x, default, dtype=float)
+    for x0, x1, v in rows:
+        out[(x >= x0) & (x < x1)] = v
+    return out
+
+
+def _time(x, v):
+    vm = (v[1:] + v[:-1]) / 2
+    return float(np.sum(np.diff(x) / np.maximum(vm, 1e-6)))
+
+
+def _solve_section(cap, track, xa, xb, c, sched, tabs):
+    """Profile of one section and the parameter used (traction fraction or coasting point)."""
+    full = _section(cap, track, xa, xb, c, tabs(1.0), None)
+    if full is None:
+        raise ValueError(f"The vehicle cannot run from {xa:.0f} m to {xb:.0f} m "
+                         "(gradient too steep for this load, mode and adhesion)")
+    T0 = _time(full[0], full[1])
+    info = {"k": 1.0, "coast_from_m": None, "T_all_out_s": T0}
+    if c["driving"] != "scheduled" or not sched or T0 >= sched - 0.2:
+        return full, info
+    lo, hi, best = 0.0, 1.0, full
+    for _ in range(22):
+        p = (lo + hi) / 2
+        if c["scheduled_strategy"] == "reduced_effort":
+            r = _section(cap, track, xa, xb, c, tabs(max(p, 0.02)), None)
+        else:
+            r = _section(cap, track, xa, xb, c, tabs(1.0), xa + p * (xb - xa))
+        T = _time(r[0], r[1]) if r is not None else math.inf
+        if abs(T - sched) < 0.2:
+            hi, best = p, r
+            break
+        if T > sched:
+            lo = p
+        else:
+            hi, best = p, r
+    if c["scheduled_strategy"] == "reduced_effort":
+        info["k"] = max(hi, 0.02)
+    else:
+        info["coast_from_m"] = xa + hi * (xb - xa)
+    return best, info
+
+
+def simulate(cap: Capability, track: dict, case: dict) -> dict:
+    """Simulation of one vehicle; with several vehicles coupled (REQ-PERF-056) the result is scaled to the train."""
+    res = _simulate(cap, track, case)
+    n = case_settings(case)["vehicles"]
+    return scale_train(res, n) if n > 1 else res
+
+
+#: series and summary values of a result that are of the whole train (n times those of one vehicle, REQ-PERF-056)
+TRAIN_SERIES = ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "F_res", "F_grad", "P_aux",
+                "P_wheel", "P_rheo")
+TRAIN_SUMMARY = ("E_wheel_traction_kWh", "E_regenerated_kWh", "E_rheostatic_kWh", "E_friction_kWh", "E_aux_kWh",
+                 "E_line_in_kWh", "E_line_out_kWh", "E_line_net_kWh", "kWh_per_km", "P_line_max_kW", "P_line_min_kW",
+                 "I_line_max_A", "I_line_min_A", "I_limit_A", "F_rms_kN", "mass_t", "mass_eq_t", "towed_static_t", "towed_dynamic_t",
+                 "n_motors_traction",
+                 "n_motors")
+
+
+def scale_train(res: dict, n: int) -> dict:
+    """Result of one vehicle → result of n identical vehicles in multiple traction: same motion, efforts, powers,
+    currents and energies n times; the pantograph current is the same (each vehicle has its own pantographs)."""
+    out = dict(res)
+    for k in TRAIN_SERIES:
+        if k in out:
+            out[k] = np.asarray(out[k]) * n
+    s = dict(out["summary"])
+    for k in TRAIN_SUMMARY:
+        if s.get(k) is not None:
+            s[k] = s[k] * n
+    s["vehicles"] = n
+    out["summary"] = s
+    return out
+
+
+def _simulate(cap: Capability, track: dict, case: dict) -> dict:
+    c = case_settings(case)
+    cache = {}
+
+    def tabs(k):
+        k = round(k, 4)
+        if k not in cache:
+            cache[k] = _Tables(cap, c, k)
+        return cache[k]
+
+    stops = effective_stops(track, c["stop_traffic_lights"], c["stop_crossings"])   # REQ-PERF-037
+    track = {**track, "stops": stops}
+    X, V, T, GR, VL, FS, KS = [], [], [], [], [], [], []
+    sections, t0 = [], 0.0
+    all_out = {}
+
+    def t_all_out(j):
+        """All-out running time of section j (between stop j and j+1); cached."""
+        if j not in all_out:
+            r = _section(cap, track, stops[j][0], stops[j + 1][0], c, tabs(1.0), None)
+            all_out[j] = _time(r[0], r[1]) if r is not None else math.inf
+        return all_out[j]
+
+    def target_run_time(i, t_dep):
+        """Target running time of section i, departing at t_dep, from the absolute timetable (REQ-PERF-032): the
+        scheduled arrival at the next stop with a target minus the actual departure; without a target of its own,
+        the time to that stop (less the dwells in between) is shared among the sections in between in proportion to
+        their all-out times. None if no stop ahead has a target."""
+        j = next((k for k in range(i + 1, len(stops)) if stops[k][4] is not None), None)
+        if j is None:
+            return None
+        avail = float(stops[j][4]) - t_dep - sum(dwell(track, k) for k in range(i + 1, j))
+        if j == i + 1:
+            return avail
+        w = [t_all_out(k) for k in range(i, j)]
+        return avail * w[0] / sum(w) if math.isfinite(sum(w)) and sum(w) > 0 else None
+
+    for i in range(len(stops) - 1):
+        sa, sb = stops[i], stops[i + 1]
+        target = target_run_time(i, t0) if c["driving"] == "scheduled" else None
+        (x, v, grad, rad, vlim, Fs), info = _solve_section(cap, track, sa[0], sb[0], c, target, tabs)
+        vm = (v[1:] + v[:-1]) / 2
+        dt = np.diff(x) / np.maximum(vm, 1e-6)
+        t = t0 + np.concatenate([[0.0], np.cumsum(dt)])
+        X.append(x); V.append(v); T.append(t); GR.append(grad); VL.append(vlim); FS.append(Fs)
+        KS.append(np.full(len(x) - 1, info["k"]))
+        t_run = float(t[-1] - t0)
+        arrival = float(t[-1])
+        sections.append({"from": sa[1], "to": sb[1], "to_type": sb[2], "distance_m": sb[0] - sa[0], "time_s": t_run,
+                         "scheduled_s": target, "delay_s": (t_run - target) if target else None,
+                         "departure_s": t0, "arrival_s": arrival,
+                         "scheduled_arrival_s": sb[4], "arrival_diff_s": (arrival - sb[4]) if sb[4] is not None else None,
+                         "all_out_s": info["T_all_out_s"], "traction_fraction": info["k"],
+                         "coast_from_m": info["coast_from_m"], "v_max_kmh": float(v.max() * KMH),
+                         "dwell_s": dwell(track, i + 1)})
+        t0 = arrival + dwell(track, i + 1)
+    return _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections)
+
+
+def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
+    eta_t, eta_b = cap.eta_traction, cap.eta_brake
+    tab = _Tables(cap, c, 1.0)
+    P0, kk = tab.P0, tab.kk
+    keys = ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "grad", "vlim", "U_dc",
+            "F_res", "F_grad", "P_aux", "P_wheel", "P_rheo")     # the last ones for the results export (REQ-PERF-049)
+    xs, vs, ts, out = [], [], [], {k: [] for k in keys}
+    steps = {k: [] for k in keys}             # values of the integration steps only, for the summary figures
+    E = {"trac": 0.0, "regen_line": 0.0, "rheo": 0.0, "fric": 0.0, "aux": 0.0, "line_in": 0.0, "line_out": 0.0}
+    I_lim = tab.I_lim
+    r = min(max(c["regen_fraction"], 0.0), 1.0) if c["braking"] == "regenerative" else 0.0
+    I_stand = P0 / c["U_traction_V"] if c["U_traction_V"] else 0.0
+
+    def standstill(xp, tp, g, vl):
+        """A point at rest (arrival, departure, end of a dwell): no effort, only the auxiliaries."""
+        xs.append(np.array([xp])); vs.append(np.array([0.0])); ts.append(np.array([tp]))
+        for k, val in (("P_line", P0), ("I_line", I_stand), ("grad", g), ("vlim", vl), ("U_dc", c["U_traction_V"]),
+                       ("P_aux", P0), ("F_grad", cap.m * 9.81 * g / 1000.0)):
+            out[k].append(np.array([val]))
+        for k in ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "F_res", "P_wheel", "P_rheo"):
+            out[k].append(np.array([0.0]))
+
+    for i_sec, (x, v, t, grad, vlim, Fs, ks) in enumerate(zip(X, V, T, GR, VL, FS, KS)):
+        dx = np.diff(x)
+        vm = (v[1:] + v[:-1]) / 2
+        dt = np.diff(t)
+        a = (v[1:] ** 2 - v[:-1] ** 2) / (2 * dx)
+        F = cap.m_eq * a + cap.resistance(vm) + Fs
+        Ftr_cap = np.interp(vm, tab.v, tab.F_trac) * ks
+        F_t = np.minimum(np.clip(F, 0, None), Ftr_cap)
+        F_b = np.clip(-F, 0, None)
+        E_cap = np.interp(vm, tab.v, tab.E_cap)
+        if c["blending"] == "friction_substitutes":
+            healthy = cap.electric_brake(vm, healthy=True)
+            ratio = np.where(healthy > 0, np.minimum(E_cap / np.maximum(healthy, 1e-9), 1.0), 0.0)
+            F_e = np.minimum(np.minimum(F_b, healthy) * ratio, E_cap)
+        else:
+            F_e = np.minimum(F_b, E_cap)
+        F_f = F_b - F_e
+        P_w_t = F_t * vm
+        P_w_b = F_e * vm
+        P_aux = P0 + kk * (P_w_t + P_w_b)
+        P_dc_b = P_w_b * eta_b
+        line_max = (I_lim * c["U_regen_V"] + P_aux) if I_lim > 0 else np.full_like(vm, np.inf)
+        P_back = np.minimum(r * P_dc_b, line_max) if c["braking"] == "regenerative" else np.zeros_like(vm)
+        if c["braking"] == "regenerative" and cap.P_chopper <= 0:
+            P_back = np.minimum(P_dc_b, line_max)
+        P_rheo = P_dc_b - P_back
+        P_line = P_w_t / eta_t + P_aux - P_back
+        U = np.where(F_t > 0, c["U_traction_V"], np.where(P_back > 0, c["U_regen_V"],
+                                                          np.where(F_e > 0, c["U_rheostatic_V"], c["U_traction_V"])))
+        I = P_line / U
+        E["trac"] += float(np.sum(P_w_t * dt)); E["regen_line"] += float(np.sum(P_back * dt))
+        E["rheo"] += float(np.sum(P_rheo * dt)); E["fric"] += float(np.sum(F_f * vm * dt))
+        E["aux"] += float(np.sum(P_aux * dt))
+        E["line_in"] += float(np.sum(np.clip(P_line, 0, None) * dt)); E["line_out"] += float(np.sum(np.clip(-P_line, 0, None) * dt))
+        # output series (REQ-PERF-026): the exact stop points (v = 0) around the step midpoints, and the dwell as an
+        # interval at rest, so the profiles reach 0 at every stop and stay there during the dwell
+        standstill(float(x[0]), float(t[0]), float(grad[0]), float(vlim[0]))
+        xs.append((x[1:] + x[:-1]) / 2); vs.append(vm); ts.append((t[1:] + t[:-1]) / 2)
+        for k, val in (("F", F), ("F_trac", F_t), ("F_el", F_e), ("F_regen", np.where(P_back > 0, F_e * P_back / np.maximum(P_dc_b, 1e-9), 0)),
+                       ("F_rheo", np.where(P_dc_b > 0, F_e * P_rheo / np.maximum(P_dc_b, 1e-9), 0)), ("F_fric", F_f),
+                       ("P_line", P_line), ("I_line", I), ("grad", grad), ("vlim", vlim), ("U_dc", U),
+                       ("F_res", cap.resistance(vm)), ("F_grad", Fs), ("P_aux", P_aux), ("P_wheel", P_w_t - P_w_b),
+                       ("P_rheo", P_rheo)):
+            out[k].append(val)
+            steps[k].append(val)
+        standstill(float(x[-1]), float(t[-1]), float(grad[-1]), float(vlim[-1]))
+        dw = sections[i_sec]["dwell_s"] if i_sec < len(sections) else 0.0
+        if dw and dw > 0:
+            standstill(float(x[-1]), float(t[-1]) + float(dw), float(grad[-1]), float(vlim[-1]))
+    cat = {k: np.concatenate(v) for k, v in out.items()}
+    stp = {k: np.concatenate(v) for k, v in steps.items()}
+    x_all, v_all, t_all = np.concatenate(xs), np.concatenate(vs), np.concatenate(ts)
+    T_run = sum(s["time_s"] for s in sections)
+    dwell_total = sum(s["dwell_s"] for s in sections)
+    E_aux_dwell = P0 * dwell_total
+    E["aux"] += E_aux_dwell
+    E["line_in"] += E_aux_dwell
+    dist = track["stops"][-1][0] - track["stops"][0][0]
+    T_total = T_run + dwell_total
+    E_net = E["line_in"] - E["line_out"]
+    sched = [s for s in sections if s["scheduled_arrival_s"] is not None]
+    F_abs = np.maximum(stp["F_trac"], stp["F_el"])
+    dts = np.concatenate([np.diff(t) for t in T])
+    I_p = stp["I_line"] / max(cap.n_pant, 1)
+    return {
+        "x": x_all, "v_kmh": v_all * KMH, "t": t_all, **{k: v for k, v in cat.items()},
+        "sections": sections,
+        "summary": {
+            "distance_m": dist, "time_running_s": T_run, "time_total_s": T_total, "dwell_total_s": dwell_total,
+            "v_commercial_kmh": dist / (T_run + dwell_total - sections[-1]["dwell_s"]) * KMH if T_run else 0.0,
+            "v_max_kmh": float(v_all.max() * KMH),
+            "scheduled_sections": len(sched), "late_sections": sum(1 for s in sched if s["arrival_diff_s"] > 0.5),
+            "max_delay_s": max((s["arrival_diff_s"] for s in sched), default=None),
+            "E_wheel_traction_kWh": E["trac"] / 3.6e6, "E_regenerated_kWh": E["regen_line"] / 3.6e6,
+            "E_rheostatic_kWh": E["rheo"] / 3.6e6, "E_friction_kWh": E["fric"] / 3.6e6, "E_aux_kWh": E["aux"] / 3.6e6,
+            "E_line_in_kWh": E["line_in"] / 3.6e6, "E_line_out_kWh": E["line_out"] / 3.6e6,
+            "E_line_net_kWh": E_net / 3.6e6, "kWh_per_km": E_net / 3.6e6 / (dist / 1000) if dist else 0.0,
+            "P_line_max_kW": float(stp["P_line"].max() / 1e3), "P_line_min_kW": float(stp["P_line"].min() / 1e3),
+            "I_line_max_A": float(stp["I_line"].max()), "I_line_min_A": float(stp["I_line"].min()),
+            "I_pantograph_max_A": float(I_p.max()), "I_limit_A": I_lim or None,
+            "F_rms_kN": float(np.sqrt(np.sum(F_abs ** 2 * dts) / max(T_total, 1e-9)) / 1e3),
+            "mass_t": cap.m / 1e3, "mass_eq_t": cap.m_eq / 1e3, "towed_static_t": cap.towed_m / 1e3,
+            "towed_dynamic_t": cap.towed_m_eq / 1e3, "n_motors_traction": len(cap.drives_tr),
+            "n_motors": len(cap.drives_all), "v_max_mode_kmh": cap.v_max * KMH,
+        },
+    }

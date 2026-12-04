@@ -1,0 +1,389 @@
+# Proyecto de ejemplo de simtool. Todos los datos son genéricos e ilustrativos.
+simtool_version: 0.1.0
+project: {name: Tranvía 750 V de ejemplo, author: '', description: Proyecto de ejemplo con datos genéricos e ilustrativos.}
+architecture:
+  nodes:
+  - id: pt
+    type: pantograph
+    name: Pantógrafo
+    x: 40
+    y: 160
+    params: {U_line_V: 750, I_max_A: 1500}
+  - id: mcb
+    type: main_breaker
+    name: Disyuntor principal
+    x: 240
+    y: 160
+    params: {I_rated_A: 1500, R_mohm: 1}
+  - id: lf
+    type: line_filter
+    name: Filtro de línea
+    x: 440
+    y: 160
+    params: {L_mH: 4, C_mF: 5, R_mohm: 30}
+  - id: dc
+    type: dc_link
+    name: Bus DC
+    x: 640
+    y: 160
+    params: {U_nom_V: 750, C_mF: 5}
+  - id: inv1
+    type: traction_inverter
+    name: Inversor 1
+    x: 840
+    y: 60
+    params: {P_kW: 400, f_sw_Hz: 1000, n_motors: 2, efficiency: 0.97}
+  - id: inv2
+    type: traction_inverter
+    name: Inversor 2
+    x: 840
+    y: 160
+    params: {P_kW: 400, f_sw_Hz: 1000, n_motors: 2, efficiency: 0.97}
+  - id: m1
+    type: traction_motor
+    name: Motores 1
+    x: 1040
+    y: 60
+    params: {P_kW: 360, T_max_Nm: 1600, n_max_rpm: 5000, efficiency: 0.94}
+  - id: m2
+    type: traction_motor
+    name: Motores 2
+    x: 1040
+    y: 160
+    params: {P_kW: 360, T_max_Nm: 1600, n_max_rpm: 5000, efficiency: 0.94}
+  - id: gb1
+    type: gearbox
+    name: Reductoras 1
+    x: 1240
+    y: 60
+    params: {ratio: 6.5, efficiency: 0.975}
+  - id: gb2
+    type: gearbox
+    name: Reductoras 2
+    x: 1240
+    y: 160
+    params: {ratio: 6.5, efficiency: 0.975}
+  - id: ws1
+    type: wheelset
+    name: Ejes motores 1
+    x: 1440
+    y: 60
+    params: {D_wheel_mm: 640}
+  - id: ws2
+    type: wheelset
+    name: Ejes motores 2
+    x: 1440
+    y: 160
+    params: {D_wheel_mm: 640}
+  - id: bch
+    type: brake_chopper
+    name: Chopper de freno
+    x: 840
+    y: 260
+    params: {P_kW: 600}
+  - id: br
+    type: brake_resistor
+    name: Resistencia de freno
+    x: 1040
+    y: 260
+    params: {R_ohm: 1.2, E_kJ: 4000}
+  - id: aux
+    type: aux_converter
+    name: Convertidor auxiliar
+    x: 640
+    y: 360
+    params: {S_kVA: 90, U_out_V: 400, efficiency: 0.97}
+  - id: auxb
+    type: aux_bus
+    name: Cargas auxiliares
+    x: 840
+    y: 380
+    params: {P_kW: 60}
+  - id: chg
+    type: battery_charger
+    name: Cargador
+    x: 840
+    y: 480
+    params: {P_kW: 12, U_out_V: 110, efficiency: 0.97}
+  - id: bat
+    type: battery
+    name: Batería
+    x: 1040
+    y: 440
+    params: {U_nom_V: 110, C_Ah: 160}
+  - id: lvb
+    type: lv_bus
+    name: Cargas de batería
+    x: 1040
+    y: 540
+    params: {P_kW: 4}
+  links:
+  - id: l1
+    from: {node: pt, port: out}
+    to: {node: mcb, port: in}
+  - id: l2
+    from: {node: mcb, port: out}
+    to: {node: lf, port: in}
+  - id: l3
+    from: {node: lf, port: out}
+    to: {node: dc, port: a}
+  - id: l4
+    from: {node: dc, port: b}
+    to: {node: inv1, port: dc}
+  - id: l5
+    from: {node: dc, port: b}
+    to: {node: inv2, port: dc}
+  - id: l6
+    from: {node: inv1, port: ac}
+    to: {node: m1, port: ac}
+  - id: l7
+    from: {node: inv2, port: ac}
+    to: {node: m2, port: ac}
+  - id: l8
+    from: {node: m1, port: shaft}
+    to: {node: gb1, port: in}
+  - id: l9
+    from: {node: m2, port: shaft}
+    to: {node: gb2, port: in}
+  - id: l10
+    from: {node: gb1, port: out}
+    to: {node: ws1, port: in}
+  - id: l11
+    from: {node: gb2, port: out}
+    to: {node: ws2, port: in}
+  - id: l12
+    from: {node: dc, port: b}
+    to: {node: bch, port: dc}
+  - id: l13
+    from: {node: bch, port: out}
+    to: {node: br, port: in}
+  - id: l14
+    from: {node: dc, port: c}
+    to: {node: aux, port: dc}
+  - id: l15
+    from: {node: aux, port: ac}
+    to: {node: auxb, port: in}
+  - id: l16
+    from: {node: aux, port: ac}
+    to: {node: chg, port: in}
+  - id: l17
+    from: {node: chg, port: out}
+    to: {node: bat, port: lv}
+  - id: l18
+    from: {node: chg, port: out}
+    to: {node: lvb, port: in}
+performance:
+  vehicle:
+    name: Vehículo de ejemplo
+    tare_t: 40.0
+    loads_t: {AW0: 0.0, AW1: 4.5, AW2: 12.0, AW3: 17.0}
+    rotating_mass_pct: 8.0
+    davis: {A_kN: 1.2, B_kN_per_kmh: 0.01, C_kN_per_kmh2: 0.00045}
+    traction:
+      F_max_kN: 80.0
+      P_max_kW: 720.0
+      v_max_kmh: 70.0
+      adhesion_mu: 0.25
+      motored_mass_pct: 66.0
+      curve: []
+    brake: {F_max_kN: 80.0, P_max_kW: 1000.0, service_decel_mps2: 1.0}
+    energy: {eta_traction: 0.85, eta_regen: 0.8, aux_kW: 40.0}
+    thermal: {F_cont_kN: 45.0}
+  requirements:
+  - {id: P-01, type: acc_initial, name: Aceleración de arranque en llano, limit: 1.2, load: AW2, gradient_permil: 0,
+    traction_fraction: 1.0}
+  - {id: P-02, type: acc_mean, name: Aceleración media 0–40 km/h, limit: 1.0, load: AW2, gradient_permil: 0, traction_fraction: 1.0,
+    v1_kmh: 0, v2_kmh: 40}
+  - {id: P-03, type: time_to_speed, name: Tiempo 0–70 km/h a plena carga, limit: 35, load: AW3, gradient_permil: 0,
+    traction_fraction: 1.0, v1_kmh: 0, v2_kmh: 70}
+  - {id: P-04, type: acc_at_speed, name: Aceleración residual a 60 km/h, limit: 0.4, load: AW2, gradient_permil: 0,
+    traction_fraction: 1.0, v_kmh: 60}
+  - {id: P-05, type: acc_initial, name: Arranque en rampa de 60 ‰ con media tracción, limit: 0.1, load: AW3, gradient_permil: 60,
+    traction_fraction: 0.5}
+  - {id: P-06, type: balancing_speed, name: Velocidad en rampa de 40 ‰, limit: 40, load: AW2, gradient_permil: 40,
+    traction_fraction: 1.0}
+  - {id: P-07, type: brake_decel, name: Deceleración eléctrica a 50 km/h, limit: 1.0, load: AW2, gradient_permil: 0,
+    traction_fraction: 1.0, v_kmh: 50}
+  track:
+    gradients:
+    - [0, 1200, 0]
+    - [1200, 2100, 25]
+    - [2100, 3300, -10]
+    - [3300, 5200, 0]
+    - [5200, 6000, 40]
+    - [6000, 7500, 0]
+    curves:
+    - [1800, 1950, 120]
+    - [3600, 3700, 25]
+    - [6200, 6400, 300]
+    speed_limits:
+    - [0, 300, 30]
+    - [300, 3500, 70]
+    - [3500, 3800, 20]
+    - [3800, 7500, 60]
+    stops:
+    - [0, Inicio, 0]
+    - [1600, Parada 1, 20]
+    - [3300, Parada 2, 20]
+    - [4900, Parada 3, 25]
+    - [7500, Final, 0]
+    name: Línea de ejemplo
+  run: {load: AW2, traction_fraction: 1.0, dx_m: 2.0}
+harmonics:
+  network:
+    name: Línea de ejemplo 750 V
+    extent_m: [0, 8000]
+    mesh_step_m: 100
+    line_model: exact
+  grid: {f_Hz: 50}
+  conductors:
+    names: [ocl, rail1, rail2]
+    R_dc_ohm_per_km: {ocl: 0.025, rail1: 0.029, rail2: 0.031}
+    skin_ohm_per_km_sqrtHz: {rail1: 0.02, rail2: 0.02}
+    L_mH_per_km:
+    - [1.6, 0.8, 0.8]
+    - [0.8, 1.6, 1.1]
+    - [0.8, 1.1, 1.6]
+    to_earth_resistance_ohm_km: {rail1: 20, rail2: 20}
+    between_resistance_ohm_km:
+    - [rail1, rail2, 5]
+    C_to_earth_nF_per_km: {ocl: 10}
+  elements:
+  - type: substation
+    name: SS1
+    x_m: 500
+    rectifier:
+      connection: parallel
+      bridges:
+      - {U_ll_V: 607, phase_shift_deg: 0, X_c_ohm: 0.015, R_ac_ohm: 0.002}
+      - {U_ll_V: 607, phase_shift_deg: 30, X_c_ohm: 0.015, R_ac_ohm: 0.002}
+    output_filter:
+      parallel:
+      - {R: 0.05, L: 1 mH, C: 70.4 uF}
+      - {R: 0.05, L: 0.5 mH, C: 35.2 uF}
+    feeders:
+    - to: ocl
+      cable: {R: 2 mOhm, L: 10 uH}
+    returns:
+    - to: rail1
+      cable: {R: 4 mOhm, L: 10 uH}
+    - to: rail2
+      cable: {R: 4 mOhm, L: 10 uH}
+  - type: substation
+    name: SS2
+    x_m: 4000
+    grid: {u_neg: 0.02, u_neg_angle_deg: 40, phase_deg: 15}
+    rectifier:
+      connection: parallel
+      bridges:
+      - U_ll_V: 607
+        phase_shift_deg: 0
+        X_c_ohm: [0.015, 0.016, 0.015]
+        R_ac_ohm: 0.002
+      - U_ll_V: 610
+        phase_shift_deg: 29.5
+        X_c_ohm: 0.017
+        R_ac_ohm: 0.002
+        phase_factors: [1.0, 1.005, 0.995]
+    feeders:
+    - to: ocl
+      cable: {R: 2 mOhm, L: 10 uH}
+    returns:
+    - to: rail1
+      cable: {R: 4 mOhm, L: 10 uH}
+    - to: rail2
+      cable: {R: 4 mOhm, L: 10 uH}
+  - type: substation
+    name: SS3
+    x_m: 7500
+    grid:
+      phase_deg: -20
+      harmonics:
+      - {h: 5, mag: 0.02, seq: -1}
+      - {h: 7, mag: 0.01, seq: 1}
+    rectifier:
+      bridges:
+      - {U_ll_V: 607, X_c_ohm: 0.02, R_ac_ohm: 0.003}
+    reactor: {R: 1 mOhm, L: 0.5 mH}
+    feeders:
+    - {to: ocl}
+    returns:
+    - {to: rail1}
+    - {to: rail2}
+    earthing: 10 Ohm
+  - type: vehicle
+    name: V1
+    x_m: 2300
+    P_W: 600 kW
+    P_aux_W: 50 kW
+    input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}
+  - type: vehicle
+    name: V2
+    x_m: 5600
+    P_W: -250 kW
+    P_aux_W: 50 kW
+    input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}
+  - type: vehicle
+    name: V3
+    x_m: 7100
+    P_W: 350 kW
+    P_aux_W: 50 kW
+    input_impedance: {R: 0.03, L: 4 mH, C: 5 mF}
+  - type: insulated_joint
+    name: J1
+    x_m: 2800
+    conductors: [rail1, rail2]
+  - type: insulated_joint
+    name: J2
+    x_m: 3400
+    conductors: [rail1, rail2]
+  - {type: impedance_bond, name: B1L, x_m: 2800, a: 'rail1:L', b: 'rail2:L', L_half_H: 0.0005, k: 0.98, R_half_ohm: 0.0005}
+  - {type: impedance_bond, name: B1R, x_m: 2800, a: 'rail1:R', b: 'rail2:R', L_half_H: 0.0005, k: 0.98, R_half_ohm: 0.0005}
+  - {type: branch, name: U1, a: B1L.c, b: B1R.c, impedance: 0.1 mOhm}
+  - {type: impedance_bond, name: B2L, x_m: 3400, a: 'rail1:L', b: 'rail2:L', L_half_H: 0.0005, k: 0.98, R_half_ohm: 0.0005,
+    asymmetry: 0.03}
+  - {type: impedance_bond, name: B2R, x_m: 3400, a: 'rail1:R', b: 'rail2:R', L_half_H: 0.0005, k: 0.98, R_half_ohm: 0.0005}
+  - {type: branch, name: U2, a: B2L.c, b: B2R.c, impedance: 0.1 mOhm}
+  - {type: track_circuit_tx, name: TX1, x_m: 2800, a: 'rail1:R', b: 'rail2:R', impedance: 0.5 Ohm}
+  - type: track_circuit_rx
+    name: RX1
+    x_m: 3400
+    a: rail1:L
+    b: rail2:L
+    impedance: {R: 1.0, L: 0.2 mH}
+  analysis:
+    f_max_Hz: 5000
+    dc_load_flow: true
+    impedance_scans:
+    - {name: Red vista por V1, port: V1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    - {name: Circuito de vía visto por RX1, port: RX1, f_start_Hz: 10, f_stop_Hz: 10000, points: 120}
+    profiles:
+    - {conductor: rail1, f_Hz: 600}
+emc:
+  requirements:
+  - id: EMC-01
+    name: Corriente en receptores de circuito de vía
+    reference: Ejemplo ilustrativo
+    quantity: rx_current
+    target: '*'
+    unit: mA
+    integration_ms: 500
+    notes: ''
+    bands:
+    - {f_c_Hz: 100, bw_Hz: 20, filter: butterworth, order: 4, limit: 10}
+    - {f_c_Hz: 600, bw_Hz: 60, filter: butterworth, order: 4, limit: 5}
+    - {f_c_Hz: 1200, bw_Hz: 100, filter: rect, order: 1, limit: 2}
+  - id: EMC-02
+    name: Corriente de línea del vehículo
+    reference: Ejemplo ilustrativo
+    quantity: line_current
+    target: '*'
+    unit: A
+    integration_ms: 500
+    notes: ''
+    bands:
+    - {f_c_Hz: 300, bw_Hz: 40, filter: rect, order: 1, limit: 3}
+    - {f_c_Hz: 600, bw_Hz: 60, filter: rect, order: 1, limit: 3}
+    - {f_c_Hz: 1200, bw_Hz: 100, filter: rect, order: 1, limit: 1}
+auxiliaries: {}
+battery: {}

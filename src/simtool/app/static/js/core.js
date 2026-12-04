@@ -1,0 +1,881 @@
+/* simtool — UI core: state, API, helpers, navigation and bound forms. */
+"use strict";
+
+const S = {
+  info: null, lib: null, theme: null,
+  project: null, filename: null, dirty: false,
+  path: null, handle: null,   // the project's own file: a path (desktop/server) or a browser file handle (REQ-GEN-036)
+  rev: 0, savedAt: null, saveKind: "", autoErr: null, saving: false, dialogOpen: false, opening: false, recoveryAt: null,
+  route: "home",
+  cache: {},            // results per page: {data, stale}
+  ui: {},               // UI state per page (selections, etc.)
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NUM = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/;
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" :
+  Number(v).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+function qty(v) {             // "500 m", "4 mH" → SI number (approximate, for drawing)
+  if (typeof v === "number") return v;
+  const m = String(v ?? "").match(/^\s*([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([a-zA-Zµ]*)/);
+  if (!m) return NaN;
+  const pre = { k: 1e3, M: 1e6, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9 };
+  const unit = m[2];
+  if (!unit || unit === "m") return parseFloat(m[1]);
+  const p = unit.length > 1 ? pre[unit[0]] : undefined;
+  return parseFloat(m[1]) * (p ?? 1);
+}
+
+function scalar(raw, old) {
+  if (raw === "") return old === undefined ? undefined : "";
+  if (raw === "true" || raw === "false") return raw === "true";
+  return NUM.test(raw) ? Number(raw) : raw;
+}
+
+/* ------------------------------------------------------------------ API */
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).error || msg; } catch (_) { /* no body */ }
+    throw new Error(msg);
+  }
+  return (r.headers.get("Content-Type") || "").includes("json") ? r.json() : r.blob();
+}
+
+function toast(msg, isError = false, ms = 0) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (isError ? " error" : "");
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.hidden = true; }, ms || (isError ? 9000 : 3500));
+}
+
+async function busy(text, fn) {
+  $("busyText").textContent = text;
+  $("busy").hidden = false;
+  try { return await fn(); } catch (e) { toast(e.message, true); return null; } finally { $("busy").hidden = true; }
+}
+
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function readFile(file, asBase64) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(new Error("The file could not be read"));
+    if (asBase64) r.readAsDataURL(file); else r.readAsText(file);
+  });
+}
+
+function pickRawFile(accept) {
+  return new Promise((res) => {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = accept;
+    inp.onchange = () => res(inp.files[0] || null);
+    inp.click();
+  });
+}
+
+/* Sends a file once as raw binary (no base64, no size limit), with upload progress 0…1. */
+function uploadFile(url, file, onProgress) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.upload.onload = () => onProgress && onProgress(1);
+    x.onload = () => {
+      let j = null;
+      try { j = JSON.parse(x.responseText); } catch (_) { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300 && j) res(j);
+      else rej(new Error((j && j.error) || `The file could not be loaded (HTTP ${x.status})`));
+    };
+    x.onerror = () => rej(new Error(`The file «${file.name}» could not be sent to the application`));
+    x.send(file);
+  });
+}
+
+function fmtBytes(n) {
+  const u = "bytes kB MB GB".split(" ");
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return i ? `${n.toFixed(1)} ${u[i]}` : `${n} ${u[i]}`;
+}
+
+function pickFile(accept, asBase64) {
+  return new Promise((res) => {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = accept;
+    inp.onchange = async () => {
+      const f = inp.files[0];
+      if (!f) return res(null);
+      res({ name: f.name, data: await readFile(f, asBase64) });
+    };
+    inp.click();
+  });
+}
+
+/* ------------------------------------------------------------------ navigation */
+const PAGES = {};   // route → {title, render(el), layout}
+
+/* Modules of the start screen; inside a module its pages are tabs in the top bar (REQ-GEN-014). */
+const MODULES = [
+  { id: "vehicle", name: "Vehicle", long: "Vehicle and power architecture", text: "Layout, axle masses, motors, brakes, modes",
+    pages: [["veh.layout", "Layout"], ["arch", "Power architecture"], ["veh.masses", "Axles and masses"], ["veh.modes", "Modes"], ["veh.energy", "Energy management"]] },
+  { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, PDF report",
+    pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"]] },
+  { id: "thermal", name: "Thermal", long: "Thermal validation", text: "Traction motor temperatures along the runs",
+    pages: [["thermal.motor", "Motor data"], ["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
+  { id: "aux", later: true, name: "Auxiliaries", long: "Auxiliary balance", text: "Loads per converter, modes × cases",
+    pages: [["aux.diagram", "Diagram"], ["aux.table", "Load table"], ["aux.modes", "Modes and cases"], ["aux.results", "Results"]] },
+  { id: "harm", later: true, name: "Harmonics & EMC", long: "Harmonics, network and EMC", text: "DC network, spectra, requirement sets, FFT",
+    pages: [["harm.network", "Network"], ["harm.vehicle", "Vehicle impedance"], ["harm.emc", "EMC requirements"], ["harm.meas", "Measurements"], ["harm.results", "Results"], ["harm.line", "Line Harmonics Report"]] },
+  { id: "sch", later: true, name: "Schematics", long: "Schematics", text: "Device and wire lists, low-voltage DC network",
+    pages: [["sch.import", "Import"], ["sch.complete", "Complete the network"], ["sch.view", "Network"], ["sch.warnings", "Warnings"], ["sch.data", "Data"], ["sch.settings", "Settings"], ["sch.loads", "Sources and loads"], ["sch.results", "Results"], ["sch.links", "Vehicle links"], ["sch.model", "Network model"]] },
+  { id: "battery", later: true, name: "Battery", long: "Battery balance", text: "LV network and autonomy", hold: "On hold", pages: [["battery", "Battery balance"]] },
+  { id: "settings", name: "Settings", long: "Settings", text: "Company theme and about", pages: [["settings", "Company theme"], ["about", "About"]], hidden: true },
+];
+const moduleOf = (route) => MODULES.find((m) => m.pages.some(([r]) => r === route));
+
+/* Modules of later versions (REQ-GEN-042): inhibited unless «Show modules in development» is on (this computer). */
+function devModules() { try { return localStorage.getItem("simtool.devModules") === "on"; } catch (_) { return false; } }
+const moduleOpen = (m) => !!m && (!m.later || devModules());
+
+function page(route, def) { PAGES[route] = def; }
+
+function guideOpen() { try { return localStorage.getItem("simtool.guide") !== "closed"; } catch (_) { return true; } }
+function setGuide(open) { try { localStorage.setItem("simtool.guide", open ? "open" : "closed"); } catch (_) { /* no storage */ } }
+
+function renderGuide() {
+  const g = (typeof GUIDES !== "undefined" && GUIDES[S.route]) || null;
+  const box = $("guide");
+  document.body.classList.toggle("has-guide", !!g && guideOpen());
+  if (!g || !guideOpen()) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="guide-head"><span class="guide-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>
+      <b>Guide</b><span class="grow"></span><button type="button" class="icon-btn" id="guideClose" aria-label="Hide the guide">×</button></div>
+    <p>${g.intro}</p>
+    ${g.steps ? `<ol class="guide-steps">${g.steps.map(([t, x], i) => `<li><span class="n">${i + 1}</span><span><b>${esc(t)}</b><br>${x}</span></li>`).join("")}</ol>` : ""}
+    ${g.needs || g.produces ? `<div class="guide-box">${g.needs ? `<b>Needs</b> · ${g.needs}<br>` : ""}${g.produces ? `<b>Produces</b> · ${g.produces}` : ""}</div>` : ""}
+    ${g.more ? `<details class="guide-more"><summary>How it works</summary><p>${g.more}</p></details>` : ""}`;
+  $("guideClose").onclick = () => { setGuide(false); renderGuide(); renderHeader(); };
+}
+
+function go(route) {
+  editClose();
+  if (!PAGES[route]) route = "home";
+  const mod = moduleOf(route);
+  if (mod && !moduleOpen(mod)) route = "home";       // inhibited in this version (REQ-GEN-042)
+  if (!S.project) route = "welcome";          // no project chosen yet: the welcome screen (REQ-GEN-039)
+  S.route = route;
+  renderHeader();
+  const p = PAGES[route];
+  const el = $("page");
+  el.className = "page " + (p.layout || "") + (route === "home" ? " home" : "") + (route === "welcome" ? " welcome" : "");
+  el.innerHTML = "";
+  hideHelp();
+  p.render(el);
+  renderGuide();
+  el.scrollTop = 0;
+  window.scrollTo(0, 0);
+  try { localStorage.setItem("simtool.route", route); } catch (_) { /* no storage */ }
+}
+
+function refresh() { go(S.route); }
+
+/* ------------------------------------------------------------------ project */
+function setProject(p, filename, path = null, handle = null) {
+  clearTimeout(S.autoT);
+  S.project = p;
+  S.filename = filename || "project.yaml";
+  S.path = path || null;
+  S.handle = handle || null;
+  S.dirty = false;
+  S.rev = 0;
+  S.savedAt = null;
+  S.autoErr = null;
+  S.recoveryAt = null;
+  S.cache = {};
+  S.ui = {};
+  if (S.route === "welcome") S.route = "home";   // a project was chosen on the welcome screen: go to Home
+  renderHeader();
+  refresh();
+}
+
+/* «Close project»: back to the welcome screen to choose another one (REQ-GEN-039). */
+function closeProject() {
+  if (!confirmDiscard()) return;
+  clearTimeout(S.autoT);
+  Object.assign(S, { project: null, filename: null, path: null, handle: null, dirty: false, rev: 0, savedAt: null, autoErr: null, recoveryAt: null, cache: {}, ui: {} });
+  go("welcome");
+}
+
+function showNotes(notes, okMsg) {
+  if (notes && notes.length) toast("Project converted from an earlier simtool version: " + notes.join(" "), false, 15000);
+  else if (okMsg) toast(okMsg);
+}
+
+function markDirty(module) {
+  S.dirty = true;
+  S.rev++;
+  for (const [k, c] of Object.entries(S.cache)) if (!module || k.startsWith(module) || (module === "perf" && k.startsWith("thermal"))) c.stale = true;
+  renderHeader();
+  scheduleAutosave();
+}
+
+const ICON_HOME = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>';
+const ICON_MARK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 13h18M3 17h18M7 6v7M17 6v7"/></svg>';
+
+function logoHtml(cls = "") {
+  return S.hasLogo ? `<img class="co-logo ${cls}" src="/branding/logo?v=${S.logoV || 0}" alt="${esc((S.theme && S.theme.company) || "Company logo")}">` : "";
+}
+
+const hhmm = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function renderStatus() {
+  const sb = $("statusbar");
+  if (!sb || !S.info) return;
+  const P = S.project;
+  const hasFile = !!(S.path || S.handle);
+  let state;
+  if (S.saving) state = "<span>saving…</span>";
+  else if (S.autoErr) state = `<span class="dirty" title="${esc(S.autoErr)}">unsaved changes · autosave failed</span>`;
+  else if (S.dirty) state = '<span class="dirty">unsaved changes</span>';
+  else if (S.savedAt) state = `<span>${esc(S.saveKind || "saved")} ${hhmm(S.savedAt)}</span>`;
+  else state = "<span>saved</span>";
+  const where = P && !hasFile ? `<span class="dirty" title="Save chooses where the project file goes">not saved to a file yet${S.recoveryAt ? ` · recovery copy ${hhmm(S.recoveryAt)}` : ""}</span>` : "";
+  sb.innerHTML = `<span title="${esc(S.path || S.filename || "")}">${esc(S.filename || "no project")}</span>${state}${where}
+    <label class="auto" title="Saves the project to its own file a few seconds after each change (REQ-GEN-037)"><input type="checkbox" id="autoSave" ${autosaveOn() ? "checked" : ""}> autosave</label>
+    <span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${P ? `<span>${esc((P.project || {}).name || "")}</span>` : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">instance ${esc(S.instance)}</span>` : ""}<span>format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
+  $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
+}
+
+function renderHeader() {
+  renderStatus();
+  const bar = $("topbar");
+  if (!bar || !S.info) return;
+  bar.hidden = S.route === "welcome";
+  if (bar.hidden) { document.title = `${(S.theme && S.theme.product_name) || "SimTool"} ${S.info.version}`; return; }
+  const prod = `${(S.theme && S.theme.product_name) || "simtool"} ${S.info.version}`;
+  document.title = S.project && S.project.project.name ? `${S.project.project.name} · ${prod}` : prod;
+  const m = moduleOf(S.route);
+  const file = `<span class="file" title="${esc(S.filename || "")}">${esc(S.filename || "no project")}${S.dirty ? ' <span class="dot-dirty" title="Unsaved changes">●</span>' : ""}</span>`;
+  const actions = `<button type="button" class="btn" data-act="open">Open…</button><button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button><button type="button" class="btn ghost" data-act="saveas" title="Save as another file (Ctrl+Shift+S)">Save as…</button>`;
+  if (!m) {
+    bar.className = "topbar is-hub";
+    bar.innerHTML = `<div class="brand"><span class="mark">${ICON_MARK}</span><b>${esc((S.theme && S.theme.product_name) || "simtool")}</b><span class="ver">${esc(S.info.version)}</span></div>
+      <span class="grow"></span>${S.project ? file : ""}<button type="button" class="btn ghost" data-act="close" title="Close this project and choose another one">Close project</button><button type="button" class="btn ghost" data-route="settings">Settings</button>${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
+  } else {
+    bar.className = "topbar is-module";
+    const hasGuide = typeof GUIDES !== "undefined" && GUIDES[S.route];
+    bar.innerHTML = `<button type="button" class="home-btn" data-route="home" aria-label="Start screen">${ICON_HOME}</button>
+      <label class="mod-switch"><span class="sr-only">Module</span><select id="modSwitch">${MODULES.filter((x) => (!x.hidden && moduleOpen(x)) || x === m).map((x) =>
+        `<option value="${x.pages[0][0]}" ${x === m ? "selected" : ""}>${esc(x.name)}${x.later ? " (preview)" : ""}</option>`).join("")}</select></label>
+      <nav class="tabs-pill" aria-label="${esc(m.name)} pages">${m.pages.filter(([r, , hidden]) => !hidden || r === S.route).map(([r, l]) => `<button type="button" data-route="${r}" class="${r === S.route ? "on" : ""}" ${r === S.route ? 'aria-current="page"' : ""}>${esc(l)}</button>`).join("")}</nav>
+      <span class="grow"></span>${file}
+      ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
+    $("modSwitch").onchange = (ev) => go(ev.target.value);
+  }
+}
+
+/* ------------------------------------------------------------------ read-only side panels (REQ-GEN-040)
+   The right panel of a diagram shows the selection as text with an «Edit» button; the editable panel itself (the
+   element with the given id, filled by the page as before) lives hidden next to it and is moved into a modal window
+   while editing, so every handler of the page keeps working. */
+const EDIT = { box: null, back: null, view: null };
+
+function propsPanel(id, dblTarget = null) {
+  const box = $(id);
+  if (!box || box.dataset.ro) return;
+  box.dataset.ro = "1";
+  const view = document.createElement("aside");
+  view.className = box.className + " ro-panel";
+  view.setAttribute("aria-label", "Selection");
+  box.classList.add("ro-source");
+  box.after(view);
+  const build = () => { if (EDIT.box !== box) roView(box, view); };
+  new MutationObserver(build).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "checked", "selected", "hidden"] });
+  box.addEventListener("change", build);
+  build();
+  if (dblTarget) dblTarget.addEventListener("dblclick", (ev) => {
+    if (ev.target.closest("input, textarea, select")) return;
+    setTimeout(() => { if (box.querySelector("input, select, textarea, button:not(.help)")) editOpen(box, view); }, 30);
+  });
+}
+
+function roValue(x) {
+  if (x.tagName === "SELECT") return [...x.selectedOptions].map((o) => o.textContent.trim()).join(", ") || "—";
+  if (x.type === "checkbox" || x.type === "radio") return x.checked ? "Yes" : "No";
+  if (x.type === "color") return x.value;
+  return String(x.value ?? "").trim() || "—";
+}
+
+function roView(box, view) {
+  const editable = box.querySelector("input:not([type=hidden]), select, textarea, button:not(.help)");
+  const c = box.cloneNode(true);
+  const src = [...box.querySelectorAll("input, select, textarea")], dst = [...c.querySelectorAll("input, select, textarea")];
+  dst.forEach((x, i) => {
+    const o = src[i];
+    if (o.type === "hidden") { x.remove(); return; }
+    const sp = document.createElement("span");
+    sp.className = "ro-val" + (o.type === "checkbox" ? " ro-check" : "");
+    sp.textContent = roValue(o);
+    if (o.type === "checkbox" && x.closest("label.check")) {        // «☑ Label» → «Label: Yes»
+      const lab = x.closest("label.check");
+      x.remove();
+      lab.classList.add("ro-checkline");
+      lab.appendChild(sp);
+      return;
+    }
+    x.replaceWith(sp);
+  });
+  c.querySelectorAll("button:not(.help), form [type=submit], .ro-hide-view").forEach((b) => b.remove());
+  c.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
+  c.querySelectorAll("label[for]").forEach((x) => x.removeAttribute("for"));
+  c.querySelectorAll("form").forEach((f) => f.addEventListener("submit", (ev) => ev.preventDefault()));
+  view.innerHTML = "";
+  if (editable) {
+    const head = document.createElement("div");
+    head.className = "ro-head";
+    head.innerHTML = '<button type="button" class="btn primary small" title="Edit the selection in a window (or double-click it in the diagram)">Edit</button>';
+    head.querySelector("button").onclick = () => editOpen(box, view);
+    view.appendChild(head);
+  }
+  while (c.firstChild) view.appendChild(c.firstChild);
+}
+
+function editOpen(box, view) {
+  if (EDIT.box) return;
+  const title = (box.querySelector("h2, h3, .label")?.textContent || "").trim();
+  const back = document.createElement("div");
+  back.className = "modal-back edit-back";
+  back.innerHTML = `<div class="modal edit-dlg" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="edit-head"><h2 id="editTitle">Edit${title ? " " + esc(title) : ""}</h2><span class="grow"></span><button type="button" class="btn primary" data-edit-done>Done</button></div>
+      <div class="edit-host"></div></div>`;
+  Object.assign(EDIT, { box, back, view });
+  view.innerHTML = '<p class="hint">Editing in the window…</p>';
+  back.querySelector(".edit-host").appendChild(box);
+  box.classList.remove("ro-source");
+  document.body.appendChild(back);
+  back.querySelector("[data-edit-done]").onclick = editClose;
+  back.addEventListener("mousedown", (ev) => { if (ev.target === back) editClose(); });
+  const first = box.querySelector("input:not([type=hidden]), select, textarea");
+  if (first) first.focus();
+}
+
+function editClose() {
+  const { box, back, view } = EDIT;
+  if (!box) return;
+  Object.assign(EDIT, { box: null, back: null, view: null });
+  if (document.activeElement && box.contains(document.activeElement)) document.activeElement.blur();   // commits a pending «change»
+  back.remove();
+  if (view.isConnected) {
+    box.classList.add("ro-source");
+    view.before(box);
+    roView(box, view);
+  }
+  hideHelp();
+}
+
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && EDIT.box && !$("helpPop")?.offsetParent) { ev.stopPropagation(); editClose(); } }, true);
+
+/* ------------------------------------------------------------------ bound forms
+   <input data-bind="veh|davis.A_kN">: the prefix picks the root object and the rest is the path. */
+const ROOTS = {
+  project: () => S.project.project,
+  perf: () => S.project.performance,
+  veh: () => S.project.vehicle,
+  harm: () => S.project.harmonics,
+  line: () => S.project.emc.line_report || (S.project.emc.line_report = {}),
+  thermal: () => S.project.thermal || (S.project.thermal = {}),
+};
+const ON_BIND = {};   // prefix → function called after each change
+
+function getPath(obj, path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+function setPath(obj, path, val) {
+  const ks = path.split(".");
+  let o = obj;
+  for (const k of ks.slice(0, -1)) { if (o[k] == null || typeof o[k] !== "object") o[k] = {}; o = o[k]; }
+  const last = ks[ks.length - 1];
+  if (val === undefined) delete o[last]; else o[last] = val;
+}
+
+function bound(prefix, path, label, unit = "", opts = {}) {
+  const root = ROOTS[prefix]();
+  const v = getPath(root, path);
+  const id = `f_${prefix}_${path.replace(/\W/g, "_")}`;
+  let input;
+  if (opts.options) {
+    input = `<select id="${id}" data-bind="${prefix}|${path}">${opts.options.map((o) => {
+      const [val, lab] = Array.isArray(o) ? o : [o, o];
+      return `<option value="${esc(val)}" ${String(v) === String(val) ? "selected" : ""}>${esc(lab)}</option>`;
+    }).join("")}</select>`;
+  } else {
+    input = `<input id="${id}" type="text" data-bind="${prefix}|${path}" value="${esc(v ?? "")}" ${opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ""}>`;
+  }
+  return `<label class="field" for="${id}"><span>${esc(label)}${unit ? ` <em>${esc(unit)}</em>` : ""}${helpBtn(opts.help)}</span>${input}</label>`;
+}
+
+/* ------------------------------------------------------------------ field help: a «?» next to the label (REQ-GEN-013) */
+function helpBtn(text) {
+  return text ? ` <button type="button" class="help" data-help="${esc(text)}" aria-label="Help">?</button>` : "";
+}
+function hideHelp() { const p = $("helpPop"); if (p) p.hidden = true; }
+document.addEventListener("click", (ev) => {
+  const h = ev.target.closest(".help");
+  const pop = $("helpPop");
+  if (!h) { if (pop && !ev.target.closest("#helpPop")) pop.hidden = true; return; }
+  ev.preventDefault();
+  ev.stopPropagation();
+  const r = h.getBoundingClientRect();
+  pop.innerHTML = esc(h.dataset.help);
+  pop.hidden = false;
+  const w = Math.min(340, window.innerWidth - 24);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left - 20)) + "px";
+  pop.style.top = (r.bottom + 8 + window.scrollY) + "px";
+}, true);
+
+document.addEventListener("change", (ev) => {
+  const b = ev.target.dataset && ev.target.dataset.bind;
+  if (!b || !S.project) return;
+  const [prefix, path] = b.split("|");
+  const root = ROOTS[prefix]();
+  const old = getPath(root, path);
+  setPath(root, path, scalar(ev.target.value, old));
+  markDirty(prefix === "veh" ? "" : prefix === "perf" ? "perf" : prefix === "harm" ? "harm" : prefix === "line" ? "harm.line" : prefix === "thermal" ? "thermal" : "");
+  if (prefix === "project") renderHeader();
+  if (ON_BIND[prefix]) ON_BIND[prefix](path);
+});
+
+/* Project name and description update the headings while typing (REQ-GEN-030). */
+document.addEventListener("input", (ev) => {
+  const b = ev.target.dataset && ev.target.dataset.bind;
+  if (!b || !S.project || !b.startsWith("project|")) return;
+  const path = b.split("|")[1];
+  S.project.project[path] = ev.target.value;
+  S.dirty = true;
+  S.rev++;
+  scheduleAutosave();
+  if (path === "name" && $("projName")) $("projName").textContent = ev.target.value || "Untitled project";
+  if (path === "description" && $("projDesc")) { $("projDesc").textContent = ev.target.value; $("projDesc").hidden = !ev.target.value; }
+  renderHeader();
+});
+
+/* ------------------------------------------------------------------ common pieces */
+function figHtml(f) {
+  return `<div class="fig"><div class="fig-head"><span>${esc(f.title)}</span><span class="dl">
+    <button type="button" class="btn small" data-svg="${esc(f.id)}" title="Download as SVG (vector)">SVG</button>
+    <button type="button" class="btn small" data-png="${esc(f.id)}" title="Download as PNG (high resolution)">PNG</button></span></div>${f.svg}</div>`;
+}
+
+function figName(f, ext) { return `${String(f.title || f.id).replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || f.id}.${ext}`; }
+
+/* PNG of a figure at 3× its size, rendered from the same SVG (REQ-GEN-016). */
+function svgToPngBlob(svgText, scale = 3) {
+  return new Promise((res, rej) => {
+    const doc = new DOMParser().parseFromString(svgText, "image/svg+xml").documentElement;
+    const vb = (doc.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+    const w = parseFloat(doc.getAttribute("width")) * (/pt$/.test(doc.getAttribute("width") || "") ? 4 / 3 : 1) || vb[2] || 800;
+    const h = parseFloat(doc.getAttribute("height")) * (/pt$/.test(doc.getAttribute("height") || "") ? 4 / 3 : 1) || vb[3] || 500;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * scale);
+      c.height = Math.round(h * scale);
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? res(b) : rej(new Error("The PNG could not be created"))), "image/png");
+    };
+    img.onerror = () => rej(new Error("The figure could not be converted to PNG"));
+    img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgText)));
+  });
+}
+/* ------------------------------------------------------------------ diagrams for reports (REQ-PERF-030, REQ-AUX-031)
+   A clean, standalone copy of an SVG drawn on screen: computed styles inlined, the bundled font embedded, background
+   grid, hit areas and selection removed, cropped to its content; then a PNG for the PDF template. */
+const REPORT_FONTS = {};
+async function reportFontCss() {
+  const faces = [["400", "IBMPlexSans-400.woff2"], ["500", "IBMPlexSans-500.woff2"], ["600 800", "IBMPlexSans-600.woff2"]];
+  const out = [];
+  for (const [w, f] of faces) {
+    if (!REPORT_FONTS[f]) {
+      try {
+        const b = await (await fetch(`fonts/${f}`)).blob();
+        REPORT_FONTS[f] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+      } catch (_) { REPORT_FONTS[f] = ""; }
+    }
+    if (REPORT_FONTS[f]) out.push(`@font-face{font-family:"IBM Plex Sans";src:url(${REPORT_FONTS[f]}) format("woff2");font-weight:${w};}`);
+  }
+  return out.join("");
+}
+async function reportSvg(svg, pad = 18) {
+  const props = ("fill fill-opacity stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin stroke-opacity " +
+    "opacity font-family font-size font-weight font-style text-anchor dominant-baseline").split(" ");
+  const kids = [...svg.children].filter((e) => !e.matches("defs, .bg, .ghost"));
+  const boxes = kids.map((e) => { try { return e.getBBox(); } catch (_) { return null; } }).filter((b) => b && (b.width || b.height));
+  const x0 = Math.min(...boxes.map((b) => b.x)) - pad, y0 = Math.min(...boxes.map((b) => b.y)) - pad;
+  const x1 = Math.max(...boxes.map((b) => b.x + b.width)) + pad, y1 = Math.max(...boxes.map((b) => b.y + b.height)) + pad;
+  const clone = svg.cloneNode(true);
+  const src = svg.querySelectorAll("*"), dst = clone.querySelectorAll("*");
+  src.forEach((el, i) => {
+    const cs = getComputedStyle(el);
+    dst[i].setAttribute("style", props.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(";"));
+  });
+  clone.querySelectorAll(".bg, .ghost, .hit, title").forEach((e) => e.remove());
+  clone.removeAttribute("class");
+  clone.removeAttribute("style");
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("viewBox", `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+  clone.setAttribute("width", Math.round(x1 - x0));
+  clone.setAttribute("height", Math.round(y1 - y0));
+  const st = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  st.textContent = await reportFontCss();
+  clone.insertBefore(st, clone.firstChild);
+  return new XMLSerializer().serializeToString(clone);
+}
+async function reportPngDataUrl(svgText, scale = 3) {
+  const b = await svgToPngBlob(svgText, scale);
+  return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+}
+/* The power architecture as drawn in the editor, rendered off-screen for a report (REQ-PERF-030). */
+async function archReportPng() {
+  const arch = S.project.architecture;
+  if (!arch || !(arch.nodes || []).length) return null;
+  const host = document.createElement("div");
+  host.style.cssText = "position:absolute;left:-20000px;top:0;width:2400px;height:1600px;";
+  document.body.appendChild(host);
+  try {
+    const types = Object.fromEntries(S.lib.architecture.map((t) => [t.type, t]));
+    const d = new Diagram(host, { types, model: JSON.parse(JSON.stringify(arch)), vertical: true, report: true });
+    d.spread();
+    d.render();
+    return await reportPngDataUrl(await reportSvg(d.svg));
+  } finally { host.remove(); }
+}
+
+const FIG_POOL = {};
+function figuresHtml(figs, grouped = true) {
+  for (const f of figs) FIG_POOL[f.id] = f;
+  if (!grouped) return `<div class="fig-grid">${figs.map(figHtml).join("")}</div>`;
+  const groups = [...new Set(figs.map((f) => f.group))];
+  return groups.map((g) => `${g ? `<h2 class="group-title">${esc(g)}</h2>` : ""}<div class="card"><div class="fig-grid">${figs.filter((f) => f.group === g).map(figHtml).join("")}</div></div>`).join("");
+}
+document.addEventListener("click", (ev) => {
+  const sv = ev.target.closest("[data-svg]");
+  if (sv && FIG_POOL[sv.dataset.svg]) {
+    const f = FIG_POOL[sv.dataset.svg];
+    download(new Blob([f.svg], { type: "image/svg+xml" }), figName(f, "svg"));
+  }
+  const pn = ev.target.closest("[data-png]");
+  if (pn && FIG_POOL[pn.dataset.png]) {
+    const f = FIG_POOL[pn.dataset.png];
+    svgToPngBlob(f.svg).then((b) => download(b, figName(f, "png"))).catch((e) => toast(e.message, true));
+  }
+  const nav = ev.target.closest("[data-route]");
+  if (nav) go(nav.dataset.route);
+});
+
+function badge(ok) {
+  return ok === undefined || ok === null ? '<span class="tag">—</span>'
+    : ok ? '<span class="tag ok">Pass</span>' : '<span class="tag bad">Fail</span>';
+}
+
+function pageHead(title, sub, actions = "") {
+  return `<div class="page-head"><div><h1>${esc(title)}</h1>${sub ? `<p class="muted">${sub}</p>` : ""}</div><div class="row">${actions}</div></div>`;
+}
+
+function emptyState(title, text, actions = "") {
+  return `<div class="empty-state"><svg width="200" height="80" viewBox="0 0 220 90" aria-hidden="true"><rect x="10" y="10" width="200" height="46" rx="16" fill="none" stroke="#C9CFD8" stroke-width="2" stroke-dasharray="6 5"/>
+    <circle cx="60" cy="68" r="12" fill="none" stroke="#C9CFD8" stroke-width="2"/><circle cx="90" cy="68" r="12" fill="none" stroke="#C9CFD8" stroke-width="2"/><circle cx="130" cy="68" r="12" fill="none" stroke="#C9CFD8" stroke-width="2"/><circle cx="160" cy="68" r="12" fill="none" stroke="#C9CFD8" stroke-width="2"/></svg>
+    <h2>${esc(title)}</h2><p>${text}</p><div class="row center">${actions}</div></div>`;
+}
+
+function staleBanner(key, label = "Calculate again") {
+  const c = S.cache[key];
+  return c && c.stale ? `<div class="banner">The data have changed since the last calculation.
+    <button type="button" class="btn primary small" data-recalc="${key}">${esc(label)}</button></div>` : "";
+}
+
+function onHoldCard(title, items) {
+  return `<div class="card onhold"><div class="card-head"><span class="card-title">${esc(title)}</span><span class="hold big">On hold</span></div>
+    <div class="onhold-body"><p>This module is reserved in the platform and will be defined in a coming version.</p>
+    ${items && items.length ? `<p class="muted">Ideas to confirm when the requirements are defined:</p><ul class="chips">${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}</div></div>`;
+}
+
+/* ------------------------------------------------------------------ project files (REQ-GEN-036, REQ-GEN-037)
+   A project opened from or saved to a file is saved back to that file. Desktop: the native dialog gives a path and
+   the local server writes it (atomic, one .bak). Browser: a file handle where the browser offers one, otherwise a
+   download as before. Autosave writes the project's own file a few seconds after a change; a project without a file
+   only gets a recovery copy in the user folder, offered at the next start. */
+const AUTOSAVE_DELAY = 2500, AUTOSAVE_MIN_GAP = 5000;
+const desktop = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_project_save);
+
+function autosaveOn() { try { return localStorage.getItem("simtool.autosave") !== "off"; } catch (_) { return true; } }
+function setAutosave(on) {
+  try { localStorage.setItem("simtool.autosave", on ? "on" : "off"); } catch (_) { /* per-computer convenience */ }
+  renderStatus();
+  if (on) scheduleAutosave();
+}
+
+function projectSummary() {
+  const p = S.project || {};
+  return `${((p.vehicle || {}).layout || {}).cars ? p.vehicle.layout.cars.length : 0} cars · ${((p.performance || {}).cases || []).length} cases · ${((p.auxiliaries || {}).loads || []).length} loads`;
+}
+
+async function rememberProject(text) {
+  try {
+    await api("/api/recent/remember", { name: S.filename || "project.yaml", text, summary: projectSummary(), path: S.path });
+  } catch (_) { /* the list of recent projects is a convenience */ }
+}
+
+async function chooseSaveTarget() {
+  const name = S.filename || "project.yaml";
+  S.dialogOpen = true;
+  try {
+    if (desktop()) {
+      const folder = S.path ? S.path.replace(/[\\/][^\\/]*$/, "") : "";
+      const p = await window.pywebview.api.pick_project_save(name, folder);
+      return p ? { path: p } : null;
+    }
+    if (window.showSaveFilePicker) {
+      try {
+        const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "simtool project", accept: { "text/yaml": [".yaml", ".yml"] } }] });
+        return { handle: h };
+      } catch (e) { if (e.name === "AbortError") return null; return { download: true }; }
+    }
+    return { download: true };
+  } finally { S.dialogOpen = false; }
+}
+
+async function writeProject(target, auto) {
+  const rev = S.rev;
+  S.saving = true;
+  renderStatus();
+  try {
+    if (target.path) {
+      const r = await api("/api/file/save", { obj: S.project, path: target.path, summary: projectSummary() });
+      S.path = r.path; S.handle = null; S.filename = r.name;
+    } else {
+      const { text } = await api("/api/dump", { obj: S.project });
+      if (target.handle) {
+        const w = await target.handle.createWritable();
+        await w.write(text);
+        await w.close();
+        S.handle = target.handle; S.path = null; S.filename = target.handle.name;
+      } else download(new Blob([text], { type: "text/yaml" }), S.filename || "project.yaml");
+      rememberProject(text);
+      api("/api/recovery/clear").catch(() => {});
+    }
+    S.savedAt = Date.now();
+    S.saveKind = auto ? "autosaved" : (target.download ? "downloaded" : "saved");
+    S.autoErr = null;
+    S.recoveryAt = null;
+    if (S.rev === rev) S.dirty = false;
+    return true;
+  } catch (e) {
+    if (auto) { if (!S.autoErr) toast("Autosave failed: " + e.message, true); S.autoErr = e.message; }
+    else toast(e.message, true);
+    return false;
+  } finally {
+    S.saving = false;
+    renderHeader();
+    if (S.dirty) scheduleAutosave();
+  }
+}
+
+async function saveProject(as = false) {
+  if (!S.project || S.saving || S.dialogOpen) return;
+  clearTimeout(S.autoT);
+  let target = !as && (S.path ? { path: S.path } : S.handle ? { handle: S.handle } : null);
+  if (!target) target = await chooseSaveTarget();
+  if (!target) { scheduleAutosave(); return; }
+  if (await writeProject(target, false) && !target.download) toast(`Saved to ${S.path || S.filename}`);
+}
+
+function scheduleAutosave() {
+  clearTimeout(S.autoT);
+  if (!S.project || !S.dirty) return;
+  const wait = Math.max(AUTOSAVE_DELAY, AUTOSAVE_MIN_GAP - (Date.now() - (S.lastAuto || 0)));
+  S.autoT = setTimeout(autosaveNow, wait);
+}
+
+async function autosaveNow() {
+  if (!S.project || !S.dirty) return;
+  if (S.saving || S.dialogOpen || S.opening) { scheduleAutosave(); return; }
+  S.lastAuto = Date.now();
+  if (autosaveOn() && (S.path || S.handle)) { await writeProject(S.path ? { path: S.path } : { handle: S.handle }, true); return; }
+  const rev = S.rev;                      // no file yet (or autosave off): only the recovery copy in the user folder
+  S.saving = true;
+  try {
+    await api("/api/recovery/save", { obj: S.project, name: S.filename, path: S.path });
+    S.recoveryAt = Date.now();
+  } catch (_) { /* best effort */ } finally {
+    S.saving = false;
+    renderStatus();
+    if (S.rev !== rev) scheduleAutosave();
+  }
+}
+
+function modal(title, bodyHtml, buttons) {
+  return new Promise((res) => {
+    const m = document.createElement("div");
+    m.className = "modal-back";
+    m.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle">${esc(title)}</h2><div class="modal-body">${bodyHtml}</div>
+      <div class="row end">${buttons.map(([v, l, cls]) => `<button type="button" class="btn ${cls || ""}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div></div>`;
+    m.querySelectorAll("[data-v]").forEach((b) => b.onclick = () => {
+      modal.values = Object.fromEntries([...m.querySelectorAll("input[id], select[id], textarea[id]")].map((x) => [x.id, x.type === "checkbox" ? x.checked : x.value]));
+      m.remove();
+      res(b.dataset.v);
+    });
+    m.addEventListener("keydown", (ev) => { if (ev.key === "Escape") m.querySelector('[data-v="cancel"]')?.click(); if (ev.key === "Enter" && ev.target.tagName === "INPUT") m.querySelector(".btn.primary")?.click(); });
+    document.body.appendChild(m);
+    const first = m.querySelector("input, select, textarea") || m.querySelector(".btn.primary");
+    if (first) first.focus();
+  });
+}
+
+async function offerRecovery() {
+  let r = null;
+  try { r = (await api("/api/recovery")).recovery; } catch (_) { return false; }
+  if (!r) return false;
+  const when = new Date(r.time * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const v = await modal("Recover unsaved work?", `<p>simtool was closed with unsaved changes in <b>${esc(r.project_name || r.name)}</b>.
+    A recovery copy from <b>${esc(when)}</b> is available.</p>${r.path ? `<p class="hint">Its file: ${esc(r.path)}. The file is not changed until you save.</p>` : '<p class="hint">This project was not saved to a file yet.</p>'}`,
+  [["discard", "Discard the copy", "ghost"], ["restore", "Restore", "primary"]]);
+  if (v !== "restore") { api("/api/recovery/clear").catch(() => {}); return false; }
+  setProject(r.project, r.name, r.path);
+  S.dirty = true;
+  S.rev = 1;
+  renderHeader();
+  showNotes(r.notes, "Unsaved work restored: save it to keep it");
+  return true;
+}
+
+function confirmDiscard() { return !S.dirty || confirm("There are unsaved changes. Continue anyway?"); }
+
+function applyTheme(t) {
+  const c = t.colors || {};
+  const map = { primary: "--primary", accent: "--accent", surface: "--surface", background: "--background", ink: "--ink" };
+  for (const [k, v] of Object.entries(map)) if (c[k]) document.documentElement.style.setProperty(v, c[k]);
+  document.title = `${t.product_name || "simtool"} ${S.info.version}`;
+}
+
+async function loadSettings() {
+  const s = await api("/api/settings");
+  S.theme = s.theme;
+  S.hasLogo = s.has_logo;
+  S.welcome = s.welcome || [];
+  S.logoV = Date.now();
+  let fav = document.querySelector("link[rel='icon']");          // the company logo as icon of the page
+  if (S.hasLogo) {
+    if (!fav) { fav = document.createElement("link"); fav.rel = "icon"; document.head.appendChild(fav); }
+    fav.href = `/branding/logo?v=${S.logoV}`;
+  } else if (fav) fav.remove();
+  S.defaults = s.defaults;
+  S.defaultSeries = s.default_series;
+  applyTheme(s.theme);
+  return s;
+}
+
+async function openFile() {
+  if (!confirmDiscard()) return;
+  S.opening = true;
+  try {
+    if (desktop()) {
+      S.dialogOpen = true;
+      let p = null;
+      try { p = await window.pywebview.api.pick_project_open(); } finally { S.dialogOpen = false; }
+      if (!p) return;
+      const r = await busy("Opening…", () => api("/api/file/open", { path: p }));
+      if (r) { setProject(r.project, r.filename, r.path); showNotes(r.notes, `Opened ${r.path}`); rememberProject(r.text); }
+      return;
+    }
+    let f = null, handle = null;
+    if (window.showOpenFilePicker) {
+      try {
+        [handle] = await window.showOpenFilePicker({ types: [{ description: "simtool project", accept: { "text/yaml": [".yaml", ".yml"] } }] });
+        const file = await handle.getFile();
+        f = { name: file.name, data: await file.text() };
+      } catch (e) { if (e.name === "AbortError") return; handle = null; f = await pickFile(".yaml,.yml", false); }
+    } else f = await pickFile(".yaml,.yml", false);
+    if (!f) return;
+    const r = await busy("Opening…", () => api("/api/open", { text: f.data }));
+    if (r) { setProject(r.project, f.name, null, handle); showNotes(r.notes, `Opened ${f.name}`); rememberProject(f.data); }
+  } finally {
+    S.opening = false;
+    if (S.route === "home") refresh();
+  }
+}
+
+async function newProject() {
+  if (!confirmDiscard()) return;
+  const r = await busy("Creating project…", () => api("/api/new"));
+  if (r) { setProject(r.project, r.filename); go("veh.layout"); }
+}
+
+async function openExample(file = "example_project.yaml") {
+  if (!confirmDiscard()) return;
+  const r = await busy("Loading example…", () => api("/api/example", { file }));
+  if (r) { setProject(r.project, r.filename); showNotes(r.notes); }
+}
+
+function initShell() {
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest("[data-act]");
+    if (!a) return;
+    if (a.dataset.act === "open") openFile();
+    if (a.dataset.act === "save") saveProject();
+    if (a.dataset.act === "saveas") saveProject(true);
+    if (a.dataset.act === "new") newProject();
+    if (a.dataset.act === "close") closeProject();
+    if (a.dataset.act === "example") openExample();
+    if (a.dataset.act === "guide") { setGuide(true); renderGuide(); renderHeader(); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); saveProject(ev.shiftKey); }
+    if (ev.key === "Escape") hideHelp();
+  });
+  window.addEventListener("beforeunload", (ev) => { if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+}
+
+async function init() {
+  initShell();
+  const [info, lib] = await Promise.all([fetch("/api/info").then((r) => r.json()), fetch("/api/library").then((r) => r.json())]);
+  S.info = info;
+  S.lib = lib;
+  await loadSettings();
+  let r = null;
+  try {                                    // an instance that already holds a project (REQ-AST-018/020): show it
+    const st = await api("/api/live/state");
+    S.instance = st.instance;
+    if (st.project) {
+      S.route = "home";
+      setProject(st.project, st.name || "project.yaml", st.path);
+      if (st.rev > st.saved_rev) { S.dirty = true; S.rev = 1; renderHeader(); }
+      return;
+    }
+  } catch (_) { /* older server or no instance data */ }
+  // No project is opened on its own: the welcome screen lets the user choose one (REQ-GEN-039)
+  S.project = null;
+  go("welcome");
+  await offerRecovery();
+}
+window.addEventListener("DOMContentLoaded", init);

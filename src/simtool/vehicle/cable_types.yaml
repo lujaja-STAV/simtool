@@ -1,0 +1,11 @@
+# Generic example cable types (REQ-VEH-030): illustrative values of typical single-core railway cables, not taken
+# from any data sheet. Users add their own types in Settings (stored in the user folder).
+- {name: "Single-core 1.8/3 kV 35 mm²", section_mm2: 35, material: Cu, U_rated: "1.8/3 kV", shielded: false, R20_ohm_per_km: 0.565}
+- {name: "Single-core 1.8/3 kV 50 mm²", section_mm2: 50, material: Cu, U_rated: "1.8/3 kV", shielded: false, R20_ohm_per_km: 0.393}
+- {name: "Single-core 1.8/3 kV 70 mm²", section_mm2: 70, material: Cu, U_rated: "1.8/3 kV", shielded: false, R20_ohm_per_km: 0.277}
+- {name: "Single-core 1.8/3 kV 95 mm²", section_mm2: 95, material: Cu, U_rated: "1.8/3 kV", shielded: false, R20_ohm_per_km: 0.210}
+- {name: "Single-core 1.8/3 kV 120 mm²", section_mm2: 120, material: Cu, U_rated: "1.8/3 kV", shielded: false, R20_ohm_per_km: 0.164}
+- {name: "Single-core 1.8/3 kV 70 mm² shielded", section_mm2: 70, material: Cu, U_rated: "1.8/3 kV", shielded: true, R20_ohm_per_km: 0.277, C_nF_per_km: 350}
+- {name: "Single-core 1.8/3 kV 95 mm² shielded", section_mm2: 95, material: Cu, U_rated: "1.8/3 kV", shielded: true, R20_ohm_per_km: 0.210, C_nF_per_km: 400}
+- {name: "Single-core 0.6/1 kV 16 mm²", section_mm2: 16, material: Cu, U_rated: "0.6/1 kV", shielded: false, R20_ohm_per_km: 1.24}
+- {name: "Single-core 0.6/1 kV 25 mm²", section_mm2: 25, material: Cu, U_rated: "0.6/1 kV", shielded: false, R20_ohm_per_km: 0.795}

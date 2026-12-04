@@ -1,0 +1,36 @@
+# Invented, illustrative model: no real battery (tests of REQ-VEH-040…045).
+format: simtool-battery-1
+kind: pack
+name: Illustrative
+pack: {ns: 300, np: 2, c_peak_30s: 5}
+cooling: {G_W_per_K_cell: 0.4, C_coolant_J_per_K_pack: 1000.0}
+cell:
+  capacity_Ah: 20.0
+  nominal_V: 2.3
+  mass_kg: 0.5
+  ocv:
+  - [5, 2.1]
+  - [50, 2.25]
+  - [95, 2.5]
+  dcir_10s_mohm:
+    soc: [10, 50, 90]
+    T0: [5.0, 2.0, 2.0]
+    T25: [2.0, 1.0, 1.0]
+  ecm: {R0_mohm: 0.5, R1_mohm: 0.4, R2_mohm: 0.2, tau1_s: 10.0, tau2_s: 60.0, E0_K: 2000, E1_K: 500, E2_K: 500}
+  thermal: {C_J_per_K: 600, G_W_per_K: 0}
+  limits:
+    soc_min: 0.1
+    soc_max: 0.9
+    U_min_V: 1.5
+    U_max_V: 2.7
+    I_max_A: null
+    P_validated_W: 300
+    T_validated_C: [10, 40]
+states:
+  EOL:
+    soh_c: 0.8
+    ecm: {R0_mohm: 0.8}
+    r_soc:
+      soc: [0.1, 0.9]
+      dis: [1.2, 1.1]
+      ch: [1.3, 1.5]

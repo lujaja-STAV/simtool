@@ -1,0 +1,229 @@
+format_version: 6
+project:
+  name: Example 750 V tram
+  author: ''
+  description: Example project with generic, illustrative data.
+vehicle:
+  name: Example tram (3 cars)
+  layout:
+    cars:
+    - name: Car A
+      letter: A
+      bogies:
+      - 2
+    - name: Car B
+      letter: B
+      bogies:
+      - 2
+    - name: Car C
+      letter: C
+      bogies:
+      - 2
+  load_cases:
+  - AW0
+  - AW1
+  - AW2
+  - AW3
+  axles:
+    1.1.1:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.55
+    1.1.2:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.55
+    2.1.1:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.25
+    2.1.2:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.25
+    3.1.1:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.55
+    3.1.2:
+      mass_t:
+        AW0: 6.7
+        AW1: 7.45
+        AW2: 8.7
+        AW3: 9.5
+      rotating_mass_t: 0.55
+  davis:
+    A_kN: 1.2
+    B_kN_per_kmh: 0.01
+    C_kN_per_kmh2: 0.00045
+  adhesion:
+    traction: 0.3
+    brake: 0.25
+  modes:
+  - id: normal
+    name: Normal
+    failed: []
+    traction_boost: false
+    brake_boost: false
+    v_max_kmh: null
+  - id: mc1_out
+    name: Motor converter 1 out
+    failed:
+    - inv1
+    traction_boost: false
+    brake_boost: false
+    v_max_kmh: null
+  - id: mc2_out_limited
+    name: Motor converter 2 out, limited to 50 km/h
+    failed:
+    - inv2
+    traction_boost: false
+    brake_boost: false
+    v_max_kmh: 50
+  - id: chopper_out
+    name: Brake chopper out
+    failed:
+    - bch
+    traction_boost: false
+    brake_boost: false
+    v_max_kmh: null
+  - id: boost
+    name: Traction boost
+    failed: []
+    traction_boost: true
+    brake_boost: false
+    v_max_kmh: null
+architecture:
+  nodes:
+  - id: pt
+    type: pantograph
+    name: Pantograph
+    x: 684
+    y: 60
+    params:
+      U_line_V: 750
+      I_max_A: 1500
+      car: 2
+  - id: mcb
+    type: main_breaker
+    name: Main circuit breaker
+    x: 684
+    y: 164
+    params:
+      I_rated_A: 1500
+      R_mohm: 1
+      car: ''
+  - id: lf
+    type: line_filter
+    name: Line filter
+    x: 684
+    y: 268
+    params:
+      L_mH: 4
+      R_mohm: 30
+      C_mF: 0
+      car: ''
+  - id: dc
+    type: dc_link
+    name: DC link
+    x: 684
+    y: 372
+    params:
+      U_nom_V: 750
+      C_mF: 5
+      car: ''
+  - id: inv1
+    type: traction_inverter
+    name: Motor converter 1
+    x: 136
+    y: 476
+    params:
+      P_kW: 450
+      f_sw_Hz: 1000
+      efficiency: 0.97
+      car: ''
+  - id: inv2
+    type: traction_inverter
+    name: Motor converter 2
+    x: 1032
+    y: 476
+    params:
+      P_kW: 450
+      f_sw_Hz: 1000
+      efficiency: 0.97
+      car: ''
+  links:
+  - id: l13
+    from:
+      node: pt
+      port: out
+    to:
+      node: mcb
+      port: in
+    cable:
+      name: W-HV1
+      type: Single-core 1.8/3 kV 95 mm²
+      length_m: 18
+      parallel: 1
+      poles: 1
+      return: true
+  - id: l14
+    from:
+      node: mcb
+      port: out
+    to:
+      node: lf
+      port: in
+  - id: l15
+    from:
+      node: lf
+      port: out
+    to:
+      node: dc
+      port: a
+  - id: l16
+    from:
+      node: dc
+      port: b
+    to:
+      node: inv1
+      port: dc
+  - id: l17
+    from:
+      node: dc
+      port: b
+    to:
+      node: inv2
+      port: dc
+  orientation: vertical
+  cable_settings:
+    temperature_C: 20.0
+    L_uH_per_m: 1.0
+  cars:
+  - car: 1
+    name: Car A
+    x0: 12.0
+    x1: 628.0
+  - car: 2
+    name: Car B
+    x0: 656.0
+    x1: 880.0
+  - car: 3
+    name: Car C
+    x0: 908.0
+    x1: 1524.0
