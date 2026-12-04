@@ -15,8 +15,13 @@ function motFormHtml(n) {
       ${m ? '<button type="button" class="btn small" data-mot="export">Export…</button><button type="button" class="btn small danger" data-mot="remove">Remove</button>' : ""}</div>
     ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x, i) =>
       `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && (m.model || m.source)) ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
-    <div id="motCheck"></div></fieldset>`;
+    <div id="motCheck"></div></fieldset>
+  <fieldset><legend>Temperature limits ${helpBtn("Maximum admissible temperatures of this motor (e.g. from its insulation class), °C. Every maximum of the thermal simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots. Empty: no check. Shared by the identical motors.")}</legend>
+    ${MOT_LIMITS.map(([k, l]) => `<label class="field"><span>${esc(l)} <em>°C</em></span><input type="text" class="num" data-motlim="${k}" value="${esc(((n.params || {}).temp_limits || {})[k] ?? "")}" placeholder="no limit"></label>`).join("")}</fieldset>`;
 }
+
+/* Temperature limits of the motor (REQ-THERM-026), entered in its component form (REQ-THERM-036) */
+const MOT_LIMITS = [["winding", "Winding"], ["rotor_avg", "Rotor"], ["yoke_avg", "Stator yoke (optional)"], ["outlet_air", "Outlet air (optional)"]];
 
 async function motRefresh(n) {
   const box = $("motCheck");
@@ -56,6 +61,17 @@ function motBind(box, n, t, d, types) {
       take(r);
     } catch (e) { $("busy").hidden = true; await problem(e); }
   };
+  box.querySelectorAll("[data-motlim]").forEach((i) => i.addEventListener("change", (ev) => {
+    ev.stopPropagation();
+    const v = i.value.trim().replace(",", ".");
+    if (v && !Number.isFinite(Number(v))) { toast("A temperature in °C, or empty", true); return; }
+    const L = n.params.temp_limits = { ...(n.params.temp_limits || {}) };
+    if (v) L[i.dataset.motlim] = Number(v); else delete L[i.dataset.motlim];
+    if (!Object.keys(L).length) delete n.params.temp_limits;
+    if (n.params.temp_limits) sameSpread(n, t, "temp_limits");      // REQ-VEH-036: the same for the identical motors
+    else if (n.same) sameMembers(n).forEach((x) => { if (x.params) delete x.params.temp_limits; });
+    d.changed();
+  }));
   box.querySelector('[data-mot="load"]').onclick = async () => { const f = await pickFile(ftAccept("motor"), true); if (f) load(f.name, f.data); };
   const ex = box.querySelector('[data-mot="export"]');
   if (ex) ex.onclick = async () => {

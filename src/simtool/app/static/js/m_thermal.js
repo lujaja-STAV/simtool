@@ -1,7 +1,8 @@
-/* ================================================================== Thermal validation (REQ-THERM-001…022)
-   Traction motor only in 0.3: loss data of the motor component (Excel template of the application), thermal runs of
-   every Performance case or of an external time–speed–torque profile, and the hidden advanced settings of the
-   thermal network. */
+/* ================================================================== Thermal validation (REQ-THERM-001…037)
+   Traction motor for now (REQ-THERM-037: later traction batteries and converters). The model of each motor and its
+   temperature limits are defined only in its form in the power architecture (REQ-THERM-035, 036): here they are shown
+   read-only with the check of the loss data, and the thermal runs of every Performance case or of an external
+   time–speed–torque profile are set up; the hidden advanced settings of the thermal network stay here. */
 const TH = () => S.project.thermal || (S.project.thermal = {});
 const TH_PARAMS = [
   ["Thermal capacities (J/K)", [["C_WS", "Stator copper in slots"], ["C_WE", "End windings"], ["C_TT", "Stator teeth"], ["C_TY", "Stator yoke"], ["C_TF", "Frame and end shields"], ["C_RB", "Rotor bars"], ["C_RR", "Short-circuit rings"], ["C_RC", "Rotor core and shaft"]]],
@@ -26,12 +27,12 @@ function thNoMotor(box) {
 /* ---------------------------------------------------------------- motor data (REQ-THERM-004, 017, VEH-035) */
 page("thermal.motor", {
   render(el) {
-    el.innerHTML = pageHead("Thermal: motor data", "Loss data of the traction motor, imported from the Excel template of the application",
-      `<button type="button" class="btn" id="tmTpl">Download the template</button><button type="button" class="btn primary" id="tmImp">Import loss data…</button>`) + '<div id="tmBox"><p class="empty">Reading…</p></div>';
+    el.innerHTML = pageHead("Thermal: motor data", "The model of every traction motor as defined in the power architecture (read-only) and the check of its loss data",
+      `<button type="button" class="btn" id="tmArchTop">Edit in the power architecture</button>`) + '<div id="tmBox"><p class="empty">Reading…</p></div>';
     thInfo().then((info) => {
       const box = $("tmBox");
       if (!box || !info) return;
-      if (!info.motors.length) { thNoMotor(box); $("tmTpl").disabled = $("tmImp").disabled = true; return; }
+      if (!info.motors.length) { thNoMotor(box); $("tmArchTop").disabled = true; return; }
       const m = info.motor;
       S.ui.thMotor = m.id;
       const ok = !m.problems.length;
@@ -47,66 +48,30 @@ page("thermal.motor", {
             ${m.source ? `<div class="kv"><span>From</span><b>${esc(m.source)}</b></div>` : ""}
             ${m.problems.length ? `<div class="banner error">${esc(m.problems.join("; "))}</div>` : ""}
             <div class="kv"><span>Pulse patterns</span><b>${esc(m.patterns.join(", ") || "—")}</b></div>
-            <label class="chk"><input type="checkbox" id="tmSame" ${S.ui.thSame !== false ? "checked" : ""}> also the ${m.same.length} other motor${m.same.length === 1 ? "" : "s"} with the same parameters</label>
-            <p class="hint">Fill the template with the data of the manufacturer (or a converted copy of its workbook) and import it: the data go into the motor component and are saved with the project.</p>
-            <button type="button" class="btn small" id="tmEx">Use the default data</button>
-            ${m.own_data ? '<button type="button" class="btn small danger" id="tmDel">Remove the loss data of the component</button>' : ""}</div></div>
-          <div class="card"><div class="card-head"><span class="card-title">Temperature limits</span>${helpBtn("Maximum admissible temperatures of this motor (e.g. from its insulation class), °C. Every maximum of the simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots. Empty: no check.")}</div>
-            <div class="form">${[["winding", "Winding"], ["rotor_avg", "Rotor"], ["yoke_avg", "Stator yoke (optional)"], ["outlet_air", "Outlet air (optional)"]].map(([k, l]) =>
-              `<label class="field"><span>${esc(l)} <em>°C</em></span><input type="text" class="num" data-tlim="${k}" value="${esc((m.temp_limits || {})[k] ?? "")}" placeholder="no limit"></label>`).join("")}</div></div>
+            ${m.same.length ? `<div class="kv"><span>Other motors with the same data</span><b>${m.same.length}</b></div>` : ""}</div></div>
+          <div class="card"><div class="card-head"><span class="card-title">Temperature limits</span>${helpBtn("Maximum admissible temperatures of this motor, entered in its form in the power architecture (REQ-THERM-036). Every maximum of the simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots.")}</div>
+            <div class="form">${[["winding", "Winding"], ["rotor_avg", "Rotor"], ["yoke_avg", "Stator yoke"], ["outlet_air", "Outlet air"]].map(([k, l]) =>
+              `<div class="kv"><span>${esc(l)}</span><b>${(m.temp_limits || {})[k] != null ? `${esc(String(m.temp_limits[k]))} °C` : '<span class="muted">no limit</span>'}</b></div>`).join("")}</div></div>
           ${ok ? `<div class="card"><div class="card-head"><span class="card-title">Motor data</span>${helpBtn("Parameters of the loss model of the motor (field-oriented induction motor); the whole set is in the template.")}</div>
             <div class="table-wrap"><table class="table compact"><tbody>${TH_MOTOR.map(([k, l, u]) => `<tr><td>${esc(l)} <span class="muted mono">${esc(k)}</span></td><td class="num mono">${c[k] ?? "—"}</td><td class="muted">${esc(u)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
           <p class="hint"><button type="button" class="linkish" id="tmAdv">Advanced thermal-network settings…</button></p></div>
         <div class="stack">${ok ? `<div class="card"><div class="card-head primary"><span class="card-title">Check of the loss data</span><span class="muted">efficiency along the torque envelope, copper at 120 °C</span><span class="grow"></span>
             <select id="tmPat" aria-label="Pulse pattern">${m.patterns.map((p) => `<option ${p === S.ui.thPat ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>
             <div class="card-body" id="tmCheck"><p class="empty">Calculating…</p></div></div>`
-          : emptyState("Incomplete loss data", "Download the template, fill it with the data of the motor and import it.", "")}</div></div>`;
+          : emptyState("Incomplete loss data", "Load the model of the motor (.simmot) in its form in the power architecture.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>')}</div></div>`;
       $("tmSel").onchange = (ev) => { S.ui.thMotor = ev.target.value; refresh(); };
-      box.querySelectorAll("[data-tlim]").forEach((i) => i.onchange = () => {   // REQ-THERM-026: stored with the motor
-        const v = i.value.trim().replace(",", ".");
-        if (v && !Number.isFinite(Number(v))) { toast("A temperature in °C, or empty", true); return; }
-        const targets = [m.id, ...(S.ui.thSame !== false ? m.same : [])].map(thNode).filter(Boolean);
-        for (const n of targets) {
-          n.params = n.params || {};
-          const L = n.params.temp_limits = { ...(n.params.temp_limits || {}) };
-          if (v) L[i.dataset.tlim] = Number(v); else delete L[i.dataset.tlim];
-          if (!Object.keys(L).length) delete n.params.temp_limits;
-        }
-        markDirty("thermal");
-      });
-      $("tmSame").onchange = (ev) => { S.ui.thSame = ev.target.checked; };
       $("tmAdv").onclick = async () => {
         const v = await modal("Advanced thermal-network settings", `<p>The parameters of the thermal network come preconfigured for the motor and are normally not changed.
           Changing them changes every thermal result of this motor.</p><p class="hint">Defaults: ${esc(info.defaults_origin)}.</p>`, [["cancel", "Cancel", "ghost"], ["go", "Open the advanced settings", "primary"]]);
         if (v === "go") go("thermal.advanced");
       };
-      const ids = () => [m.id, ...(($("tmSame") || {}).checked ? m.same : [])];
-      const store = (data) => {
-        const ids_ = ids();
-        ids_.forEach((id) => { const n = thNode(id); if (n) { n.params.loss_data = data; if (data && data.network) n.params.thermal_network = {}; } });
-        markDirty("thermal");
-        toast(data && data.motor ? `Loss data stored in ${ids_.length} motor${ids_.length === 1 ? "" : "s"}` : "Loss data removed");
-        refresh();
-      };
-      $("tmArch").onclick = () => {                         // REQ-THERM-035: the model is chosen in the architecture
+      $("tmArch").onclick = $("tmArchTop").onclick = () => {   // REQ-THERM-035/036: the motor is defined in the architecture
         go("arch");
         setTimeout(() => { const d = S.ui.diagram; if (d && d.node(m.id)) d.select({ kind: "node", id: m.id }); }, 50);
-      };
-      if ($("tmEx")) $("tmEx").onclick = async () => {
-        const r = await busy("Loading the example…", () => api("/api/thermal/example_data"));
-        if (r) store(r.loss_data);
-      };
-      if ($("tmDel")) $("tmDel").onclick = () => { if (confirm("Remove the loss data of this motor?")) store({}); };
-      $("tmImp").onclick = async () => {
-        const f = await pickFile(".xlsx", true);
-        if (!f) return;
-        const r = await busy("Reading the loss data…", () => api("/api/thermal/motor_import", { name: f.name, data: f.data }));
-        if (r) store(r.loss_data);
       };
       if ($("tmPat")) $("tmPat").onchange = (ev) => { S.ui.thPat = ev.target.value; thCheck(m.id); };
       if (ok) thCheck(m.id);
     });
-    $("tmTpl").onclick = async () => { const b = await busy("Writing the template…", () => api("/api/thermal/motor_template", { project: S.project, motor: S.ui.thMotor })); if (b) download(b, "motor_loss_data.xlsx"); };
   },
 });
 

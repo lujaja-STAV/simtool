@@ -123,6 +123,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - Thermal → Motor data no longer chooses, imports, exports or removes motor models: the model of every motor is
   defined only in its form in the power architecture; the thermal page shows it read-only with «Edit in the power
   architecture» (REQ-THERM-035).
+- Thermal → Motor data is read-only for the motor: the Excel loss-data template, its import, the default data and
+  their removal are gone (the `.simmot` model holds the same data and the thermal network); the temperature limits
+  are entered in the form of the traction motor in the power architecture, shared by the identical motors
+  (REQ-THERM-036).
 - **Unused components removed from the power architecture** (REQ-VEH-051): main circuit breaker (HSCB), fuse,
   disconnector / switch, main contactor, pre-charge contactor, pre-charge block, control unit and energy storage
   (supercapacitors) are no longer in the component palette. None of them changed any result. Projects that still
