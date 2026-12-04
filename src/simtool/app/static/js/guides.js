@@ -322,7 +322,7 @@ const GUIDES = {
   "thermal.motor": {
     intro: "The thermal model of the traction motor needs its loss data, kept in the motor component of the power architecture and saved with the project.",
     steps: [
-      ["Motor thermal model", "Import a model file (.simmot: thermal network and motor data with the harmonic curves) once; it stays in the library of this computer. Choose it for the motor (and the identical ones): its data are copied into the project. «Export this motor's model» writes the file to give to a colleague."],
+      ["Motor thermal model", "The model of each motor is chosen, loaded and exported only in its component form in Vehicle → Power architecture («Load .simmot model» or the library of this computer). Here it is shown read-only; «Edit in the power architecture» opens the motor there."],
       ["Template", "Download the Excel template: the motor parameters (pole pairs, resistances, inductances, magnetising and iron laws, friction, additional losses…) and the harmonic losses per pulse pattern, in traction and in braking."],
       ["Import", "Fill it with the data of the manufacturer and import it; tick the box to give the same data to the identical motors. Without data of its own, a motor uses the defaults."],
       ["Check", "The efficiency map and the losses along the torque envelope show whether the data and the envelope of the motor agree."],
