@@ -20,7 +20,9 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 8
+FORMAT_VERSION = 9
+#: identifier of a project file (REQ-GEN-044), the first key of the file
+PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
             "schematics")
 
@@ -50,6 +52,7 @@ def example_tracks() -> list[dict]:
 
 def empty_project(name: str = "New project", tracks: bool = False) -> dict:
     return {
+        "format": PROJECT_FORMAT,
         "format_version": FORMAT_VERSION,
         "simtool_version": __version__,
         "project": {"name": name, "author": "", "description": ""},
@@ -273,12 +276,25 @@ def _migrate_7(d: dict, notes: list) -> dict:
     return out
 
 
-MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7}
+def _migrate_8(d: dict, notes: list) -> dict:
+    """Format 8 → 9: the project file starts with its identifier, ``format: simtool-project`` (REQ-GEN-044), so that a
+    renamed file or a file of another type is recognised from its content."""
+    out = {"format": PROJECT_FORMAT}
+    out.update({k: copy.deepcopy(v) for k, v in d.items() if k != "format"})
+    return out
+
+
+MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
+              8: _migrate_8}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:
     if not isinstance(d, dict):
         raise ValueError("The file does not contain a project")
+    from .filetypes import detect, expect
+    found = detect(d)                          # REQ-GEN-044: a motor, battery or strategy file is named as such;
+    if found not in (None, "project") or (found is None and d.get("format")):   # old files without keys are accepted
+        expect(d, "project")
     v = int(d.get("format_version") or 1)
     if v > FORMAT_VERSION:
         raise ValueError(f"The project was saved with a newer simtool (format {v}); this version reads up to "
@@ -396,6 +412,7 @@ def normalize(d: dict) -> dict:
     notes = list(notes) + sync_identical(out)
     out["format_version"] = FORMAT_VERSION
     out["simtool_version"] = __version__
+    out = {"format": PROJECT_FORMAT, **{k: v for k, v in out.items() if k != "format"}}     # identifier first (REQ-GEN-044)
     if notes:
         out["_migration_notes"] = notes
     return out

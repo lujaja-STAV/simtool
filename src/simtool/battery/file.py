@@ -261,6 +261,8 @@ def _state_problems(m: dict) -> list[str]:
 def parse(data: bytes | str, filename: str = "model.yaml") -> dict:
     """The model of a file, checked completely; one ``ValueError`` listing every problem found."""
     m = strictyaml.load(data, filename)
+    from ..core.filetypes import refuse_other
+    refuse_other(m, "battery", filename)               # REQ-GEN-044: a motor or strategy file says so
     problems = check(m)
     if problems:
         raise ValueError(f"«{filename}» cannot be loaded:\n- " + "\n- ".join(problems))

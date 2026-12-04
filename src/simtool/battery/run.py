@@ -81,7 +81,7 @@ def available_power(project: dict, battery_nodes, charge: bool = False) -> tuple
         p = {k: v for k, v in (n.get("params") or {}).items()}
         model = p.get("model")
         if not model:
-            problems.append(f"{name}: no battery model loaded (use «Load .yaml model»)")
+            problems.append(f"{name}: no battery model loaded (use «Load .simbat model»)")
             continue
         try:
             esc, problem = esc_of(project, n)
@@ -188,7 +188,7 @@ def of_case(project: dict, res: dict, case: dict | None = None, cap=None) -> tup
         name = n.get("name") or n.get("id")
         model = p.get("model")
         if not model:
-            out.append({"node": n.get("id"), "name": name, "error": "No battery model loaded: use «Load .yaml model»"})
+            out.append({"node": n.get("id"), "name": name, "error": "No battery model loaded: use «Load .simbat model»"})
             continue
         esc, problem = esc_of(project, n)
         if problem:

@@ -39,11 +39,12 @@ class _DesktopApi:
 
     def pick_project_open(self):
         """Native dialog to open a project file; its path is kept so Save writes back to it (REQ-GEN-036)."""
-        return self._dialog("OPEN", file_types=("simtool projects (*.yaml;*.yml)", "All files (*.*)"))
+        return self._dialog("OPEN", file_types=("simtool projects (*.simtool;*.yaml;*.yml)", "All files (*.*)"))
 
-    def pick_project_save(self, name="project.yaml", folder=""):
-        """Native «Save as» dialog; returns the chosen path (REQ-GEN-036)."""
-        kw = {"save_filename": name or "project.yaml", "file_types": ("simtool projects (*.yaml;*.yml)",)}
+    def pick_project_save(self, name="project.simtool", folder=""):
+        """Native «Save as» dialog; returns the chosen path (REQ-GEN-036). New files get .simtool (REQ-GEN-044)."""
+        from .core.filetypes import with_ext
+        kw = {"save_filename": with_ext(name or "project", "project"), "file_types": ("simtool projects (*.simtool)", "All files (*.*)")}
         if folder:
             kw["directory"] = folder
         return self._dialog("SAVE", **kw)

@@ -288,6 +288,11 @@ def parse(text: str | bytes) -> dict:
         d = yaml.load(text, Loader=_Loader)
     except yaml.YAMLError as exc:
         raise StrategyError([f"YAML: {str(exc).splitlines()[0] if str(exc) else exc}"]) from None
+    from ..core.filetypes import refuse_other
+    try:
+        refuse_other(d, "strategy")                    # REQ-GEN-044: a motor or battery file says so
+    except ValueError as exc:
+        raise StrategyError([str(exc)]) from None
     return check(d)
 
 

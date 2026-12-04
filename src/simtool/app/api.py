@@ -22,6 +22,7 @@ from ..auxiliaries import report as aux_report
 from ..auxiliaries import sync_buses
 from ..core import figstyle, xlsx
 from ..core.arrange import arrange
+from ..core.filetypes import KINDS, accept, files_in, with_ext
 from . import branding
 from ..core.library import library as _library
 from ..core.project import FORMAT_VERSION, empty_project, normalize
@@ -109,7 +110,8 @@ MODULES = [
 
 def info() -> dict:
     return {"version": __version__, "format_version": FORMAT_VERSION, "modules": MODULES,
-            "examples": [{"name": p.stem.replace("_", " "), "file": p.name} for p in sorted(EXAMPLES.glob("*.yaml"))]}
+            "examples": [{"name": p.stem.replace("_", " "), "file": p.name} for p in files_in(EXAMPLES, "project")],
+            "file_types": {k: {"ext": v[0], "accept": accept(k), "label": v[2]} for k, v in KINDS.items()}}
 
 
 def library() -> dict:
@@ -146,7 +148,7 @@ def load_example(file: str) -> dict:
     p = EXAMPLES / Path(file).name
     if not p.is_file():
         raise UserError(f"Example {file} does not exist")
-    return {**_opened(yaml.safe_load(p.read_text(encoding="utf-8"))), "filename": p.name}
+    return {**_opened(yaml.safe_load(p.read_text(encoding="utf-8"))), "filename": with_ext(p.name, "project")}
 
 
 def parse_yaml(text: str) -> dict:
@@ -665,7 +667,7 @@ def harm_export_zip(project: dict) -> bytes:
         res = _user(run_network, net, cfg)
         out = Path(tmp) / "results"
         write_outputs(res, cfg, out, plots=True)
-        (out / "project.yaml").write_text(dump_yaml(project), encoding="utf-8")
+        (out / "project.simtool").write_text(dump_yaml(project), encoding="utf-8")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for p in sorted(out.iterdir()):
@@ -1765,7 +1767,7 @@ def motor_model_check(loss_data: dict | None) -> dict:
     the data stored in the component (empty list: usable)."""
     from ..thermal.losses import check
     if not loss_data or not loss_data.get("motor"):
-        return {"info": None, "problems": ["No motor model loaded: use «Load .yaml model»"]}
+        return {"info": None, "problems": ["No motor model loaded: use «Load .simmot model»"]}
     return {"info": {"model": loss_data.get("model") or "", "source": loss_data.get("source") or "",
                      "patterns": list((loss_data.get("harmonic") or {}).keys()),
                      "pole_pairs": (loss_data["motor"] or {}).get("ZP"), "n_max_rpm": (loss_data.get("network") or {}).get("n_max")},
@@ -1943,7 +1945,7 @@ def battery_check(model: dict | None, params: dict | None = None) -> dict:
     """What the form of a traction battery shows: size of one pack, and every missing or wrong input (REQ-VEH-042/043)."""
     from ..battery import check, describe_cooling, pack_info, settings
     if not model:
-        return {"info": None, "problems": ["No battery model loaded: use «Load .yaml model»"]}
+        return {"info": None, "problems": ["No battery model loaded: use «Load .simbat model»"]}
     bad = check(model)
     if bad:
         return {"info": None, "problems": bad}

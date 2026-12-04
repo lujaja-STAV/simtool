@@ -534,7 +534,7 @@ function perfRevisionsBind(el) {
 
 /* Where the revisions are kept (REQ-PERF-050): next to the project file when its path is known (own window), else
    in the user folder under the name of the project file (browser: only a file handle). */
-function revPath() { return S.path || (S.handle || S.savedAt ? `user:${S.filename || "project.yaml"}` : null); }
+function revPath() { return S.path || (S.handle || S.savedAt ? `user:${S.filename || "project.simtool"}` : null); }
 
 /* Excel files added to a revision (REQ-PERF-053): none by default, the last choice remembered on this computer. */
 function revFiles() { try { return JSON.parse(localStorage.getItem("simtool.revFiles") || "[]"); } catch (_) { return []; } }

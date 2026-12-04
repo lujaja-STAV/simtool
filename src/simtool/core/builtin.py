@@ -32,7 +32,15 @@ def family_dir(family: str) -> Path | None:
     return d if d is not None and d.is_dir() else None
 
 
+#: kind of the model files of each family (REQ-GEN-044: their own extension, or .yaml/.yml of earlier versions)
+FAMILY_KIND = {"battery_models": "battery", "thermal_models": "motor"}
+
+
 def files(family: str) -> list[Path]:
-    """The built-in model files of a family (``*.yaml``, also in sub-folders), sorted."""
+    """The built-in model files of a family (own extension or ``*.yaml``/``*.yml``, also in sub-folders), sorted."""
+    from .filetypes import files_in
     d = family_dir(family)
-    return sorted(d.rglob("*.yaml")) if d else []
+    kind = FAMILY_KIND.get(family)
+    if not d:
+        return []
+    return files_in(d, kind, recursive=True) if kind else sorted(d.rglob("*.yaml"))

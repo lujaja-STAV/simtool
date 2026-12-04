@@ -1,4 +1,4 @@
-/* Traction battery (REQ-VEH-040…044): the form of the component in the architecture (Load .yaml model, user inputs,
+/* Traction battery (REQ-VEH-040…044): the form of the component in the architecture (Load .simbat model, user inputs,
    cooling) and its results under every Performance case. The model is copied into the component (params.model). */
 
 const BAT_SECTIONS = ["Battery", "Duty", "Connection", "Cooling"];
@@ -37,11 +37,11 @@ function batField(t, n, key) {
 function batFormHtml(n, t) {
   const m = batModel(n), P = n.params, lib = (S.cache["bat.library"] || {}).data || [];
   const states = m ? ["BOL", ...Object.keys(m.states || {})] : ["BOL"];
-  const modelBox = `<fieldset><legend>Model ${helpBtn("The model file (cell or pack, format simtool-battery-1) is copied into this component, so the project opens on any computer without the file. It is checked completely before anything changes; a file with any problem changes nothing.")}</legend>
+  const modelBox = `<fieldset><legend>Model ${helpBtn("The model file (.simbat: cell or pack, format simtool-battery-1; .yaml files of earlier versions are accepted) is copied into this component, so the project opens on any computer without the file. It is checked completely before anything changes; a file with any problem changes nothing.")}</legend>
     ${m ? `<div class="kv-list"><div class="kv"><span>Name</span><b>${esc(m.name)}</b></div><div class="kv"><span>Kind</span><b>${esc(m.kind)}</b></div>
         <div class="kv"><span>Ageing states</span><b>${esc(states.join(", "))}</b></div><div id="batSize"></div></div>`
       : '<p class="hint bad">No model loaded: the Performance cases will report it.</p>'}
-    <div class="row"><button type="button" class="btn small primary" data-bat="load">Load .yaml model</button>
+    <div class="row"><button type="button" class="btn small primary" data-bat="load">Load .simbat model</button>
       ${m ? '<button type="button" class="btn small" data-bat="export">Export…</button><button type="button" class="btn small danger" data-bat="remove">Remove</button>' : ""}</div>
     ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-bat="lib"><option value="">—</option>${lib.map((x, i) =>
       `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && m.name) ? "selected" : ""}>${esc(x.name)}${x.kind ? ` (${esc(x.kind)})` : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}</fieldset>`;
@@ -104,9 +104,9 @@ function batBind(box, n, t, d, types) {
       take(r);
     } catch (e) { $("busy").hidden = true; await problem(e); }
   };
-  box.querySelector('[data-bat="load"]').onclick = async () => { const f = await pickFile(".yaml,.yml", true); if (f) load(f.name, f.data); };
+  box.querySelector('[data-bat="load"]').onclick = async () => { const f = await pickFile(ftAccept("battery"), true); if (f) load(f.name, f.data); };
   const ex = box.querySelector('[data-bat="export"]');
-  if (ex) ex.onclick = async () => { const b = await busy("Writing the model…", () => api("/api/battery/export", { model: batModel(n) })); if (b) download(b, `${(batModel(n).name || "battery").replace(/[^A-Za-z0-9_.-]+/g, "_")}.yaml`); };
+  if (ex) ex.onclick = async () => { const b = await busy("Writing the model…", () => api("/api/battery/export", { model: batModel(n) })); if (b) download(b, ftName((batModel(n).name || "battery").replace(/[^A-Za-z0-9_.-]+/g, "_"), "battery")); };
   const rm = box.querySelector('[data-bat="remove"]');
   if (rm) rm.onclick = () => { if (!confirm(`Remove the model from ${n.name}? The library of this computer keeps it.`)) return; n.params.model = null; n.params.state = "BOL"; done("Model removed"); };
   const sel = box.querySelector('select[data-bat="lib"]');

@@ -112,7 +112,7 @@ page("welcome", {
         <h1>${esc(name)}</h1><p class="welcome-ver">Version ${esc(S.info.version)}</p>
         <p class="welcome-sub">Electrical modelling of railway vehicles: one vehicle model, every analysis.</p>
         <div class="welcome-actions">
-          <button type="button" class="welcome-btn primary" data-act="open"><b>Open existing project</b><span>A project file (.yaml) on this computer</span></button>
+          <button type="button" class="welcome-btn primary" data-act="open"><b>Open existing project</b><span>A project file (.simtool, or .yaml of earlier versions) on this computer</span></button>
           <button type="button" class="welcome-btn" data-act="example"><b>Open example project</b><span>A complete invented vehicle to try every module</span></button>
           <button type="button" class="welcome-btn" data-act="new"><b>Create new project</b><span>Start from an empty vehicle</span></button>
         </div>

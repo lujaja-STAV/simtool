@@ -242,7 +242,7 @@ def test_project_of_format_7_opens_in_format_8():
     old = yaml.safe_load((DATA / "project_format7.yaml").read_text(encoding="utf-8"))
     assert old["format_version"] == 7
     p = normalize(copy.deepcopy(old))
-    assert p["format_version"] == FORMAT_VERSION == 8
+    assert p["format_version"] == FORMAT_VERSION and FORMAT_VERSION >= 8
     rot = {n["type"]: n.get("rotation") for n in p["architecture"]["nodes"] if n["type"] in ("esc", "traction_battery")}
     assert rot == {"esc": 180, "traction_battery": 180}                   # ports swapped: drawn as before
     assert {c["power_source"] for c in p["performance"]["cases"]} == {"hybrid"}

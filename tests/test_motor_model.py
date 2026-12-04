@@ -121,7 +121,7 @@ def test_load_into_the_component_export_and_load_again(user):
     assert api.motor_model_check(node["params"]["loss_data"])["problems"] == []
     info = api.motor_model_check(node["params"]["loss_data"])["info"]
     assert info["model"] == "Motor Z" and info["patterns"] == list(defaults.HARMONIC) and info["pole_pairs"] == 2.0
-    for f in (user / "thermal_models").glob("*.yaml"):
+    for f in (user / "thermal_models").glob("*.simmot"):                         # REQ-GEN-044: written as .simmot
         f.unlink()
     exported = api.thermal_model_export(p, node["id"])
     again = api.thermal_library_import("back.yaml", b64(exported))

@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 
 from ..core import builtin
+from ..core.filetypes import ext, files_in
 from . import defaults as dflt
 from . import modelfile
 from .losses import check  # noqa: F401  (kept: other modules import it from here)
@@ -59,13 +60,14 @@ def to_yaml(model: dict, only: list[str] | None = None) -> str:
     """The file of a model. ``only``: the network keys to write (those the original file gave: nothing is invented)."""
     m = {**model["motor"], "harmonic": model["harmonic"]}
     net = model["network"] if only is None else {k: v for k, v in model["network"].items() if k in only}
-    return yaml.safe_dump({"name": model["name"], "network": net, "motor": m}, sort_keys=False, allow_unicode=True)
+    return yaml.safe_dump({"format": modelfile.FORMAT, "name": model["name"], "network": net, "motor": m},
+                          sort_keys=False, allow_unicode=True)
 
 
 def _entries() -> list[dict]:
     """Every model file: those of the user folder, then the built-in ones (REQ-VEH-047) whose name is not taken."""
     out, names = [], set()
-    own = sorted(lib_dir().glob("*.yaml")) if lib_dir().is_dir() else []
+    own = files_in(lib_dir(), "motor")                 # .simmot and the .yaml of earlier versions (REQ-GEN-044)
     for builtin_, files in ((False, own), (True, builtin.files(FAMILY))):
         for f in files:
             try:
@@ -93,12 +95,15 @@ def save(model: dict, replace: bool = False, network_given: list[str] | None = N
     if same is not None and not replace:
         raise Exists(model["name"])
     lib_dir().mkdir(parents=True, exist_ok=True)
-    target = same["file"] if same else lib_dir() / f"{_slug(model['name'])}.yaml"
-    if same is None and target.exists():
+    old = same["file"] if same else None
+    target = old.with_suffix(ext("motor")) if old is not None else lib_dir() / f"{_slug(model['name'])}{ext('motor')}"
+    if target.exists() and target != old:
         raise ValueError(f"The file name «{target.name}» is already used by another model of the library")
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(to_yaml(model, network_given), encoding="utf-8")
     os.replace(tmp, target)
+    if old is not None and old != target:              # a .yaml of an earlier version replaced: written as .simmot
+        old.unlink(missing_ok=True)
     return target
 
 

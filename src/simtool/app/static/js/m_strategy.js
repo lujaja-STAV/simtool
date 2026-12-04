@@ -69,7 +69,7 @@ page("veh.energy", {
     if (S.ui.stSel === undefined || S.ui.stSel >= ss.length) S.ui.stSel = ss.length ? 0 : -1;
     const sel = ss[S.ui.stSel];
     el.innerHTML = pageHead("Energy management", "State machines of the vehicle control unit: how the line and the battery share the demand. Each simulation case chooses one.",
-      `<button type="button" class="btn" id="stNew">New from the example</button><button type="button" class="btn" id="stImp">Import .yaml</button>`) +
+      `<button type="button" class="btn" id="stNew">New from the example</button><button type="button" class="btn" id="stImp">Import .simsys</button>`) +
       (ss.length ? "" : '<div class="banner">No strategy yet. Start from the example or import a file (format simtool-strategy-1, see the guide).</div>') + `
       <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>Strategy</th><th class="num">States</th><th class="num">Transitions</th><th>SysFD document</th><th>Used by the cases</th><th></th></tr></thead><tbody>
       ${ss.map((s, i) => `<tr class="${i === S.ui.stSel ? "sel" : ""}" data-strow="${i}"><td><b>${esc(s.name)}</b></td><td class="num">${Object.keys(s.states || {}).length}</td><td class="num">${(s.transitions || []).length}</td>
@@ -92,7 +92,7 @@ page("veh.energy", {
       markDirty("perf"); refresh(); toast(`Strategy «${s.name}» added`);
     };
     $("stNew").onclick = async () => add(await busy("Reading the example…", () => api("/api/strategy/example")));
-    $("stImp").onclick = async () => { const f = await pickFile(".yaml,.yml", true); if (f) add(await busy("Checking the file…", () => api("/api/strategy/import", { data: f.data }))); };
+    $("stImp").onclick = async () => { const f = await pickFile(ftAccept("strategy"), true); if (f) add(await busy("Checking the file…", () => api("/api/strategy/import", { data: f.data }))); };
     el.querySelectorAll("[data-stdup]").forEach((b) => b.onclick = () => {
       const s = clone(ss[Number(b.dataset.stdup)]);
       let n = 2; const base = s.name + " (copy)"; s.name = base;
@@ -124,7 +124,7 @@ async function stDetail(s) {
       <div class="card"><div class="card-head"><span class="card-title">${esc(s.name)}</span><span class="muted">${esc(s.description || "")}</span></div>
         <div class="card-body">${stDiagram(s)}<p class="hint">● initial state · red arrows: transitions with priority (protections) · hover a state or an arrow for its SysFD reference and condition.</p></div></div>
       <div class="card"><div class="card-head"><span class="card-title">Definition (YAML)</span><span class="grow"></span>
-          <button type="button" class="btn small" id="stExp">Export .yaml</button></div>
+          <button type="button" class="btn small" id="stExp">Export .simsys</button></div>
         <div class="card-body"><textarea id="stText" rows="22" spellcheck="false" aria-label="Strategy as YAML">${esc(S.ui.stText)}</textarea>
           <div class="row"><button type="button" class="btn primary small" id="stApply">Check and apply</button><button type="button" class="btn small" id="stUndo">Discard the changes</button>
           <span class="hint">Nothing changes until the whole text is valid.</span></div>
@@ -155,12 +155,12 @@ async function stDetail(s) {
       markDirty("perf"); refresh(); toast("Strategy checked and applied");
     };
     const dl = async (path, ext, what) => { const b = await busy(`Writing ${what}…`, () => api(path, { strategy: s })); if (b) download(b, stFile(s, ext)); };
-    $("stExp").onclick = () => dl("/api/strategy/export", ".yaml", "the file");
+    $("stExp").onclick = () => dl("/api/strategy/export", ".simsys", "the file");
     $("stReqMd").onclick = () => dl("/api/strategy/requirements_md", "_requirements.md", "the requirements");
     $("stReqCsv").onclick = () => dl("/api/strategy/requirements_csv", "_requirements.csv", "the requirements");
 }
 
-async function stYaml(s) {        // text of a stored strategy (written by the server, the same as «Export .yaml»)
+async function stYaml(s) {        // text of a stored strategy (written by the server, the same as «Export .simsys»)
   const b = await api("/api/strategy/export", { strategy: s });
   return b.text();
 }

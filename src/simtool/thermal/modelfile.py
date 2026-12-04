@@ -2,6 +2,7 @@
 
 The file is the one of the local defaults (Appendix A of ``docs/requirements/thermal.md``)::
 
+    format: simtool-motor-1            # identifier (REQ-GEN-044); files of earlier versions without it are accepted
     name: Motor X                      # optional (default: the file name)
     network: {n_max: …, C_WS: …, …}    # A.5; the keys not given take the generic values (and are reported)
     motor:                             # A.6: every key of ``defaults.MOTOR`` is mandatory
@@ -20,7 +21,8 @@ from pathlib import Path
 from ..core import strictyaml
 from . import defaults as dflt
 
-_TOP = ("name", "network", "motor")
+_TOP = ("format", "name", "network", "motor")
+FORMAT = "simtool-motor-1"
 _FRACTIONS = ("PHI", "KB", "K_HR", "K_FT", "K_FI", "K_RX")          # shares: 0…1
 _POSITIVE_MOTOR = ("ZP", "RS_150", "RR_150", "LH", "LSIG_R", "PSIH_REF", "PSIH_WP", "F_REF", "N_REF", "I_WP", "U_TRAC")
 
@@ -69,6 +71,8 @@ def check(d, filename: str = "model.yaml") -> tuple[list[str], dict | None]:
 
     if not isinstance(d, dict):
         return ["the file is not a motor thermal model (the sections «network» and «motor» are expected)"], None
+    if "format" in d and d["format"] != FORMAT:
+        E.append(f"format = «{d['format']}»: {FORMAT} is expected")
     E.extend(f"file: unknown key «{k}» (allowed: {', '.join(_TOP)})" for k in d if k not in _TOP)
     name = d.get("name")
     if name is not None and (not isinstance(name, (str, int, float)) or isinstance(name, bool) or not str(name).strip()):
@@ -158,7 +162,10 @@ def _harmonic(harm, E, num) -> dict:
 
 def parse(data: bytes | str, filename: str = "model.yaml") -> dict:
     """The model of a file, checked completely; one ``ValueError`` listing every problem found."""
-    problems, model = check(strictyaml.load(data, filename), filename)
+    d = strictyaml.load(data, filename)
+    from ..core.filetypes import refuse_other
+    refuse_other(d, "motor", filename)                 # REQ-GEN-044: a battery or strategy file says so
+    problems, model = check(d, filename)
     if problems:
         raise ValueError(f"«{filename}» cannot be loaded:\n- " + "\n- ".join(problems))
     return model

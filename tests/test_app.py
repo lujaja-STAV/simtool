@@ -147,7 +147,7 @@ def test_yaml_roundtrip(project):
 
 def test_harmonics_zip(project):
     z = zipfile.ZipFile(io.BytesIO(api.harm_export_zip(project)))
-    assert {"summary.txt", "harmonics.csv", "results.mat", "project.yaml"} <= set(z.namelist())
+    assert {"summary.txt", "harmonics.csv", "results.mat", "project.simtool"} <= set(z.namelist())
 
 
 def test_http_server(project):
@@ -445,7 +445,7 @@ def test_format_6_opens_with_empty_device_tags():
     old = yaml.safe_load((Path(__file__).parent / "data" / "project_format6.yaml").read_text(encoding="utf-8"))
     assert old["format_version"] == 6 and old["architecture"]["nodes"] and not any("tags" in n for n in old["architecture"]["nodes"])
     p = normalize(old)
-    assert p["format_version"] == FORMAT_VERSION == 8
+    assert p["format_version"] == FORMAT_VERSION == 9
     assert all(n["tags"] == [] for n in p["architecture"]["nodes"])
     p["architecture"]["nodes"][0]["tags"] = ["-QB1", "-A01"]
     again, _ = migrate(yaml.safe_load(yaml.safe_dump(p)))

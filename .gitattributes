@@ -2,6 +2,12 @@
 # Text files are checked out with LF too, so diffs never show whole files changed by CRLF/LF.
 * text=auto eol=lf
 
+# simtool files are YAML inside (REQ-GEN-044): shown and highlighted as YAML on GitHub
+*.simtool text eol=lf linguist-language=YAML
+*.simmot text eol=lf linguist-language=YAML
+*.simbat text eol=lf linguist-language=YAML
+*.simsys text eol=lf linguist-language=YAML
+
 # Windows batch files need CRLF to run reliably in cmd.exe
 *.bat text eol=crlf
 *.cmd text eol=crlf

@@ -32,8 +32,8 @@ DEST = ROOT / "packaging" / "library"
 
 #: family folder of the workspace → (where its model files are, folder in the executable, loader name)
 FAMILIES = {
-    "Traction Batteries": ("models", "battery_models", "battery"),         # models/**/*.yaml (cells and packs)
-    "Traction Motors": (None, "thermal_models", "motor"),                  # <motor>/<motor>.yaml, folders with "_" skipped
+    "Traction Batteries": ("models", "battery_models", "battery"),         # models/**/*.simbat or *.yaml (cells and packs)
+    "Traction Motors": (None, "thermal_models", "motor"),                  # <motor>/<motor>.simmot or .yaml, "_" folders skipped
 }
 
 
@@ -46,11 +46,12 @@ def sources(models: Path) -> list[tuple[str, Path, Path]]:
     """(loader, file, relative destination) of every model file of the workspace."""
     out = []
     bat = models / "Traction Batteries" / "models"
-    for f in sorted(bat.rglob("*.yaml")) if bat.is_dir() else []:
+    from simtool.core.filetypes import files_in, suffixes
+    for f in files_in(bat, "battery", recursive=True):                   # REQ-GEN-044: either extension
         out.append(("battery", f, Path("battery_models") / f.relative_to(bat)))
     mot = models / "Traction Motors"
     for d in sorted(mot.iterdir()) if mot.is_dir() else []:
-        f = d / f"{d.name}.yaml"
+        f = next((d / f"{d.name}{s}" for s in suffixes("motor") if (d / f"{d.name}{s}").is_file()), d / f"{d.name}.simmot")
         if d.is_dir() and not d.name.startswith(("_", ".")):
             out.append(("motor", f, Path("thermal_models") / f.name))            # a missing file is reported by check()
     return out

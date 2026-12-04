@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Own file extensions** (REQ-GEN-044): `.simtool` project (self-contained: every model copied in), `.simmot` traction
+  motor model, `.simbat` traction battery model, `.simsys` energy strategy. Every file starts with its identifier
+  (`format: simtool-project`, `simtool-motor-1`, `simtool-battery-1`, `simtool-strategy-1`) and the type is checked
+  from the content: a file of another type gives one error naming both types. Dialogs filter by the extension
+  (`.yaml`/`.yml` of earlier versions still accepted); new files, exports and library copies get the new extension.
+  Project file format 9. YAML highlighting on GitHub (`.gitattributes`) and in VS Code (`.vscode/settings.json`).
 - **Diesel gensets** (REQ-VEH-055…057): new components *Diesel engine* (table of notches: speed, power at the shaft and
   fuel; notch 0 = idle), *Traction generator* (rated power, fixed efficiency) and *Generator converter* (AC/DC,
   efficiency and rating), always chained engine → generator → converter → DC link; the vehicle check reports an

@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from ..core import builtin
+from ..core.filetypes import ext, files_in
 from . import file as bfile
 from .model import states_of
 
@@ -36,7 +37,7 @@ FAMILY = "battery_models"
 
 def _files(with_builtin: bool = True) -> list[Path]:
     """The model files: those of the user folder, then the built-in ones of the executable (REQ-VEH-047)."""
-    own = sorted(lib_dir().glob("*.yaml")) if lib_dir().is_dir() else []
+    own = files_in(lib_dir(), "battery")               # .simbat and the .yaml of earlier versions (REQ-GEN-044)
     return own + (builtin.files(FAMILY) if with_builtin else [])
 
 
@@ -80,12 +81,14 @@ def save(model: dict, replace: bool = False) -> Path:
     if same is not None and not replace:
         raise Exists(model["name"])
     lib_dir().mkdir(parents=True, exist_ok=True)
-    target = same or lib_dir() / f"{_slug(model['name'])}.yaml"
-    if same is None and target.exists():
+    target = same.with_suffix(ext("battery")) if same is not None else lib_dir() / f"{_slug(model['name'])}{ext('battery')}"
+    if target.exists() and target != same:
         raise ValueError(f"The file name «{target.name}» is already used by another model of the library")
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(bfile.to_yaml(model), encoding="utf-8")
     os.replace(tmp, target)                                      # whole or nothing
+    if same is not None and same != target:                      # a .yaml of an earlier version: now .simbat
+        same.unlink(missing_ok=True)
     return target
 
 

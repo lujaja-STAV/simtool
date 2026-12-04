@@ -1,0 +1,8 @@
+{
+  "files.associations": {
+    "*.simtool": "yaml",
+    "*.simmot": "yaml",
+    "*.simbat": "yaml",
+    "*.simsys": "yaml"
+  }
+}

@@ -1,4 +1,4 @@
-/* Traction motor model (REQ-VEH-046, REQ-VEH-047): «Load .yaml model» in the form of the motor component, like the traction
+/* Traction motor model (REQ-VEH-046, REQ-VEH-047): «Load .simmot model» in the form of the motor component, like the traction
    battery (m_battery.js). The model (thermal network A.5, motor data and harmonic curves A.6) is copied into the component
    (params.loss_data, params.thermal_network = overrides), so the project opens on any computer without the file. */
 
@@ -11,7 +11,7 @@ function motFormHtml(n) {
         <div class="kv"><span>Pulse patterns</span><b>${esc(Object.keys(m.harmonic || {}).join(", ") || "—")}</b></div>
         <div class="kv"><span>Pole pairs</span><b>${esc(String((m.motor || {}).ZP ?? "—"))}</b></div></div>`
       : '<p class="hint bad">No model loaded: the thermal validation uses the generic data until one is loaded.</p>'}
-    <div class="row"><button type="button" class="btn small primary" data-mot="load">Load .yaml model</button>
+    <div class="row"><button type="button" class="btn small primary" data-mot="load">Load .simmot model</button>
       ${m ? '<button type="button" class="btn small" data-mot="export">Export…</button><button type="button" class="btn small danger" data-mot="remove">Remove</button>' : ""}</div>
     ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x, i) =>
       `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && (m.model || m.source)) ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
@@ -56,11 +56,11 @@ function motBind(box, n, t, d, types) {
       take(r);
     } catch (e) { $("busy").hidden = true; await problem(e); }
   };
-  box.querySelector('[data-mot="load"]').onclick = async () => { const f = await pickFile(".yaml,.yml", true); if (f) load(f.name, f.data); };
+  box.querySelector('[data-mot="load"]').onclick = async () => { const f = await pickFile(ftAccept("motor"), true); if (f) load(f.name, f.data); };
   const ex = box.querySelector('[data-mot="export"]');
   if (ex) ex.onclick = async () => {
     const b = await busy("Writing the model…", () => api("/api/thermal/model_export", { project: S.project, motor: n.id }));
-    if (b) download(b, `${(motData(n).model || n.name || "motor").replace(/[^A-Za-z0-9_.-]+/g, "_")}.yaml`);
+    if (b) download(b, ftName((motData(n).model || n.name || "motor").replace(/[^A-Za-z0-9_.-]+/g, "_"), "motor"));
   };
   const rm = box.querySelector('[data-mot="remove"]');
   if (rm) rm.onclick = () => {

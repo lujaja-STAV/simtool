@@ -418,7 +418,7 @@ def test_project_of_format_4_opens_in_the_current_format():
     assert d["format_version"] == 4
     o = api.open_project(raw)
     p = o["project"]
-    assert p["format_version"] == FORMAT_VERSION == 8
+    assert p["format_version"] == FORMAT_VERSION == 9
     assert all("contacts" not in s for s in p["schematics"]["scenarios"]) and "ampacity_A" not in p["schematics"]
     assert p["schematics"]["corrections"] == [] and p["thermal"]["ambient_C"] == 25.0
     assert p["thermal"]["step_s"] == 2.0 and set(p["thermal"]["initial_C"]) == {"winding", "yoke", "rotor"}
@@ -477,7 +477,7 @@ def test_motor_thermal_model_library(tmp_path, monkeypatch):
                            "motor": {**defaults.MOTOR, "ZP": 3.0, "harmonic": copy.deepcopy(defaults.HARMONIC)}})
     r = api.thermal_library_import("motor_z.yaml", base64.b64encode(text.encode()).decode())
     assert r["name"] == "Motor Z" and [m["name"] for m in r["library"]] == ["Motor Z"]
-    assert (tmp_path / "thermal_models" / "Motor_Z.yaml").is_file()
+    assert (tmp_path / "thermal_models" / "Motor_Z.simmot").is_file()
     p = _project()
     node = run.motor_node(p)
     node["params"]["loss_data"] = r["loss_data"]

@@ -41,7 +41,7 @@ page("thermal.motor", {
           <div class="card"><div class="card-head primary"><span class="card-title">Motor thermal model</span>${helpBtn("A motor thermal model is a YAML file with the whole model of one traction motor: thermal network and motor data with the harmonic curves. Import it once: it stays in the library of this computer (user folder, never in the repository). Choose it for the motor: its data are copied into the project, so the project opens with them anywhere.")}</div><div class="form">
             <label class="field"><span>Model of this motor</span><select id="tmLib"><option value="">${m.model ? "" : "— (defaults or imported Excel)"}</option>${lib.filter((x) => !x.error).map((x) => `<option value="${esc(x.name)}" ${x.name === m.model ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}</option>`).join("")}${m.model && !lib.some((x) => x.name === m.model) ? `<option value="${esc(m.model)}" selected>${esc(m.model)} (in the project only)</option>` : ""}</select></label>
             ${lib.filter((x) => x.error).map((x) => `<div class="banner error">${esc(x.file)}: ${esc(x.error)}</div>`).join("")}
-            <div class="row"><button type="button" class="btn small primary" id="tmLibImp">Import model (.yaml)…</button><button type="button" class="btn small" id="tmLibExp">Export this motor's model</button>
+            <div class="row"><button type="button" class="btn small primary" id="tmLibImp">Import model (.simmot)…</button><button type="button" class="btn small" id="tmLibExp">Export this motor's model</button>
               ${lib.some((x) => x.name === m.model && !x.builtin) ? '<button type="button" class="btn small danger" id="tmLibDel">Remove from the library</button>' : ""}</div>
             <p class="hint">${lib.length} model${lib.length === 1 ? "" : "s"} in the library of this computer.</p></div></div>
           <div class="card"><div class="card-head"><span class="card-title">Motor</span></div><div class="form">
@@ -98,7 +98,7 @@ page("thermal.motor", {
         if (r) store(r.loss_data);
       };
       $("tmLibImp").onclick = async () => {
-        const f = await pickFile(".yaml,.yml", true);
+        const f = await pickFile(ftAccept("motor"), true);
         if (!f) return;
         let r = await busy("Importing the model…", () => api("/api/thermal/library_import", { name: f.name, data: f.data }));
         if (r && r.exists) {                                  // REQ-VEH-046: ask before replacing a model of the library
@@ -110,7 +110,7 @@ page("thermal.motor", {
           store(r.loss_data);
         } else refresh();
       };
-      $("tmLibExp").onclick = async () => { const b = await busy("Writing the model…", () => api("/api/thermal/model_export", { project: S.project, motor: m.id })); if (b) download(b, `${(m.model || m.name).replace(/[^A-Za-z0-9_.-]+/g, "_")}.yaml`); };
+      $("tmLibExp").onclick = async () => { const b = await busy("Writing the model…", () => api("/api/thermal/model_export", { project: S.project, motor: m.id })); if (b) download(b, ftName((m.model || m.name).replace(/[^A-Za-z0-9_.-]+/g, "_"), "motor")); };
       if ($("tmLibDel")) $("tmLibDel").onclick = async () => {
         if (!confirm(`Remove «${m.model}» from the library of this computer? The projects that use it keep their copy.`)) return;
         if (await busy("Removing…", () => api("/api/thermal/library_delete", { name: m.model }))) refresh();

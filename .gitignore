@@ -23,7 +23,8 @@ thermal_defaults.yaml
 ~$*
 *.bak
 *.tmp
-.vscode/
+.vscode/*
+!.vscode/settings.json
 .idea/
 Thumbs.db
 desktop.ini

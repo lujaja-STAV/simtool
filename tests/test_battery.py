@@ -296,10 +296,10 @@ def test_library_is_whole_or_nothing_and_asks_before_replacing():
     with pytest.raises(blib.Exists):
         blib.save(PACK)
     changed = put("pack.np", 3)
-    before = (blib.lib_dir() / "Illustrative.yaml").read_text(encoding="utf-8")
+    before = (blib.lib_dir() / "Illustrative.simbat").read_text(encoding="utf-8")
     with pytest.raises(blib.Exists):
         blib.save(changed)
-    assert (blib.lib_dir() / "Illustrative.yaml").read_text(encoding="utf-8") == before        # untouched
+    assert (blib.lib_dir() / "Illustrative.simbat").read_text(encoding="utf-8") == before        # untouched
     blib.save(changed, replace=True)
     assert blib.load("Illustrative")["pack"]["np"] == 3
     bad = put("cell.capacity_Ah", -1)

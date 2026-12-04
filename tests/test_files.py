@@ -41,7 +41,7 @@ def test_save_in_place_and_reopen(folder):
 
 def test_extension_added(folder):
     out = api.file_save(_project(), str(folder / "noext"))
-    assert out["name"] == "noext.yaml"
+    assert out["name"] == "noext.simtool"                  # REQ-GEN-044
 
 
 def test_write_is_whole_or_nothing(folder, monkeypatch):

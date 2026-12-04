@@ -17,6 +17,12 @@ const NUM = /^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/;
 const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" :
   Number(v).toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
 const clone = (o) => JSON.parse(JSON.stringify(o));
+/* Own extensions of simtool files (REQ-GEN-044): what each dialog accepts (the .yaml of earlier versions too) and the
+   extension of what is written. The type is always checked from the content by the server. */
+const FT = { project: [".simtool", ".yaml", ".yml"], motor: [".simmot", ".yaml", ".yml"], battery: [".simbat", ".yaml", ".yml"],
+  strategy: [".simsys", ".yaml", ".yml"] };
+const ftAccept = (k) => FT[k].join(",");
+const ftName = (name, k) => String(name || (k === "project" ? "project" : k)).replace(/\.(ya?ml|simtool|simmot|simbat|simsys)$/i, "") + FT[k][0];
 
 function qty(v) {             // "500 m", "4 mH" → SI number (approximate, for drawing)
   if (typeof v === "number") return v;
@@ -202,7 +208,7 @@ function refresh() { go(S.route); }
 function setProject(p, filename, path = null, handle = null) {
   clearTimeout(S.autoT);
   S.project = p;
-  S.filename = filename || "project.yaml";
+  S.filename = filename || "project.simtool";
   S.path = path || null;
   S.handle = handle || null;
   S.dirty = false;
@@ -642,12 +648,12 @@ function projectSummary() {
 
 async function rememberProject(text) {
   try {
-    await api("/api/recent/remember", { name: S.filename || "project.yaml", text, summary: projectSummary(), path: S.path });
+    await api("/api/recent/remember", { name: S.filename || "project.simtool", text, summary: projectSummary(), path: S.path });
   } catch (_) { /* the list of recent projects is a convenience */ }
 }
 
 async function chooseSaveTarget() {
-  const name = S.filename || "project.yaml";
+  const name = S.filename || "project.simtool";
   S.dialogOpen = true;
   try {
     if (desktop()) {
@@ -657,7 +663,7 @@ async function chooseSaveTarget() {
     }
     if (window.showSaveFilePicker) {
       try {
-        const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "simtool project", accept: { "text/yaml": [".yaml", ".yml"] } }] });
+        const h = await window.showSaveFilePicker({ suggestedName: ftName(name, "project"), types: [{ description: "simtool project", accept: { "application/x-simtool": [".simtool"] } }] });
         return { handle: h };
       } catch (e) { if (e.name === "AbortError") return null; return { download: true }; }
     }
@@ -680,7 +686,7 @@ async function writeProject(target, auto) {
         await w.write(text);
         await w.close();
         S.handle = target.handle; S.path = null; S.filename = target.handle.name;
-      } else download(new Blob([text], { type: "text/yaml" }), S.filename || "project.yaml");
+      } else download(new Blob([text], { type: "text/yaml" }), ftName(S.filename, "project"));
       rememberProject(text);
       api("/api/recovery/clear").catch(() => {});
     }
@@ -811,11 +817,11 @@ async function openFile() {
     let f = null, handle = null;
     if (window.showOpenFilePicker) {
       try {
-        [handle] = await window.showOpenFilePicker({ types: [{ description: "simtool project", accept: { "text/yaml": [".yaml", ".yml"] } }] });
+        [handle] = await window.showOpenFilePicker({ types: [{ description: "simtool project", accept: { "application/x-simtool": FT.project } }] });
         const file = await handle.getFile();
         f = { name: file.name, data: await file.text() };
-      } catch (e) { if (e.name === "AbortError") return; handle = null; f = await pickFile(".yaml,.yml", false); }
-    } else f = await pickFile(".yaml,.yml", false);
+      } catch (e) { if (e.name === "AbortError") return; handle = null; f = await pickFile(ftAccept("project"), false); }
+    } else f = await pickFile(ftAccept("project"), false);
     if (!f) return;
     const r = await busy("Opening…", () => api("/api/open", { text: f.data }));
     if (r) { setProject(r.project, f.name, null, handle); showNotes(r.notes, `Opened ${f.name}`); rememberProject(f.data); }
@@ -868,7 +874,7 @@ async function init() {
     S.instance = st.instance;
     if (st.project) {
       S.route = "home";
-      setProject(st.project, st.name || "project.yaml", st.path);
+      setProject(st.project, st.name || "project.simtool", st.path);
       if (st.rev > st.saved_rev) { S.dirty = true; S.rev = 1; renderHeader(); }
       return;
     }

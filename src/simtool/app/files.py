@@ -63,8 +63,8 @@ def write_atomic(p: Path, text: str) -> None:
 def save(path: str, text: str, backup: bool = True) -> dict:
     """Saves the project text to ``path`` (in place). Returns {path, name, time, backup}."""
     p = _norm(path)
-    if p.suffix.lower() not in (".yaml", ".yml"):
-        p = p.with_name(p.name + ".yaml")
+    if p.suffix.lower() not in (".simtool", ".yaml", ".yml"):      # REQ-GEN-044: a new file gets .simtool
+        p = p.with_name(p.name + ".simtool")
     if not p.parent.is_dir():
         raise ValueError(f"The folder «{p.parent}» does not exist (deleted, or a drive that is not connected)")
     if p.exists() and not os.access(p, os.W_OK):
