@@ -171,3 +171,4 @@ pulse pattern, a traction and a braking curve (W). Per simulation: pulse pattern
 - 2026-12-04: THERM-035 done: Thermal → Motor data shows the model of each motor read-only with «Edit in the power architecture».
 - 2026-12-04: THERM-036 decided by the author: no Excel loss-data route in Thermal, temperature limits in the motor form, Thermal → Motor data read-only for the motor.
 - 2026-12-04: THERM-036 done: Thermal → Motor data read-only (model, limits, check), temperature limits in the motor form; the Excel loss-data reader stays in the code, unused by the application.
+- 2026-12-04: decided by the author: the hidden advanced settings of the thermal network of each motor stay in the thermal module (not moved to the motor form; exception to THERM-036).
