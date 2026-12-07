@@ -270,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._stop()
             if path.startswith("/api/bridge/"):
                 return self._bridge(path[len("/api/bridge/"):], b)
+            if path.startswith("/api/job/"):                                  # REQ-GEN-049
+                return self._job(path[len("/api/job/"):], b)
             if path in JSON_ROUTES:
                 with API_LOCK:
                     out = JSON_ROUTES[path](b)
@@ -287,6 +289,28 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             return self._json({"error": f"Internal error: {exc}"}, 500)
+
+    def _job(self, what: str, b: dict):
+        """Long calculations in the background (REQ-GEN-049): «start» any JSON or file route, then «status» (progress,
+        the result when done), «cancel» and «file» (the file of a finished file route). The job holds the API lock as
+        any request; «status» and «cancel» do not need it, so they answer while it runs."""
+        from . import jobs
+        if what == "start":
+            route, body, label = b.get("path"), b.get("body") or {}, b.get("label") or ""
+            if route in JSON_ROUTES:
+                return self._json({"id": jobs.start(label, JSON_ROUTES[route], body, lock=API_LOCK)})
+            if route in FILE_ROUTES:
+                fn, ctype, name = FILE_ROUTES[route]
+                return self._json({"id": jobs.start(label, fn, body, lock=API_LOCK, file=(ctype, name))})
+            return self._json({"error": "Unknown route"}, 404)
+        if what == "status":
+            return self._json(jobs.status(str(b.get("id"))))
+        if what == "cancel":
+            return self._json(jobs.cancel(str(b.get("id"))))
+        if what == "file":
+            data, ctype, name = jobs.result_file(str(b.get("id")))
+            return self._file(data, ctype, name)
+        return self._json({"error": "Unknown route"}, 404)
 
     def _bridge(self, tool: str, b: dict):
         """A tool call from the Claude bridge: only with the token of the discovery file (REQ-AST-009)."""

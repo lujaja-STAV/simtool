@@ -91,7 +91,7 @@ async function vehCurves() {
 }
 
 async function perfExcel() {
-  const b = await busy("Running the cases and exporting…", () => api("/api/perf/export", { project: S.project }));
+  const b = await job("Running the cases and exporting…", "/api/perf/export", { project: S.project });
   if (b) download(b, "performance.xlsx");
 }
 
@@ -143,8 +143,9 @@ function perfStaticTable() {
 
 async function perfStaticEval() {
   try {
-    const r = await api("/api/perf/static", { project: S.project });
-    S.cache["perf.static"] = { data: r, stale: false };
+    const rev = S.rev;
+    const r = await job("Evaluating the static requirements…", "/api/perf/static", { project: S.project });
+    if (r) S.cache["perf.static"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
   } catch (e) { toast(e.message, true); }
   if ($("psTable")) perfStaticTable();
 }
@@ -262,7 +263,7 @@ page("perf.cases", {
     if (S.ui.csSel === undefined || S.ui.csSel >= cs.length) S.ui.csSel = cs.length ? 0 : -1;
     const F = S.lib.case_fields;
     el.innerHTML = pageHead("Simulation cases", "Each row is one simulation: route, load, mode, adhesion and driving and braking strategies. They all run in one batch.",
-      `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" ${cs.length ? "" : "disabled"}>Run all cases</button>`) +
+      `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" title="Shortcut: Ctrl+Enter" ${cs.length ? "" : "disabled"}>Run all cases</button>`) +
       (perfTracks().length ? "" : '<div class="banner">Upload the track data first (Performance → Routes).</div>') + `
       <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
         ${cs.map((c, i) => `<tr class="${i === S.ui.csSel ? "sel" : ""}" data-csrow="${i}"><td><input type="text" data-cs="${i}|id" value="${esc(c.id)}" style="width:58px"></td>
@@ -330,14 +331,15 @@ page("perf.cases", {
       markDirty("perf");
       refresh();
     };
-    $("csRun").onclick = async () => { if (await perfRun()) go("perf.results"); };
+    $("csRun").onclick = async () => { if (await perfRun() && S.route === "perf.cases") go("perf.results"); };
   },
 });
 
 async function perfRun(focus) {
-  const r = await busy(`Running ${perfCases().length} cases…`, () => api("/api/perf/run", { project: S.project, focus }));
+  const rev = S.rev;
+  const r = await job(`Running ${perfCases().length} cases…`, "/api/perf/run", { project: S.project, focus }, { route: "perf.results" });
   if (!r) return null;
-  S.cache["perf.results"] = { data: r, stale: false };
+  S.cache["perf.results"] = { data: r, stale: S.rev !== rev || !!r.cancelled };   // changed meanwhile: out of date
   const bad = r.cases.filter((c) => c.error);
   if (bad.length) toast(`${bad.length} cases with errors: ${bad.map((c) => c.id).join(", ")}`, true);
   return r;
@@ -365,7 +367,7 @@ page("perf.results", {
     el.innerHTML = pageHead("Simulation results", "Summary of all the cases; choose a case to analyse it",
       `<button type="button" class="btn" id="prXlsx">Export summary (Excel)</button><button type="button" class="btn" id="prAll" title="Every numerical result of every case versus time, one sheet per case (REQ-PERF-049)">Export results (Excel)</button>
        <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts">Export report (new revision)…</button>
-       <button type="button" class="btn primary" id="prRun">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
+       <button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
       ${perfRevisionsHtml()}
       <div id="prPdf" class="card" hidden><div class="card-head"><span class="card-title">Simulation report (PDF) · new revision</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
         <div class="label">Cases in the report</div><div class="chips-check">${perfCases().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
@@ -541,7 +543,7 @@ function revFiles() { try { return JSON.parse(localStorage.getItem("simtool.revF
 
 async function perfNewRevision(pdf) {
   if (!revPath()) { await saveProject(); if (!revPath()) return; }
-  const pv = await busy("Running the cases and comparing with the previous revision…", () => api("/api/perf/revision_preview", { project: S.project, path: revPath(), ids: pdf.ids }));
+  const pv = await job("Running the cases and comparing with the previous revision…", "/api/perf/revision_preview", { project: S.project, path: revPath(), ids: pdf.ids });
   if (!pv) return;
   const list = pv.changes.map((g) => `<li><b>${esc(g.group)}</b>${g.items.length ? `<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}</li>`).join("");
   const v = await modal(`New revision ${pv.code}`, `<p>The report of this run is stored as revision <b class="mono">${esc(pv.code)}</b>${pv.previous ? `; changes with respect to <b class="mono">${esc(pv.previous)}</b>:` : " (first issue)."}</p>
@@ -559,8 +561,7 @@ async function perfNewRevision(pdf) {
   if (pdf.diagram) {
     try { png = await archReportPng(); } catch (e) { toast(`The diagram could not be drawn: ${e.message}`, true); }
   }
-  const r = await busy(`Writing revision ${pv.code}: report, motor cycles and results…`, () => api("/api/perf/revision_create",
-    { project: S.project, path: revPath(), ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal }, diagram_png: png, description: desc, files }));
+  const r = await job(`Writing revision ${pv.code}: report, motor cycles and results…`, "/api/perf/revision_create", { project: S.project, path: revPath(), ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal }, diagram_png: png, description: desc, files });
   if (!r) return;
   S.project.performance.revisions = r.revisions;
   markDirty("");
@@ -583,7 +584,7 @@ async function perfExportTraced(kind) {
     if (v === "rev") { const pdf = S.ui.pdf || { ids: null, diagram: true, thermal: true }; return perfNewRevision(pdf); }
     if (v !== "plain") return;
   }
-  const f = await busy("Running the cases and writing the Excel…", () => api(kind === "cycles" ? "/api/perf/cycles" : "/api/perf/results_xlsx", { project: S.project, path: revPath() }));
+  const f = await job("Running the cases and writing the Excel…", kind === "cycles" ? "/api/perf/cycles" : "/api/perf/results_xlsx", { project: S.project, path: revPath() });
   if (f) download(f, `${name}${chk.code ? "_" + chk.code : ""}.xlsx`);
 }
 

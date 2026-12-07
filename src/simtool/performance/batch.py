@@ -51,11 +51,15 @@ def run_case(project: dict, case: dict) -> dict:
 
 
 def run_cases(project: dict, ids: list[str] | None = None) -> list[dict]:
-    """All cases (or the selected ones); a failing case returns its error instead of stopping the batch."""
+    """All cases (or the selected ones); a failing case returns its error instead of stopping the batch. In a job of
+    the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049)."""
+    from ..core import progress
     out = []
-    for case in (project.get("performance") or {}).get("cases") or []:
-        if ids and case.get("id") not in ids:
-            continue
+    todo = [c for c in (project.get("performance") or {}).get("cases") or [] if not ids or c.get("id") in ids]
+    for i, case in enumerate(todo):
+        if progress.cancelled():
+            break
+        progress.step(i, len(todo), f"Case {i + 1} of {len(todo)} · {case.get('id')}")
         try:
             out.append(run_case(project, case))
         except (ValueError, KeyError, TypeError) as exc:
@@ -316,7 +320,10 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
 
     # 7 ------------------------------------------------------------------ results
     rep.section("Results")
-    for r in ok:
+    from ..core import progress
+    for k, r in enumerate(ok):
+        progress.check()                                   # a cancelled report writes nothing (REQ-GEN-049)
+        progress.step(k, len(ok), f"Report: results of {r['case']['id']} ({k + 1} of {len(ok)})")
         lab = _label(r)
         t = find_track(project, r["case"]["track"])
         s = r["summary"]

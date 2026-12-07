@@ -260,11 +260,19 @@ def perf_curves(project: dict, load: str, mode: str | None) -> dict:
 
 # =================================================================== performance
 def perf_static(project: dict) -> dict:
-    res = [evaluate(project, r) for r in project["performance"].get("requirements") or []]
+    from ..core import progress
+    reqs = project["performance"].get("requirements") or []
+    res = []
+    for i, r in enumerate(reqs):                         # REQ-GEN-049: progress, cancel keeps the ones evaluated
+        if progress.cancelled():
+            break
+        progress.step(i, len(reqs), f"Requirement {i + 1} of {len(reqs)} · {r.get('id')}")
+        res.append(evaluate(project, r))
     for r in res:
         r["value"] = _num(r.get("value"), 3)
         r["margin_pct"] = _num(r.get("margin_pct"), 1)
-    return {"results": res, "n_pass": sum(1 for r in res if r.get("pass")), "n_total": len(res)}
+    return {"results": res, "n_pass": sum(1 for r in res if r.get("pass")), "n_total": len(res),
+            **({"cancelled": True} if progress.cancelled() else {})}
 
 
 def track_template() -> bytes:
@@ -304,10 +312,21 @@ def _perf_key(project: dict) -> str:
     return hashlib.sha1(json.dumps(sub, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def perf_run(project: dict, ids: list | None = None, focus: str | None = None) -> dict:
-    """All cases: summary rows, and the detail of the selected case (REQ-PERF-022)."""
+def _all_cases(project: dict, ids: list | None = None) -> list:
+    """The cases for a result that needs all of them (report, export, revision): cancelled → nothing is written."""
+    from ..core import progress
     res = batch.run_cases(project, ids)
-    if not ids:
+    progress.check()
+    return res
+
+
+def perf_run(project: dict, ids: list | None = None, focus: str | None = None) -> dict:
+    """All cases: summary rows, and the detail of the selected case (REQ-PERF-022). Cancelled in the middle: the cases
+    already run, marked ``cancelled`` and not kept as the last run (REQ-GEN-049)."""
+    from ..core import progress
+    res = batch.run_cases(project, ids)
+    stopped = progress.cancelled()
+    if not ids and not stopped:
         _PERF_LAST.update(key=_perf_key(project), res=res)
     ok = [r for r in res if "error" not in r]
     out = {"cases": [_case_row(r) for r in res]}
@@ -315,6 +334,8 @@ def perf_run(project: dict, ids: list | None = None, focus: str | None = None) -
         sel = next((r for r in ok if r["case"]["id"] == focus), ok[0])
         out["focus"] = sel["case"]["id"]
         out["detail"] = _case_detail(sel)
+    if stopped:
+        out["cancelled"] = True
     return out
 
 
@@ -383,7 +404,7 @@ def _battery_detail(b: dict) -> dict:
 @_themed
 def perf_pdf(project: dict, ids: list | None, content=None, diagram_png: str | None = None) -> bytes:
     """``diagram_png``: the power architecture drawn by the application (data URL of a PNG, REQ-PERF-030)."""
-    res = batch.run_cases(project, ids)
+    res = _all_cases(project, ids)
     if not res:
         raise UserError("There are no simulation cases to export")
     png = _b64(diagram_png) if diagram_png else None
@@ -399,7 +420,7 @@ def perf_revision_preview(project: dict, path: str | None, ids: list | None = No
     """Code the next revision will get and its changes against the previous one, before confirming."""
     from ..performance import revisions as rv
     _user(rv.folder, path)
-    res = batch.run_cases(project, ids)
+    res = _all_cases(project, ids)
     if not res:
         raise UserError("There are no simulation cases to export")
     revs = _revs(project)
@@ -417,7 +438,7 @@ def perf_revision_create(project: dict, path: str | None, ids: list | None = Non
     from ..performance import exports
     from ..performance import revisions as rv
     _user(rv.folder, path)
-    res = batch.run_cases(project, ids)
+    res = _all_cases(project, ids)
     if not res or not [r for r in res if "error" not in r]:
         raise UserError("No case could be run: nothing to put in a revision")
     revs = _revs(project)
@@ -479,7 +500,7 @@ def perf_export_check(project: dict, path: str | None) -> dict:
     if not revs or not path:
         return {"code": None, "latest": revs[-1]["code"] if revs else None, "same": False}
     ids = revs[-1].get("cases") or None
-    snap = rv.snapshot(project, batch.run_cases(project, ids))
+    snap = rv.snapshot(project, _all_cases(project, ids))
     same = rv.same_results(rv.load_snapshot(path, revs[-1]["code"]), snap)
     return {"code": revs[-1]["code"] if same else None, "latest": revs[-1]["code"], "same": same}
 
@@ -491,7 +512,7 @@ def perf_export_file(project: dict, path: str | None, kind: str) -> bytes:
     chk = perf_export_check(project, path)
     revs = _revs(project)
     ids = (revs[-1].get("cases") or None) if chk["code"] else None
-    res = batch.run_cases(project, ids)
+    res = _all_cases(project, ids)
     fn = exports.motor_cycles if kind == "cycles" else exports.results_excel
     return _user(fn, project, res, chk["code"], branding.load_theme()[0])
 
@@ -508,7 +529,7 @@ def perf_export(project: dict) -> bytes:
                description="Static requirements of the vehicle (acceleration, braking, gradient start…) with their result "
                            "and the power source condition of each one (REQ-PERF-066).",
                kind="summary", widths={2: 44, 3: 34, 4: 22}, status_col=11)
-    res = batch.run_cases(project)
+    res = _all_cases(project)
     if res:
         book.table("Simulation cases", [lab for _, lab in batch.SUMMARY_COLUMNS],
                    [[_num(v, 3) for v in row] for row in batch.summary_rows(res)],
@@ -1854,7 +1875,11 @@ def thermal_run(project: dict, ids: list | None = None, focus: str | None = None
     st = trun.settings(project)
     node = _th_motor(project, None)
     rows, detail = [], None
-    for r in res:
+    from ..core import progress
+    for i, r in enumerate(res):
+        if progress.cancelled():                          # REQ-GEN-049: the cases already simulated are kept
+            break
+        progress.step(i, len(res), f"Thermal simulation {i + 1} of {len(res)} · {r['case'].get('id')}")
         cid = r["case"].get("id")
         if "error" in r:
             rows.append({"id": cid, "name": r["case"].get("name"), "error": r["error"]})
@@ -1875,7 +1900,10 @@ def thermal_run(project: dict, ids: list | None = None, focus: str | None = None
     ok = [r for r in rows if "error" not in r]
     bad = [r["id"] for r in ok if r.get("over")]
     check = (f"{len(ok) - len(bad)} of {len(ok)} simulations within the limits" + (f"; above: {', '.join(bad)}" if bad else "")) if lim else ""
-    return {"cases": rows, "detail": detail, "limits": lim, "limits_check": check}
+    out = {"cases": rows, "detail": detail, "limits": lim, "limits_check": check}
+    if progress.cancelled():
+        out["cancelled"] = True
+    return out
 
 
 def thermal_profile_template(project: dict) -> bytes:
@@ -1896,7 +1924,7 @@ def thermal_export(project: dict) -> bytes:
     from ..performance import batch
     from ..thermal import report as trep
     from ..thermal import run as trun
-    res = batch.run_cases(project)
+    res = _all_cases(project)
     runs, errors = _user(trun.run_results, project, res)
     if not runs:
         raise UserError("No thermal simulation could be run: " + ("; ".join(errors) or "no cases"))

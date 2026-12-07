@@ -2,6 +2,13 @@
    Plain text with light HTML; keep each guide short enough to read in half a minute. */
 "use strict";
 
+/* Shown at the end of every guide (REQ-GEN-047…049). */
+const GUIDE_COMMON = [
+  ["Undo", "<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it; the buttons in the top bar say which change («Undo: delete Motor 2»)."],
+  ["Find anything", "<kbd>Ctrl</kbd>+<kbd>K</kbd> finds pages, components, cases, routes and actions. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs the page; <kbd>?</kbd> lists every shortcut."],
+  ["Long calculations", "They run in the background: the panel at the bottom shows the progress and the time left. «Cancel» keeps the results already finished."],
+];
+
 const GUIDES = {
   "veh.layout": {
     intro: "The vehicle is defined once and used by every module. Start here: name it and describe its cars, bogies and axles.",

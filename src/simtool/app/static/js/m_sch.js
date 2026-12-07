@@ -248,7 +248,7 @@ page("sch.import", {
     el.querySelectorAll("[data-sdel]").forEach((b) => b.onclick = () => { files.splice(Number(b.dataset.sdel), 1); refresh(); });
     if ($("scLabel")) $("scLabel").onchange = (ev) => { S.ui.schLabel = ev.target.value; };
     if ($("scImport")) $("scImport").onclick = async () => {
-      const r = await busy("Joining the cars and comparing with the previous revision…", () => api("/api/sch/import", { project: S.project, files: files.map((f) => ({ hash: f.hash, name: f.name, car: f.car })), label: $("scLabel").value }));
+      const r = await job("Joining the cars and comparing with the previous revision…", "/api/sch/import", { project: S.project, files: files.map((f) => ({ hash: f.hash, name: f.name, car: f.car })), label: $("scLabel").value });
       if (!r) return;
       await schAfterRevision(r);
     };
@@ -716,7 +716,7 @@ page("sch.warnings", {
        <button type="button" class="btn" id="swXlsx">Export for the schematic team</button>`) + '<div id="swBox"><p class="empty">Reading the lists…</p></div>';
     $("swAll").onchange = (ev) => { S.ui.schAllNet = ev.target.checked; refresh(); };
     $("swAck").onchange = (ev) => { S.ui.schShowAck = ev.target.checked; refresh(); };
-    $("swXlsx").onclick = async () => { const b = await busy("Writing the Excel…", () => api("/api/sch/warnings_export", { project: S.project })); if (b) download(b, "schematics_warnings.xlsx"); };
+    $("swXlsx").onclick = async () => { const b = await job("Writing the Excel…", "/api/sch/warnings_export", { project: S.project }); if (b) download(b, "schematics_warnings.xlsx"); };
     schInfo().then((info) => {
       const box = $("swBox");
       if (!box || !info) return;
@@ -996,22 +996,23 @@ page("sch.results", {
     const c = S.cache["sch.results"];
     el.innerHTML = pageHead("Schematics: results", "Low-voltage DC network: voltage at every device; current in every wire for information",
       `<select id="srScen" aria-label="Scenario">${scs.map((s) => `<option value="${esc(s.id)}" ${s.id === sid ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
-       <button type="button" class="btn" id="srView">Show in the network</button><button type="button" class="btn" id="srXlsx">Export Excel</button><button type="button" class="btn" id="srPdf">PDF report</button><button type="button" class="btn primary" id="srRun">Calculate</button>`) + staleBanner("sch.results") +
+       <button type="button" class="btn" id="srView">Show in the network</button><button type="button" class="btn" id="srXlsx">Export Excel</button><button type="button" class="btn" id="srPdf">PDF report</button><button type="button" class="btn primary" id="srRun" title="Shortcut: Ctrl+Enter">Calculate</button>`) + staleBanner("sch.results") +
       `<div id="srOut">${c ? schResultsHtml(c.data) : '<p class="empty">Choose a scenario and calculate.</p>'}</div>`;
     const run = async () => {
-      const r = await busy("Solving the network…", () => api("/api/sch/calc", { project: S.project, scenario: S.ui.schScen || sid }));
+      const rev = S.rev, here = S.route;
+      const r = await job("Solving the network…", "/api/sch/calc", { project: S.project, scenario: S.ui.schScen || sid }, { route: here });
       if (r) {
         const prev = SCH().model;
-        S.cache["sch.results"] = { data: r, stale: false }; S.ui.schPath = null;
+        S.cache["sch.results"] = { data: r, stale: S.rev !== rev }; S.ui.schPath = null;
         if (r.model && (!prev || prev.hash !== r.model.hash)) { SCH().model = r.model; markDirty("x"); }   // REQ-SCH-063
-        refresh();
+        if (S.route === here) refresh();
       }
     };
     $("srRun").onclick = run;
     $("srView").onclick = () => go("sch.view");
     $("srScen").onchange = (ev) => { S.ui.schScen = ev.target.value; run(); };
-    $("srPdf").onclick = async () => { const b = await busy("Writing the PDF report…", () => api("/api/sch/pdf", { project: S.project })); if (b) download(b, "schematics_report.pdf"); };
-    $("srXlsx").onclick = async () => { const b = await busy("Writing the Excel…", () => api("/api/sch/export", { project: S.project })); if (b) download(b, "schematics.xlsx"); };
+    $("srPdf").onclick = async () => { const b = await job("Writing the PDF report…", "/api/sch/pdf", { project: S.project }); if (b) download(b, "schematics_report.pdf"); };
+    $("srXlsx").onclick = async () => { const b = await job("Writing the Excel…", "/api/sch/export", { project: S.project }); if (b) download(b, "schematics.xlsx"); };
     el.addEventListener("click", async (ev) => {
       if (ev.target.dataset.recalc === "sch.results") return run();
       const row = ev.target.closest("[data-spath]");
@@ -1110,7 +1111,7 @@ page("sch.model", {
     };
     api("/api/sch/model", { project: S.project }).then(draw).catch((e) => { const b = $("nmBox"); if (b) b.innerHTML = `<p class="empty bad-text">${esc(e.message)}</p>`; });
     $("nmExport").onclick = async () => { const b = await api("/api/sch/model_export", {}); download(b, "network_model.yaml"); };
-    $("nmReview").onclick = async () => { const b = await busy("Writing the review workbook…", () => api("/api/sch/model_review", { project: S.project })); if (b) download(b, "network_model_review.xlsx"); };
+    $("nmReview").onclick = async () => { const b = await job("Writing the review workbook…", "/api/sch/model_review", { project: S.project }); if (b) download(b, "network_model_review.xlsx"); };
     $("nmImport").onclick = async () => {
       const file = await pickRawFile(".yaml,.yml");
       if (!file) return;
@@ -1185,7 +1186,7 @@ async function schWiringImport(text, name, label = "") {
     <label class="field"><span>Revision label</span><input type="text" id="wmLabel" value="${esc(label || pv.header.lists_revision || "")}"></label>`,
     errs.length ? [["cancel", "Close", "primary"]] : [["cancel", "Cancel", "ghost"], ["ok", "Create revision", "primary"]]);
   if (ans !== "ok") return;
-  const r = await busy("Creating the revision from the wiring model…", () => api("/api/sch/wiring_import", { project: S.project, text, label: modal.values.wmLabel || "" }));
+  const r = await job("Creating the revision from the wiring model…", "/api/sch/wiring_import", { project: S.project, text, label: modal.values.wmLabel || "" });
   if (!r) return;
   SCH().model = r.model;
   if (r.schematics) await schAfterRevision(r); else { schChanged(true); refresh(); }

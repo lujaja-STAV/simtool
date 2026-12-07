@@ -697,7 +697,7 @@ page("aux.table", {
 });
 
 async function auxExport() {
-  const b = await busy("Building the Excel…", () => api("/api/aux/export", { project: S.project }));
+  const b = await job("Building the Excel…", "/api/aux/export", { project: S.project });
   if (b) download(b, `${(S.project.project.name || "project").replace(/[^\w.-]+/g, "_")}_auxiliary_balance.xlsx`);
 }
 

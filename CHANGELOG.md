@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Undo and redo** of every change of the project (REQ-GEN-047): Ctrl+Z / Ctrl+Y and buttons in the top bar whose
+  tooltip says what they undo («Undo: delete Motor 2»); typing in a field is one step; 100 steps per session.
+- **Command palette and shortcuts** (REQ-GEN-048): Ctrl+K finds pages, components, cases, routes, strategies,
+  requirements and actions and goes straight to them; Ctrl+O, Ctrl+Enter (run the page), «?» lists every shortcut.
+- **Progress and cancel** of the long calculations (REQ-GEN-049): a panel shows what is being calculated, how far it
+  is and the time left, with «Cancel» (the cases already run are kept; a report or an export writes nothing); the
+  interface stays usable meanwhile and a notice at the end says how many items have errors.
 - **Own file extensions** (REQ-GEN-044): `.simtool` project (self-contained: every model copied in), `.simmot` traction
   motor model, `.simbat` traction battery model, `.simsys` energy strategy. Every file starts with its identifier
   (`format: simtool-project`, `simtool-motor-1`, `simtool-battery-1`, `simtool-strategy-1`) and the type is checked

@@ -362,7 +362,7 @@ function hvView() { return ((S.project.harmonics || {}).analysis || {}).impedanc
 
 async function harmVehCalc() {
   const v = hvView();
-  const r = await busy("Calculating impedances…", () => api("/api/harm/vehicle", { project: S.project, name: S.ui.hv, quantity: v.quantity, scale: v.scale }));
+  const r = await job("Calculating impedances…", "/api/harm/vehicle", { project: S.project, name: S.ui.hv, quantity: v.quantity, scale: v.scale });
   if (r) { S.cache["harm.vehicle"] = { data: r, stale: false }; refresh(); }
 }
 
@@ -434,7 +434,7 @@ page("harm.emc", {
 
 async function emcExport() {
   const m = S.ui.meas && S.ui.meas.handle ? S.ui.meas : null;
-  const b = await busy("Evaluating and exporting…", () => api("/api/emc/export", { project: S.project, measurement: m }));
+  const b = await job("Evaluating and exporting…", "/api/emc/export", { project: S.project, measurement: m });
   if (b) download(b, "emc_requirements.xlsx");
 }
 
@@ -528,7 +528,7 @@ page("harm.meas", {
         <label class="field"><span>Spectrum plot up to <em>Hz</em> ${helpBtn("Maximum frequency shown in the spectrum plot. Empty: the full range, up to half the sampling frequency. Only the plot changes: the evaluation against the requirements always uses the full spectrum.")}</span><input type="text" id="msFmax" placeholder="automatic" value="${esc(m.f_max_Hz ?? "")}"></label>
         <label class="field"><span>Measured quantity</span><select id="msQty">${Object.entries(Q).map(([k, q]) => `<option value="${k}" ${k === m.quantity ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select></label>
         <label class="field"><span>Evaluate against</span><select id="msReq"><option value="">All the requirements of this quantity</option>${reqs.map((q) => `<option value="${esc(q.id)}" ${q.id === m.requirement ? "selected" : ""}>${esc(q.id)} · ${esc(q.name)}</option>`).join("")}</select></label>
-        <button type="button" class="btn primary block" id="msRun" ${hasFile ? "" : "disabled"}>Analyse</button>
+        <button type="button" class="btn primary block" id="msRun" title="Shortcut: Ctrl+Enter" ${hasFile ? "" : "disabled"}>Analyse</button>
         <button type="button" class="btn block" id="msExport" ${hasFile ? "" : "disabled"}>Export evaluation (Excel)</button>
         <p class="hint">Amplitudes as RMS values with coherent gain correction; the bands correct the equivalent noise bandwidth of the window (ENBW). Each requirement is evaluated with its integration time as window and the worst window is given.</p></div></div>
       <div class="stack">${r ? measOut(r) : '<p class="empty">Open a CSV or .mat file, or load the example measurement.</p>'}</div></div>`;
@@ -537,7 +537,7 @@ page("harm.meas", {
       m.f_max_Hz = Number($("msFmax").value) > 0 ? Number($("msFmax").value) : null; };
     const run = async () => {
       sync();
-      const out = await busy("Calculating FFT…", () => api("/api/meas/analyse", { project: S.project, measurement: m }));
+      const out = await job("Calculating FFT…", "/api/meas/analyse", { project: S.project, measurement: m });
       if (out) { S.cache["harm.meas"] = { data: out, stale: false }; refresh(); }
     };
     $("msRun").onclick = run;
@@ -594,19 +594,20 @@ page("harm.results", {
     const c = S.cache["harm.results"];
     el.innerHTML = pageHead("Harmonics results", "DC load flow, spectra, impedances and evaluation of the EMC requirements",
       `<button type="button" class="btn" id="hrZip">Export results (ZIP)</button><button type="button" class="btn" id="hrEmc">Export EMC evaluation (Excel)</button>
-       <button type="button" class="btn primary" id="hrRun">Run case</button>`) + staleBanner("harm.results", "Run again") +
+       <button type="button" class="btn primary" id="hrRun" title="Shortcut: Ctrl+Enter">Run case</button>`) + staleBanner("harm.results", "Run again") +
       `<div id="hrOut">${c ? harmOut(c.data) : '<p class="empty">Run the case to see the results.</p>'}</div>`;
     $("hrRun").onclick = harmRun;
     el.addEventListener("click", (ev) => { if (ev.target.dataset.recalc === "harm.results") harmRun(); });
-    $("hrZip").onclick = async () => { const b = await busy("Calculating and exporting…", () => api("/api/harm/export", { project: S.project })); if (b) download(b, "harmonics_results.zip"); };
+    $("hrZip").onclick = async () => { const b = await job("Calculating and exporting…", "/api/harm/export", { project: S.project }); if (b) download(b, "harmonics_results.zip"); };
     $("hrEmc").onclick = emcExport;
   },
 });
 
 async function harmRun() {
-  const r = await busy("Calculating DC load flow, harmonics and EMC requirements…", () => api("/api/harm/run", { project: S.project }));
+  const rev = S.rev;
+  const r = await job("Calculating DC load flow, harmonics and EMC requirements…", "/api/harm/run", { project: S.project }, { route: "harm.results" });
   if (!r) return;
-  S.cache["harm.results"] = { data: r, stale: false };
+  S.cache["harm.results"] = { data: r, stale: S.rev !== rev };
   if (S.route === "harm.results") refresh();
   toast(`Calculation finished: ${r.n_freqs} frequencies`);
 }
@@ -690,7 +691,7 @@ page("harm.line", {
         </fieldset>`;
     el.innerHTML = pageHead("Line Harmonics Report", "Harmonic currents that the vehicle injects into the line: every motor converter with its own source and its own path",
       `<button type="button" class="btn" id="lnXlsx">Excel</button><button type="button" class="btn" id="lnPdf">PDF report</button>
-       <button type="button" class="btn primary" id="lnRun">Calculate</button>`) + staleBanner("harm.line") + `
+       <button type="button" class="btn primary" id="lnRun" title="Shortcut: Ctrl+Enter">Calculate</button>`) + staleBanner("harm.line") + `
       <div class="grid-side"><div class="card"><div class="card-body form">
         <fieldset><legend>Method ${helpBtn("High fidelity: time-domain synthesis of every converter with its modulation, dead time, semiconductor drops and the real motor currents with their ripple. Fast: analytic lines with sinusoidal motor currents. Manual: the earlier single-converter model with the operating point typed by hand.")}</legend>
           ${bound("line", "method", "Model", "", { options: [["hifi", "High fidelity"], ["fast", "Fast (analytic)"], ["manual", "Manual point"]] })}</fieldset>
@@ -727,7 +728,7 @@ page("harm.line", {
     if ($("lnAdm")) $("lnAdm").onchange = (ev) => { L.converter_admittance = ev.target.checked; lineChanged(); };
     if ($("lnHb")) $("lnHb").onchange = (ev) => { L.interaction = ev.target.checked; lineChanged(); };
     if ($("lnEnv")) $("lnEnv").onclick = async () => {
-      const x = await busy("Worst case over the envelope: every speed, full and half effort, traction and braking…", () => api("/api/line/envelope", { project: S.project }));
+      const x = await job("Worst case over the envelope: every speed, full and half effort, traction and braking…", "/api/line/envelope", { project: S.project });
       if (x) { S.ui.lineEnv = x; refresh(); }
     };
     if ($("lnRunCase")) $("lnRunCase").onclick = async () => {
@@ -751,8 +752,8 @@ page("harm.line", {
       toast(`Fitted values applied to ${fit.changes.length} parameters and kept as a named set in the project`);
       lineRun();
     };
-    $("lnPdf").onclick = async () => { const b = await busy("Writing the PDF report…", () => api("/api/line/pdf", body())); if (b) download(b, "line_harmonics_report.pdf"); };
-    $("lnXlsx").onclick = async () => { const b = await busy("Exporting…", () => api("/api/line/export", body())); if (b) download(b, "line_harmonics_report.xlsx"); };
+    $("lnPdf").onclick = async () => { const b = await job("Writing the PDF report…", "/api/line/pdf", body()); if (b) download(b, "line_harmonics_report.pdf"); };
+    $("lnXlsx").onclick = async () => { const b = await job("Exporting…", "/api/line/export", body()); if (b) download(b, "line_harmonics_report.xlsx"); };
     if (!c) lineRun(true);
   },
 });
@@ -769,7 +770,7 @@ async function lineRun(quiet = false) {
   try {
     if (quiet) {
       try { r = await api("/api/line/report", body); } catch (e) { if (seq === LINE_SEQ) S.cache["harm.line"] = { data: null, stale: false, error: e.message }; r = null; }
-    } else r = await busy("Calculating the line harmonics…", () => api("/api/line/report", body));
+    } else r = await job("Calculating the line harmonics…", "/api/line/report", body);
   } finally { if (seq === LINE_SEQ) LINE_BUSY = false; }
   if (seq !== LINE_SEQ) return;
   if (r) S.cache["harm.line"] = { data: r, stale: false };

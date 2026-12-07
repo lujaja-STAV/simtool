@@ -67,6 +67,11 @@ planning each version), `docs/PLATFORM.md`
   (imported lists and component library in the user folder), `example.py` (invented lists of the example project).
 - `src/simtool/harmonics/`: harmonics module. Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
   Adding an element = class with `@register("type")` + `from_dict`; the solvers are not touched.
+- Long calculations (REQ-GEN-049): loops call `core/progress.py` (`step`, `cancelled`, `check`; no-ops outside a job)
+  and return what is finished when cancelled (reports raise `Cancelled`); `app/jobs.py` runs any route in the
+  background (`/api/job/start|status|cancel|file`); in the UI use `job(text, path, body)` instead of `busy(…api…)`.
+- Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
+  `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
 - `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `files.py` (project file
   saved in place, whole or nothing, one `.bak` per session, recovery copy for autosave), `branding.py` (theme in
   layers: company palette, optional installed brand folder, user settings; recent projects in the user

@@ -67,6 +67,80 @@ async function busy(text, fn) {
   try { return await fn(); } catch (e) { toast(e.message, true); return null; } finally { $("busy").hidden = true; }
 }
 
+/* ------------------------------------------------------------------ long calculations (REQ-GEN-049)
+   job(text, path, body) is used like api(path, body) for a calculation that can take long: it runs in the background
+   on the server, a panel shows what it is doing, how far it is and the time left, with «Cancel»; the interface stays
+   usable meanwhile. Cancelled: the result keeps what was finished (marked «cancelled») or, for a report or an export,
+   nothing is written. At the end a short notice says what was calculated and how many items have errors. */
+const JOBS = {};
+async function job(text, path, body, opts = {}) {
+  let id;
+  try { id = (await api("/api/job/start", { path, body, label: text })).id; } catch (e) { toast(e.message, true); return null; }
+  JOBS[id] = { id, label: text, st: { done: 0, total: 0, text: "", elapsed_s: 0 } };
+  jobsRender();
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 350));
+      let st;
+      try { st = await api("/api/job/status", { id }); } catch (_) { continue; }
+      JOBS[id].st = st;
+      jobsRender();
+      if (st.state === "running") continue;
+      if (st.state === "error") {
+        if (/^Cancelled/.test(st.error || "")) { toast(`${text.replace(/…$/, "")}: cancelled, nothing was written`); return null; }
+        toast(st.error, true); return null;
+      }
+      if (st.cancelled && !(st.result && st.result.cancelled)) {     // a calculation without steps: its result is dropped
+        toast(`${text.replace(/…$/, "")}: cancelled, nothing was changed`); return null;
+      }
+      let out = st.result;
+      if (st.file) out = await api("/api/job/file", { id });
+      jobNotice(text, st, out, opts);
+      return out;
+    }
+  } finally { delete JOBS[id]; jobsRender(); }
+}
+
+function jobsRender() {
+  let d = $("jobs");
+  if (!d) { d = document.createElement("div"); d.id = "jobs"; d.className = "jobs"; d.setAttribute("role", "status"); document.body.appendChild(d); }
+  const list = Object.values(JOBS);
+  d.hidden = !list.length;
+  const t = (s) => s == null ? "" : s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s` : `${Math.round(s)} s`;
+  d.innerHTML = list.map(({ id, label, st }) => `<div class="job"><div class="job-head"><b>${esc(label.replace(/…$/, ""))}</b>
+      <button type="button" class="btn small ghost" data-jobcancel="${id}" ${st.cancelled ? "disabled" : ""}>${st.cancelled ? "Cancelling…" : "Cancel"}</button></div>
+    <div class="job-text">${esc(st.text || "Starting…")}</div>
+    <div class="job-bar ${st.pct == null ? "busy" : ""}"><span style="width:${st.pct == null ? 100 : st.pct}%"></span></div>
+    <div class="job-time muted">${st.pct != null ? `${Math.round(st.pct)} % · ` : ""}${t(st.elapsed_s)}${st.eta_s != null ? ` · about ${t(st.eta_s)} left` : ""}</div></div>`).join("");
+  d.querySelectorAll("[data-jobcancel]").forEach((b) => b.onclick = () => { api("/api/job/cancel", { id: b.dataset.jobcancel }).catch(() => {}); b.disabled = true; b.textContent = "Cancelling…"; });
+}
+
+/* The notice at the end of a calculation: what was calculated, the items with errors, a link to see them. */
+function jobNotice(text, st, out, opts) {
+  const what = text.replace(/…$/, "");
+  const rows = out && !(out instanceof Blob) ? (out.cases || out.results || out.rows || null) : null;
+  const bad = Array.isArray(rows) ? rows.filter((r) => r && (r.error || r.pass === false)).length : 0;
+  const n = Array.isArray(rows) ? rows.length : 0;
+  const secs = `${Math.max(1, Math.round(st.elapsed_s))} s`, items = `${n} item${n === 1 ? "" : "s"}`;
+  const msg = out && out.cancelled
+    ? `${what}: cancelled after ${secs}; ${n ? `the ${items} already finished are kept` : "nothing was finished"}${bad ? ` (${bad} with errors or not passed)` : ""}`
+    : `${what}: done in ${secs}${n ? ` · ${items}${bad ? `, ${bad} with errors or not passed` : ""}` : ""}`;
+  noticeShow(msg, !!bad, opts.route && S.route !== opts.route ? opts.route : null);
+}
+
+function noticeShow(msg, warn, route) {
+  let n = $("notice");
+  if (!n) { n = document.createElement("div"); n.id = "notice"; n.className = "notice"; n.setAttribute("role", "status"); document.body.appendChild(n); }
+  n.className = "notice" + (warn ? " warn" : "");
+  n.innerHTML = `<span>${esc(msg)}</span>${route ? `<button type="button" class="btn small" data-notice-go="${esc(route)}">Show</button>` : ""}<button type="button" class="btn small ghost" data-notice-x aria-label="Close">×</button>`;
+  n.hidden = false;
+  n.querySelector("[data-notice-x]").onclick = () => { n.hidden = true; };
+  const g = n.querySelector("[data-notice-go]");
+  if (g) g.onclick = () => { n.hidden = true; go(g.dataset.noticeGo); };
+  clearTimeout(noticeShow._t);
+  noticeShow._t = setTimeout(() => { n.hidden = true; }, warn ? 15000 : 7000);
+}
+
 function download(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -178,7 +252,8 @@ function renderGuide() {
     <p>${g.intro}</p>
     ${g.steps ? `<ol class="guide-steps">${g.steps.map(([t, x], i) => `<li><span class="n">${i + 1}</span><span><b>${esc(t)}</b><br>${x}</span></li>`).join("")}</ol>` : ""}
     ${g.needs || g.produces ? `<div class="guide-box">${g.needs ? `<b>Needs</b> · ${g.needs}<br>` : ""}${g.produces ? `<b>Produces</b> · ${g.produces}` : ""}</div>` : ""}
-    ${g.more ? `<details class="guide-more"><summary>How it works</summary><p>${g.more}</p></details>` : ""}`;
+    ${g.more ? `<details class="guide-more"><summary>How it works</summary><p>${g.more}</p></details>` : ""}
+    <details class="guide-more"><summary>Working faster</summary>${GUIDE_COMMON.map(([t, x]) => `<p><b>${esc(t)}</b> · ${x}</p>`).join("")}</details>`;
   $("guideClose").onclick = () => { setGuide(false); renderGuide(); renderHeader(); };
 }
 
@@ -218,6 +293,7 @@ function setProject(p, filename, path = null, handle = null) {
   S.recoveryAt = null;
   S.cache = {};
   S.ui = {};
+  histReset();                                   // the steps of the previous project are not kept (REQ-GEN-047)
   if (S.route === "welcome") S.route = "home";   // a project was chosen on the welcome screen: go to Home
   renderHeader();
   refresh();
@@ -228,6 +304,7 @@ function closeProject() {
   if (!confirmDiscard()) return;
   clearTimeout(S.autoT);
   Object.assign(S, { project: null, filename: null, path: null, handle: null, dirty: false, rev: 0, savedAt: null, autoErr: null, recoveryAt: null, cache: {}, ui: {} });
+  histReset();
   go("welcome");
 }
 
@@ -236,7 +313,70 @@ function showNotes(notes, okMsg) {
   else if (okMsg) toast(okMsg);
 }
 
+/* ------------------------------------------------------------------ undo and redo (REQ-GEN-047)
+   Every change of the project is a step: the state before it is kept (as text) with a short description of what
+   changed and the page where it was made. A burst of changes of the same field (typing) is one step. Undo and redo
+   never write files; they change the project like any edit, so it is marked as changed and the results go out of
+   date. Opening or closing a project clears the steps. */
+const HIST = { past: [], future: [], base: null, t: 0, lab: "", next: null, applying: false, max: 100 };
+
+function histReset() {
+  HIST.past = []; HIST.future = []; HIST.next = null; HIST.lab = ""; HIST.t = 0;
+  HIST.base = S.project ? JSON.stringify(S.project) : null;
+}
+
+/* The description of the next step, given by the action that makes it (e.g. «delete Motor 2»). */
+function histNext(label) { HIST.next = label; }
+
+function pageLabel(route = S.route) {
+  for (const m of MODULES) for (const [r, l] of m.pages) if (r === route) return `${m.name} → ${l}`;
+  return (PAGES[route] && PAGES[route].title) || route;
+}
+
+function histFieldLabel() {
+  const a = document.activeElement;
+  if (!a || a === document.body) return "";
+  const lab = a.getAttribute("aria-label") || (a.closest("label") && (a.closest("label").querySelector("span") || {}).textContent) || "";
+  return lab.replace(/\s*\?\s*$/, "").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+function histCommit() {
+  if (!S.project || HIST.applying || HIST.base === null) return;
+  const cur = JSON.stringify(S.project);
+  if (cur === HIST.base) { HIST.next = null; return; }
+  const field = histFieldLabel();
+  const lab = HIST.next || (field ? `change «${field}»` : `change in ${pageLabel()}`);
+  HIST.next = null;
+  const now = Date.now();
+  if (HIST.past.length && !HIST.future.length && lab === HIST.lab && now - HIST.t < 1500 && field) {
+    HIST.base = cur; HIST.t = now; return;                 // the same field again at once: one step (typing)
+  }
+  HIST.past.push({ json: HIST.base, label: lab, route: S.route });
+  if (HIST.past.length > HIST.max) HIST.past.shift();
+  HIST.future = []; HIST.base = cur; HIST.t = now; HIST.lab = lab;
+}
+
+function histApply(entry, other, verb) {
+  if (typeof editClose === "function") editClose();
+  other.push({ json: HIST.base, label: entry.label, route: entry.route });
+  HIST.applying = true;
+  try {
+    S.project = JSON.parse(entry.json);
+    HIST.base = entry.json;
+    markDirty("");                                         // marked as changed, results out of date, shared with Claude
+  } finally { HIST.applying = false; }
+  HIST.lab = ""; HIST.t = 0;
+  const sc = ($("page") || {}).scrollTop || 0;
+  if (entry.route && entry.route !== S.route && PAGES[entry.route]) go(entry.route);
+  else { refresh(); if ($("page")) $("page").scrollTop = sc; }
+  toast(`${verb}: ${entry.label}`);
+}
+
+function undo() { if (S.project && HIST.past.length) histApply(HIST.past.pop(), HIST.future, "Undone"); }
+function redo() { if (S.project && HIST.future.length) histApply(HIST.future.pop(), HIST.past, "Redone"); }
+
 function markDirty(module) {
+  histCommit();
   S.dirty = true;
   S.rev++;
   for (const [k, c] of Object.entries(S.cache)) if (!module || k.startsWith(module) || (module === "perf" && k.startsWith("thermal"))) c.stale = true;
@@ -244,6 +384,8 @@ function markDirty(module) {
   scheduleAutosave();
 }
 
+const ICON_UNDO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>';
+const ICON_REDO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg>';
 const ICON_HOME = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>';
 const ICON_MARK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 13h18M3 17h18M7 6v7M17 6v7"/></svg>';
 
@@ -281,7 +423,9 @@ function renderHeader() {
   document.title = S.project && S.project.project.name ? `${S.project.project.name} · ${prod}` : prod;
   const m = moduleOf(S.route);
   const file = `<span class="file" title="${esc(S.filename || "")}">${esc(S.filename || "no project")}${S.dirty ? ' <span class="dot-dirty" title="Unsaved changes">●</span>' : ""}</span>`;
-  const actions = `<button type="button" class="btn" data-act="open">Open…</button><button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button><button type="button" class="btn ghost" data-act="saveas" title="Save as another file (Ctrl+Shift+S)">Save as…</button>`;
+  const u = HIST.past[HIST.past.length - 1], r = HIST.future[HIST.future.length - 1];
+  const undoRedo = S.project ? `<span class="undo-redo"><button type="button" class="btn ghost icon" data-act="undo" ${u ? "" : "disabled"} title="${esc(u ? `Undo: ${u.label} (Ctrl+Z)` : "Nothing to undo (Ctrl+Z)")}" aria-label="Undo">${ICON_UNDO}</button><button type="button" class="btn ghost icon" data-act="redo" ${r ? "" : "disabled"} title="${esc(r ? `Redo: ${r.label} (Ctrl+Y)` : "Nothing to redo (Ctrl+Y)")}" aria-label="Redo">${ICON_REDO}</button></span>` : "";
+  const actions = `${undoRedo}<button type="button" class="btn ghost" data-act="palette" title="Find a page, an object or an action (Ctrl+K)">Search… <kbd>Ctrl K</kbd></button><button type="button" class="btn" data-act="open" title="Open a project (Ctrl+O)">Open…</button><button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button><button type="button" class="btn ghost" data-act="saveas" title="Save as another file (Ctrl+Shift+S)">Save as…</button>`;
   if (!m) {
     bar.className = "topbar is-hub";
     bar.innerHTML = `<div class="brand"><span class="mark">${ICON_MARK}</span><b>${esc((S.theme && S.theme.product_name) || "simtool")}</b><span class="ver">${esc(S.info.version)}</span></div>
@@ -475,6 +619,7 @@ document.addEventListener("input", (ev) => {
   if (!b || !S.project || !b.startsWith("project|")) return;
   const path = b.split("|")[1];
   S.project.project[path] = ev.target.value;
+  histCommit();                                  // typing in the field is one step (REQ-GEN-047)
   S.dirty = true;
   S.rev++;
   scheduleAutosave();
@@ -843,6 +988,49 @@ async function openExample(file = "example_project.yaml") {
   if (r) { setProject(r.project, r.filename); showNotes(r.notes); }
 }
 
+/* ------------------------------------------------------------------ keyboard shortcuts (REQ-GEN-048)
+   They never act while typing in a field, except save, undo and redo; undo and redo inside a field that is being
+   edited undo the typing first (the field's own undo). */
+const SHORTCUTS = [
+  ["Ctrl+K", "Find a page, an object or an action"], ["Ctrl+S", "Save"], ["Ctrl+Shift+S", "Save as another file"],
+  ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
+  ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
+  ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
+  ["Esc", "Close a window, the search or a help"],
+];
+const RUN_BUTTONS = ["csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];
+
+function typing() {
+  const a = document.activeElement;
+  return !!a && (a.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName));
+}
+
+function fieldEdited() {               // a text field with typing not yet committed: its own undo first
+  const a = document.activeElement;
+  return !!a && ["INPUT", "TEXTAREA"].includes(a.tagName) && a.value !== a.defaultValue;
+}
+
+function onShortcut(ev) {
+  const k = ev.key.toLowerCase(), mod = ev.ctrlKey || ev.metaKey;
+  if (mod && k === "s") { ev.preventDefault(); saveProject(ev.shiftKey); return; }
+  if (mod && !ev.shiftKey && k === "z") { if (fieldEdited()) return; ev.preventDefault(); undo(); return; }
+  if (mod && (k === "y" || (ev.shiftKey && k === "z"))) { if (fieldEdited()) return; ev.preventDefault(); redo(); return; }
+  if (ev.key === "Escape") { hideHelp(); paletteClose(); return; }
+  if (typing() || document.querySelector(".modal-back")) return;
+  if (mod && k === "k") { ev.preventDefault(); paletteOpen(); return; }
+  if (mod && k === "o") { ev.preventDefault(); openFile(); return; }
+  if ((mod && k === "/") || (!mod && ev.key === "?")) { ev.preventDefault(); shortcutsShow(); return; }
+  if (mod && ev.key === "Enter") {
+    const b = RUN_BUTTONS.map((id) => $(id)).find((x) => x && !x.disabled);
+    if (b) { ev.preventDefault(); b.click(); }
+  }
+}
+
+function shortcutsShow() {
+  modal("Keyboard shortcuts", `<table class="table compact keys">${SHORTCUTS.map(([k, w]) => `<tr><td class="nowrap">${k.split(" · ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(w)}</td></tr>`).join("")}</table>`,
+    [["cancel", "Close", "primary"]]);
+}
+
 function initShell() {
   document.addEventListener("click", (ev) => {
     const a = ev.target.closest("[data-act]");
@@ -854,11 +1042,12 @@ function initShell() {
     if (a.dataset.act === "close") closeProject();
     if (a.dataset.act === "example") openExample();
     if (a.dataset.act === "guide") { setGuide(true); renderGuide(); renderHeader(); }
+    if (a.dataset.act === "undo") undo();
+    if (a.dataset.act === "redo") redo();
+    if (a.dataset.act === "palette") paletteOpen();
+    if (a.dataset.act === "keys") shortcutsShow();
   });
-  document.addEventListener("keydown", (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); saveProject(ev.shiftKey); }
-    if (ev.key === "Escape") hideHelp();
-  });
+  document.addEventListener("keydown", onShortcut);
   window.addEventListener("beforeunload", (ev) => { if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
 }
 

@@ -93,7 +93,7 @@ page("thermal.run", {
     const t = TH();
     const c = S.cache["thermal.run"];
     el.innerHTML = pageHead("Thermal: simulations", "Every Performance case drives the thermal network of the traction motor",
-      `<button type="button" class="btn" id="trXlsx">Export Excel</button><button type="button" class="btn primary" id="trRun">Run all cases</button>`) + staleBanner("thermal.run", "Run again") +
+      `<button type="button" class="btn" id="trXlsx">Export Excel</button><button type="button" class="btn primary" id="trRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("thermal.run", "Run again") +
       `<div class="th-top"><div class="card"><div class="card-head"><span class="card-title">Settings</span></div><div class="form" id="trForm"></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient (inlet air) temperature, braking voltage and pulse pattern of the motor converter for each case; empty: the defaults above.")}</div><div class="table-wrap" id="trCases"></div></div></div>
         <div class="stack" id="trOut">${c ? thRunHtml(c.data) : '<p class="empty">Run the cases to see the motor temperatures.</p>'}</div>`;
@@ -146,17 +146,18 @@ page("thermal.run", {
     });
     ON_BIND.thermal = (path) => { if (["initial", "repeat"].includes(path)) refresh(); };
     const run = async (focus) => {
-      const r = await busy("Running the cases and the motor thermal network…", () => api("/api/thermal/run", { project: S.project, focus }));
-      if (r) { S.cache["thermal.run"] = { data: r, stale: false }; refresh(); }
+      const rev = S.rev, here = S.route;
+      const r = await job("Running the cases and the motor thermal network…", "/api/thermal/run", { project: S.project, focus }, { route: here });
+      if (r) { S.cache["thermal.run"] = { data: r, stale: S.rev !== rev || !!r.cancelled }; if (S.route === here) refresh(); }
     };
     $("trRun").onclick = () => run(null);
-    $("trXlsx").onclick = async () => { const b = await busy("Writing the Excel…", () => api("/api/thermal/export", { project: S.project })); if (b) download(b, "thermal_validation.xlsx"); };
+    $("trXlsx").onclick = async () => { const b = await job("Writing the Excel…", "/api/thermal/export", { project: S.project }); if (b) download(b, "thermal_validation.xlsx"); };
     el.addEventListener("click", async (ev) => {
       if (ev.target.dataset.recalc === "thermal.run") return run(c && c.data.detail ? c.data.detail.id : null);
       const row = ev.target.closest("[data-thcase]");
       if (!row) return;
-      const r = await busy("Running the case…", () => api("/api/thermal/run", { project: S.project, ids: [row.dataset.thcase], focus: row.dataset.thcase }));
-      if (r && S.cache["thermal.run"]) { S.cache["thermal.run"].data.detail = r.detail; $("trOut").innerHTML = thRunHtml(S.cache["thermal.run"].data); thMountPlots(); }
+      const r = await job("Running the case…", "/api/thermal/run", { project: S.project, ids: [row.dataset.thcase], focus: row.dataset.thcase });
+      if (r && S.cache["thermal.run"]) { S.cache["thermal.run"].data.detail = r.detail; if ($("trOut")) { $("trOut").innerHTML = thRunHtml(S.cache["thermal.run"].data); thMountPlots(); } }
     });
     if (c) thMountPlots();
   },
@@ -225,7 +226,7 @@ page("thermal.profile", {
       const opts = {};
       if (o.ambient_C !== "") opts.ambient_C = Number(String(o.ambient_C).replace(",", "."));
       if (o.pulse_pattern) opts.pulse_pattern = o.pulse_pattern;
-      const r = await busy("Running the motor thermal network…", () => api("/api/thermal/profile_run", { project: S.project, name: f.name, data: f.data, opts }));
+      const r = await job("Running the motor thermal network…", "/api/thermal/profile_run", { project: S.project, name: f.name, data: f.data, opts });
       if (r) { S.cache["thermal.profile"] = { data: r, stale: false }; refresh(); }
     };
     if (c) thMountPlots();

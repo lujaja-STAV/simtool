@@ -153,6 +153,7 @@ class Diagram {
     if (this.vertical && t.rotation) n.rotation = t.rotation;          // sources under the DC link feed it upwards
     this.model.nodes.push(n);
     this.select({ kind: "node", id: n.id });
+    this.label(`add ${n.name}`);
     this.changed();
     return n;
   }
@@ -173,6 +174,7 @@ class Diagram {
   }
   deleteSelection() {
     if (!this.sel) return;
+    this.label(this.sel.kind === "node" ? `delete ${(this.node(this.sel.id) || {}).name || "component"}` : "delete a link");
     if (this.sel.kind === "node") {
       const id = this.sel.id;
       this.model.nodes = this.model.nodes.filter((n) => n.id !== id);
@@ -190,10 +192,13 @@ class Diagram {
     if (!n) return;
     const r = (this.rot(n) + step + 360) % 360;
     if (r) n.rotation = r; else delete n.rotation;
+    this.label(`rotate ${n.name}`);
     this.changed();
   }
   select(sel) { this.sel = sel; this.render(); this.onSelect(sel); }
   changed() { this.render(); this.onChange(); }
+  /* What the next change is, for «Undo» and «Redo» (REQ-GEN-047). */
+  label(text) { if (typeof histNext === "function") histNext(text); }
 
   /* ------------------------------------------------------------ drawing */
   render() {
@@ -411,7 +416,7 @@ class Diagram {
       const d = drag;
       drag = null;
       this.ghost.setAttribute("d", "");
-      if (d.kind === "move" && d.moved) this.onChange();
+      if (d.kind === "move" && d.moved) { this.label(`move ${d.n.name}`); this.onChange(); }
       if (d.kind === "pan" && !d.moved) this.select(null);
       if (d.kind === "wire") {
         const el = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -422,6 +427,7 @@ class Diagram {
         if (err) { toast(err, true); return; }
         const l = { id: this.newId("l"), from: d.from, to };
         this.model.links.push(l);
+        this.label(`connect ${(this.node(d.from.node) || {}).name} and ${(this.node(to.node) || {}).name}`);
         this.select({ kind: "link", id: l.id });
         this.changed();
       }

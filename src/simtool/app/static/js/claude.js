@@ -55,6 +55,7 @@ function applyClaude(r) {
   S.project = r.project;
   LIVE.rev = r.rev;
   LIVE.applying = true;
+  histNext(`Claude: ${r.summary || "change of the project"}`);     // one step of undo (REQ-GEN-047)
   try { markDirty(); } finally { LIVE.applying = false; }
   refresh();
   claudeNotice(r.summary || "Claude changed the project", before);
@@ -77,6 +78,7 @@ function claudeNotice(summary, before) {
   claudeNotice._t = setTimeout(() => { n.hidden = true; }, 30000);
   n.querySelector('[data-claude="undo"]').onclick = () => {
     S.project = before;
+    histNext("undo Claude's change");
     markDirty();
     refresh();
     n.hidden = true;
