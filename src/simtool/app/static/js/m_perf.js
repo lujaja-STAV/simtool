@@ -112,6 +112,9 @@ const PS_HELP = {
   power_source: "Sources that feed the train in this check: Electric (line only), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link.",
 };
 
+/* Mark of a note (REQ-PERF-070): the text on hover. */
+const noteMark = (n) => n && String(n).trim() ? ` <span class="note-mark" title="${esc(String(n).trim())}" aria-label="Notes: ${esc(String(n).trim())}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H8l-4 4z"/></svg></span>` : "";
+
 function psConditions(r, t) {
   const f = (k) => t.fields.includes(k) && r[k] !== undefined && r[k] !== "" && r[k] !== null;
   const mode = (vehModes().find((m) => m.id === r.mode) || {}).name || r.mode;
@@ -153,6 +156,7 @@ function perfStaticTable() {
       <label class="field ps-type"><span>Type</span><select data-ps="${i}|type">${opt(Object.entries(T).map(([k, x]) => [k, x.label]), r.type)}</select></label>
       <label class="field ps-lim"><span>Required value (${t.op === ">=" ? "at least" : "at most"}, ${esc(t.unit)})</span><input type="text" data-ps="${i}|limit" value="${esc(r.limit)}"></label>
       ${t.fields.map((k) => field(r, i, k)).join("")}
+      <label class="field ps-notes"><span>Notes ${helpBtn("Where the requirement comes from (document, customer, date…) or anything worth remembering. Shown on hover in the table and listed in the PDF report and the Excel export.")}</span><textarea data-ps="${i}|notes" rows="2" class="ui" placeholder="e.g. Customer specification, rev. B, §4.2">${esc(r.notes || "")}</textarea></label>
       <div class="ps-actions"><button type="button" class="btn small" data-psclose>Done</button><button type="button" class="btn small danger" data-psdel="${i}">Delete requirement</button></div>
     </div></td></tr>`;
   };
@@ -165,7 +169,7 @@ function perfStaticTable() {
       const res = e ? (e.error ? `<span class="tag bad" title="${esc(e.error)}">Error</span>` : badge(e.pass)) : badge(null);
       return `<tr class="ps-row${open ? " open" : ""}" data-psrow="${i}" tabindex="0" title="Click to edit">
         <td class="mono nowrap">${esc(r.id)}</td>
-        <td class="ps-req"><b>${esc(r.name)}</b><span class="muted">${esc(t.label)}</span></td>
+        <td class="ps-req"><b>${esc(r.name)}${noteMark(r.notes)}</b><span class="muted">${esc(t.label)}</span></td>
         <td class="ps-cond">${esc(psConditions(r, t))}</td>
         <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} ${esc(r.limit)} ${esc(t.unit)}</td>
         <td class="num">${e && !e.error ? fmt(e.value, t.unit === "s" || t.unit === "m" ? 1 : 2) + " " + esc(t.unit) : "—"}</td>
@@ -185,7 +189,8 @@ function perfStaticTable() {
   tbl.querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
     const [i, k] = inp.dataset.ps.split("|");
     const r = reqs[Number(i)];
-    r[k] = ["id", "name", "type", "load", "mode", "power_source"].includes(k) ? inp.value : scalar(inp.value, r[k]);
+    r[k] = ["id", "name", "type", "load", "mode", "power_source", "notes"].includes(k) ? inp.value : scalar(inp.value, r[k]);
+    if (k === "notes") { if (!r.notes.trim()) delete r.notes; histNext(`change ${r.id} · notes`); markDirty("notes"); perfStaticTable(); return; }   // REQ-PERF-070: results stay valid
     if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : 0;
     histNext(`change ${r.id} · ${L[k] || { limit: "required value", id: "id", name: "name", type: "type" }[k] || k}`);
     markDirty("perf");
@@ -343,7 +348,7 @@ page("perf.cases", {
       <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
         ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 3}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
         ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="mono nowrap">${esc(c.id)}</td>
-          <td class="cs-name">${esc(c.name || "")}</td>
+          <td class="cs-name">${esc(c.name || "")}${noteMark(c.notes)}</td>
           ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : k === "mode" ? "" : "nowrap"}">${esc(caseText(c, i, k))}</td>`).join("")}
           <td class="nowrap"><button type="button" class="btn small ghost icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small ghost icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
       </tbody></table></div><div class="card-foot muted">Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</div></div>
@@ -351,7 +356,8 @@ page("perf.cases", {
     const sel = cs[S.ui.csSel];
     if (sel) {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
-        <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label></div>
+        <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label>
+          <label class="field cs-ident-notes"><span>Notes ${helpBtn("Why this case exists, where its data come from (document, customer, date…). Shown on hover in the table and listed in the PDF report and the Excel export.")}</span><textarea data-cs="${S.ui.csSel}|notes" rows="2" class="ui" placeholder="e.g. Worst case asked by the customer, meeting of 3 Dec">${esc(sel.notes || "")}</textarea></label></div>
         <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset><legend>${esc(g)}</legend>${ks.map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}</fieldset>`).join("")}</div>
         <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
@@ -368,6 +374,9 @@ page("perf.cases", {
         const v = inp.value.trim();
         if (!v || cs.some((x) => x !== c && x.id === v)) { toast("Empty or repeated id", true); inp.value = c.id; return; }
         c.id = v;
+      } else if (k === "notes") {                                    // REQ-PERF-070: a note does not change the results
+        if (inp.value.trim()) c.notes = inp.value; else delete c.notes;
+        histNext(`change ${c.id} · notes`); markDirty("notes"); refresh(); return;
       } else c[k] = inp.type === "checkbox" ? inp.checked : inp.tagName === "SELECT" || k === "name" ? inp.value : scalar(inp.value, c[k]);
       if (k === "track") { delete c.from_station; delete c.to_station; }      // stations of another route
       if (k === "from_station" || k === "to_station") {                      // «From» before «To» (REQ-PERF-044)
@@ -418,6 +427,7 @@ async function perfRun(focus) {
   const r = await job(`Running ${perfCases().length} cases…`, "/api/perf/run", { project: S.project, focus }, { route: "perf.results" });
   if (!r) return null;
   S.cache["perf.results"] = { data: r, stale: S.rev !== rev || !!r.cancelled };   // changed meanwhile: out of date
+  if (S.ui.cmp) S.ui.cmp.det = {};                                              // the runs of the comparison are new
   const bad = r.cases.filter((c) => c.error);
   if (bad.length) toast(`${bad.length} cases with errors: ${bad.map((c) => c.id).join(", ")}`, true);
   return r;
@@ -444,7 +454,7 @@ page("perf.results", {
     const pdf = S.ui.pdf || (S.ui.pdf = { ids: null, diagram: true, thermal: true });
     el.innerHTML = pageHead("Simulation results", "Summary of all the cases; choose a case to analyse it",
       `<button type="button" class="btn" id="prXlsx">Export summary (Excel)</button><button type="button" class="btn" id="prAll" title="Every numerical result of every case versus time, one sheet per case (REQ-PERF-049)">Export results (Excel)</button>
-       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts">Export report (new revision)…</button>
+       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts" title="Preview the PDF as a draft or generate a new revision">Report (PDF)…</button><button type="button" class="btn" id="prCmpBtn" title="Cases side by side, or the results now against a stored revision (REQ-PERF-071)">Compare…</button>
        <button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
       ${perfRevisionsHtml()}
       <div id="prPdf" class="card" hidden><div class="card-head"><span class="card-title">Simulation report (PDF) · new revision</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
@@ -452,7 +462,8 @@ page("perf.results", {
         <label class="check"><input type="checkbox" id="prPdfDiag" ${pdf.diagram !== false ? "checked" : ""}> Power architecture diagram ${helpBtn("The diagram of the vehicle as drawn in Vehicle → Power architecture, on its own landscape page after the overview, with the full names of the components.")}</label>
         <label class="check"><input type="checkbox" id="prPdfTherm" ${pdf.thermal !== false ? "checked" : ""}> Thermal validation of the traction motor ${helpBtn("Motor temperatures of every case (settings of Thermal → Simulations), when the motor has loss data.")}</label>
         <p class="hint">Every report is a new revision (--, A0, B0…), stored (with the motor cycles and full results if you choose them) in the folder «&lt;project&gt;_revisions» next to the project file (in the browser, in the user folder: report_revisions).</p>
-        <div class="row"><button type="button" class="btn primary" id="prPdf2">Generate revision…</button></div></div></div>
+        <div class="row"><button type="button" class="btn" id="prPdfPrev" title="The same PDF marked DRAFT, opened here; nothing is stored">Preview</button><button type="button" class="btn primary" id="prPdf2">Generate revision…</button></div></div></div>
+      <div id="prCmp"></div>
       <div id="prOut">${c ? perfResultsHtml(c.data) : '<p class="empty">Run the cases to see the results.</p>'}</div>`;
     $("prRun").onclick = async () => { if (await perfRun(S.ui.prFocus)) refresh(); };
     el.addEventListener("click", async (ev) => {
@@ -461,17 +472,21 @@ page("perf.results", {
       if (row) perfSelect(row.dataset.prfocus);
     });
     $("prXlsx").onclick = perfExcel;
+    $("prCmpBtn").onclick = () => { if (S.ui.cmp) { S.ui.cmp = null; perfCompareDraw(); } else perfCompareOpen(); };
+    if (S.ui.cmp) perfCompareDraw();
     $("prPdfOpts").onclick = () => { $("prPdf").hidden = !$("prPdf").hidden; };
     el.querySelectorAll("[data-pdfi]").forEach((b) => b.onchange = () => {
       pdf.ids = [...el.querySelectorAll("[data-pdfi]:checked")].map((x) => x.dataset.pdfi);
       b.closest(".chip-check").classList.toggle("on", b.checked);
     });
-    $("prPdf2").onclick = async () => {
-      if (pdf.ids && !pdf.ids.length) { toast("Choose at least one case", true); return; }
+    const pdfOpts = () => {
+      if (pdf.ids && !pdf.ids.length) { toast("Choose at least one case", true); return false; }
       pdf.diagram = $("prPdfDiag").checked;
       pdf.thermal = $("prPdfTherm").checked;
-      perfNewRevision(pdf);
+      return true;
     };
+    $("prPdf2").onclick = () => { if (pdfOpts()) perfNewRevision(pdf); };
+    $("prPdfPrev").onclick = () => { if (pdfOpts()) perfPreviewReport(pdf); };
     $("prCyc").onclick = () => perfExportTraced("cycles");
     $("prAll").onclick = () => perfExportTraced("results");
     perfRevisionsBind(el);
@@ -619,6 +634,17 @@ function revPath() { return S.path || (S.handle || S.savedAt ? `user:${S.filenam
 /* Excel files added to a revision (REQ-PERF-053): none by default, the last choice remembered on this computer. */
 function revFiles() { try { return JSON.parse(localStorage.getItem("simtool.revFiles") || "[]"); } catch (_) { return []; } }
 
+/* Preview of the report (REQ-PERF-069): the same PDF marked «DRAFT», shown here; nothing is stored. */
+async function perfPreviewReport(pdf = S.ui.pdf || { ids: null, diagram: true, thermal: true }) {
+  let png = null;
+  if (pdf.diagram) {
+    try { png = await archReportPng(); } catch (e) { toast(`The diagram could not be drawn: ${e.message}`, "warn"); }
+  }
+  const b = await job("Building the draft of the report…", "/api/perf/pdf", { project: S.project, ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal }, diagram_png: png, draft: true });
+  if (!b) return;
+  pdfViewer(b, "Simulation report · draft", "SimulationReport_DRAFT.pdf", [["rev", "Generate revision…", "primary", () => perfNewRevision(pdf)]]);
+}
+
 async function perfNewRevision(pdf) {
   if (!revPath()) { await saveProject(); if (!revPath()) return; }
   const pv = await job("Running the cases and comparing with the previous revision…", "/api/perf/revision_preview", { project: S.project, path: revPath(), ids: pdf.ids });
@@ -666,3 +692,113 @@ async function perfExportTraced(kind) {
   if (f) download(f, `${name}${chk.code ? "_" + chk.code : ""}.xlsx`);
 }
 
+
+/* ================================================================== compare (REQ-PERF-071)
+   «Cases»: two to four cases of the last run side by side (key results with the difference to the first one, and the
+   speed, effort, line power and energy on the same axes). «With a revision»: the key results now against a stored
+   revision, with what changed in the data between them. */
+const CMP_KPI = [["time_running_s", "Running time", "s", "t"], ["time_total_s", "Total time", "s", "t"], ["v_commercial_kmh", "Commercial speed", "km/h", 1],
+  ["E_line_net_kWh", "Net line energy", "kWh", 1], ["kWh_per_km", "Energy per km", "kWh/km", 2], ["E_regenerated_kWh", "Regenerated energy", "kWh", 1],
+  ["E_friction_kWh", "Friction brake energy", "kWh", 1], ["I_line_max_A", "Maximum line current", "A", 0], ["F_rms_kN", "RMS effort", "kN", 1]];
+const CMP_PLOTS = [["v", "Speed"], ["F", "Total effort"], ["P_line", "Line power"], ["E", "Net energy from the line"]];
+
+function perfCompareOpen() {
+  const c = S.cache["perf.results"];
+  const ok = c ? c.data.cases.filter((x) => !x.error).map((x) => x.id) : [];
+  const f = S.ui.prFocus && ok.includes(S.ui.prFocus) ? S.ui.prFocus : ok[0];
+  S.ui.cmp = { mode: ok.length >= 2 ? "cases" : "rev", ids: f ? [f, ...ok.filter((x) => x !== f).slice(0, 1)] : [], x: "x", rev: null, revRes: null, det: {} };
+  if (S.route !== "perf.results") go("perf.results"); else perfCompareDraw();
+  const b = $("prCmp"); if (b) b.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function perfCompareDraw() {
+  const box = $("prCmp");
+  if (!box) return;
+  const u = S.ui.cmp;
+  if (!u) { box.innerHTML = ""; return; }
+  const c = S.cache["perf.results"];
+  const ok = c ? c.data.cases.filter((x) => !x.error) : [];
+  const revs = (S.project.performance.revisions || []);
+  const head = `<div class="card-head"><span class="card-title">Compare</span>
+      <div class="seg" role="tablist"><button type="button" role="tab" data-cmpmode="cases" class="${u.mode === "cases" ? "on" : ""}">Cases</button><button type="button" role="tab" data-cmpmode="rev" class="${u.mode === "rev" ? "on" : ""}">With a revision</button></div>
+      <span class="grow"></span><button type="button" class="note-x" data-cmpclose aria-label="Close the comparison">×</button></div>`;
+  let body;
+  if (u.mode === "cases") {
+    if (!c) body = `<p class="empty">Run the cases first. <button type="button" class="btn small primary" data-cmprun>Run all cases</button></p>`;
+    else {
+      const chips = ok.map((x) => { const i = u.ids.indexOf(x.id); return `<label class="chip-check${i >= 0 ? " on" : ""}"><input type="checkbox" data-cmpi="${esc(x.id)}" ${i >= 0 ? "checked" : ""}>${i >= 0 ? `<i class="cmp-sw" style="background:${plotSeries()[i % plotSeries().length]}"></i>` : ""}${esc(x.id)} · ${esc(x.name || "")}</label>`; }).join("");
+      const sel = u.ids.map((id) => ok.find((x) => x.id === id)).filter(Boolean);
+      const val = (x, k, d) => x[k] == null ? "—" : d === "t" ? mmss(x[k]) : fmt(x[k], d);
+      const dif = (a, b, k, d) => {
+        if (a[k] == null || b[k] == null) return "";
+        const v = b[k] - a[k]; if (Math.abs(v) < 1e-9) return '<span class="muted">=</span>';
+        const pct = a[k] ? ` · ${v > 0 ? "+" : ""}${fmt(100 * v / a[k], 1)} %` : "";
+        return `<span class="cmp-d">${v > 0 ? "+" : "−"}${d === "t" ? mmss(Math.abs(v)) : fmt(Math.abs(v), d)}${pct}</span>`;
+      };
+      const table = sel.length ? `<div class="table-wrap"><table class="table cmp-table"><thead><tr><th>Result</th>${sel.map((x, i) => `<th class="num"><i class="cmp-sw" style="background:${plotSeries()[i % plotSeries().length]}"></i>${esc(x.id)}<br><span class="muted">${esc(x.name || "")}</span></th>`).join("")}</tr></thead><tbody>
+          <tr><td>Route · load · mode</td>${sel.map((x) => `<td class="num">${esc(x.track_name)} · ${esc(x.load)} · ${esc(x.mode)}</td>`).join("")}</tr>
+          ${CMP_KPI.map(([k, l, unit, d]) => `<tr><td>${esc(l)}${d === "t" ? "" : ` (${esc(unit)})`}</td>${sel.map((x, i) => `<td class="num">${val(x, k, d)}${i ? `<br>${dif(sel[0], x, k, d)}` : ""}</td>`).join("")}</tr>`).join("")}
+        </tbody></table></div><p class="hint" style="padding:0 14px">Differences are against the first case chosen (${esc(sel[0].id)}).</p>` : "";
+      body = `<div class="card-body"><div class="label">Cases to compare (2 to 4)</div><div class="chips-check">${chips}</div></div>${table}
+        ${sel.length >= 2 ? `<div class="card-body"><div class="row"><span class="muted">X axis</span><div class="seg">${[["x", "Distance"], ["t", "Time"]].map(([k, l]) => `<button type="button" data-cmpx="${k}" class="${u.x === k ? "on" : ""}">${l}</button>`).join("")}</div></div><div id="cmpPlots" class="cmp-plots"><p class="empty">Loading the runs…</p></div></div>` : `<p class="hint" style="padding:0 14px 14px">Choose at least two cases.</p>`}`;
+    }
+  } else {
+    body = `<div class="card-body">${revs.length ? `<div class="row"><label class="field inline-sel"><span>Revision</span><select id="cmpRev"><option value="">Choose…</option>${revs.slice().reverse().map((r) => `<option value="${esc(r.code)}" ${u.rev === r.code ? "selected" : ""}>${esc(r.code)} · ${esc(r.date || "")}${r.description ? " · " + esc(r.description) : ""}</option>`).join("")}</select></label>
+        <button type="button" class="btn primary" data-cmprev ${u.rev ? "" : "disabled"}>Compare with now</button></div>
+        <p class="hint">Runs the cases of that revision with the data of now and shows the key results then and now, and what changed in the data. Use it to compare variants: generate a revision, change the vehicle, compare.</p>` : `<p class="hint">There are no revisions yet. Generate one with «Report (PDF)…» → «Generate revision…», change the data, then compare.</p>`}</div>
+      <div id="cmpRevOut">${u.revRes ? perfCompareRevHtml(u.revRes) : ""}</div>`;
+  }
+  box.innerHTML = `<div class="card cmp-card">${head}${body}</div>`;
+  box.querySelectorAll("[data-cmpmode]").forEach((b) => b.onclick = () => { u.mode = b.dataset.cmpmode; perfCompareDraw(); });
+  box.querySelector("[data-cmpclose]").onclick = () => { S.ui.cmp = null; perfCompareDraw(); };
+  const run = box.querySelector("[data-cmprun]"); if (run) run.onclick = async () => { if (await perfRun()) refresh(); };
+  box.querySelectorAll("[data-cmpi]").forEach((b) => b.onchange = () => {
+    const id = b.dataset.cmpi;
+    if (b.checked) { if (u.ids.length >= 4) { b.checked = false; toast("Up to four cases at a time", "warn"); return; } u.ids.push(id); }
+    else u.ids = u.ids.filter((x) => x !== id);
+    perfCompareDraw();
+  });
+  box.querySelectorAll("[data-cmpx]").forEach((b) => b.onclick = () => { u.x = b.dataset.cmpx; perfCompareDraw(); });
+  const rs = $("cmpRev"); if (rs) rs.onchange = () => { u.rev = rs.value || null; u.revRes = null; perfCompareDraw(); };
+  const rb = box.querySelector("[data-cmprev]");
+  if (rb) rb.onclick = async () => {
+    if (!revPath()) { toast("Save the project first: the revisions are stored next to its file", "warn"); return; }
+    const r = await job(`Comparing with revision ${u.rev}…`, "/api/perf/compare_revision", { project: S.project, path: revPath(), code: u.rev }, { quiet: true });
+    if (r) { u.revRes = r; perfCompareDraw(); }
+  };
+  if (u.mode === "cases" && $("cmpPlots")) perfComparePlots();
+}
+
+async function perfComparePlots() {
+  const u = S.ui.cmp, ids = u.ids.slice();
+  for (const id of ids) {
+    if (u.det[id]) continue;
+    try { u.det[id] = (await api("/api/perf/case", { project: S.project, id })).detail; }
+    catch (e) { const b = $("cmpPlots"); if (b) b.innerHTML = `<div class="banner error">${esc(id)}: ${esc(e.message)}</div>`; return; }
+  }
+  const box = $("cmpPlots");
+  if (!box || S.ui.cmp !== u || u.ids.join() !== ids.join()) return;
+  const col = plotSeries();
+  const lab = (k) => (u.det[ids[0]].labels[k] || { label: k, unit: "" });
+  const specs = CMP_PLOTS.map(([k, title]) => ({
+    id: `cmp_${k}`, title: `${title} · ${ids.join(", ")}`, xlabel: `${lab(u.x).label} (${lab(u.x).unit})`, ylabel: `${lab(k).label} (${lab(k).unit})`, height: 260,
+    series: ids.map((id, i) => ({ name: id, x: u.det[id].series[u.x], y: u.det[id].series[k], color: col[i % col.length] })),
+  }));
+  box.innerHTML = specs.map((sp) => `<div class="fig"><div class="fig-head"><span>${esc(sp.title.split(" · ")[0])}</span></div>${iplotHtml(sp)}</div>`).join("");
+  specs.forEach((sp) => iplotDraw(sp.id));
+}
+
+function perfCompareRevHtml(r) {
+  const byCase = {};
+  for (const x of r.rows) (byCase[x.case] = byCase[x.case] || []).push(x);
+  const v = (x, val) => val == null ? "—" : x.unit === "s" ? mmss(val) : fmt(val, x.unit === "A" ? 0 : x.unit ? 1 : 0);
+  const d = (x) => x.diff == null ? "" : Math.abs(x.diff) < 1e-9 ? '<span class="muted">=</span>'
+    : `<span class="cmp-d">${x.diff > 0 ? "+" : "−"}${x.unit === "s" ? mmss(Math.abs(x.diff)) : fmt(Math.abs(x.diff), x.unit === "A" ? 0 : 1)}${x.diff_pct != null ? ` · ${x.diff_pct > 0 ? "+" : ""}${fmt(x.diff_pct, 1)} %` : ""}</span>`;
+  const labels = r.rows.length ? [...new Set(r.rows.map((x) => x.key))].map((k) => r.rows.find((x) => x.key === k)) : [];
+  const list = r.changes.map((g) => `<li><b>${esc(g.group)}</b>${g.items.length ? `<ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}</li>`).join("");
+  return `${r.cases.length ? `<div class="table-wrap"><table class="table cmp-table"><thead><tr><th>Case</th>${labels.map((x) => `<th class="num">${esc(x.label)}${x.unit && x.unit !== "s" ? ` (${esc(x.unit)})` : ""}<br><span class="muted">${esc(r.code)} → now</span></th>`).join("")}</tr></thead><tbody>
+      ${r.cases.map((cid) => `<tr><td class="nowrap"><b>${esc(cid)}</b></td>${labels.map((l) => { const x = byCase[cid].find((y) => y.key === l.key); return `<td class="num">${v(x, x.then)} → ${v(x, x.now)}<br>${d(x)}</td>`; }).join("")}</tr>`).join("")}
+    </tbody></table></div>` : `<p class="hint" style="padding:0 14px">No case of revision ${esc(r.code)} exists now.</p>`}
+    ${r.only_then.length ? `<p class="hint" style="padding:0 14px">Only in ${esc(r.code)}: ${esc(r.only_then.join(", "))}.</p>` : ""}
+    <div class="card-body"><div class="label">What changed in the data since ${esc(r.code)}</div>${list ? `<ul class="rev-changes">${list}</ul>` : '<p class="hint">Nothing: same data.</p>'}</div>`;
+}

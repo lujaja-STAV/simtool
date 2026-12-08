@@ -116,7 +116,8 @@ def _choice(key, val):
 
 
 def pdf_report(project: dict, results: list, content=None, theme: dict | None = None,
-               diagram_png: bytes | None = None, revision: str | None = None, history: list | None = None) -> bytes:
+               diagram_png: bytes | None = None, revision: str | None = None, history: list | None = None,
+               draft: bool = False) -> bytes:
     """Simulation report (REQ-PERF-021) on the common template (REQ-GEN-022). The contents are fixed, always in
     this order: overview, vehicle, vehicle performance, track data, simulation overview and the results of every
     case. The user chooses the cases and whether the power architecture diagram goes in (``content={"diagram":
@@ -136,7 +137,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         if r["case"]["track"] not in seen:
             seen.add(r["case"]["track"])
             tracks.append(find_track(project, r["case"]["track"]))
-    rep = PdfReport("Simulation report", project, theme, revision=revision,
+    rep = PdfReport("Simulation report", project, theme, revision=revision, draft=draft,
                     description="Running-time and energy simulation of the vehicle on its routes.")
     k0 = 0
     if revision and history:                 # REQ-PERF-048: revision table and the history of every revision
@@ -185,6 +186,10 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
                     if cset.get(r["case"]["id"], {}).get("driving") == "scheduled" else ""),
                 ch("braking", cset.get(r["case"]["id"], {}).get("braking", ""))] for r in ok],
               "Cases in this report")
+    notes = [[c.get("id"), str(c.get("notes")).strip()] for c in (project.get("performance") or {}).get("cases") or []
+             if str(c.get("notes") or "").strip() and c.get("id") in {r["case"]["id"] for r in ok}]
+    if notes:                                                   # REQ-PERF-070
+        rep.table(["Case", "Notes"], notes, "Notes of the cases")
     if bad:
         rep.text(["Cases that could not be simulated: " + "; ".join(f"{_label(r)}: {r['error']}" for r in bad) + "."])
 
@@ -519,6 +524,9 @@ def _static_section(rep, project: dict) -> None:
                      "Error" if r.get("error") else "Pass" if r.get("pass") else "Fail"])
     rep.table(["Id", "Requirement", "Type", "Conditions", "Required", "Achieved", "Margin", "Result"], rows,
               "Evaluation of the static requirements", status_col=7)
+    notes = [[q.get("id"), str(q.get("notes")).strip()] for q in reqs if str(q.get("notes") or "").strip()]
+    if notes:                                                   # REQ-PERF-070
+        rep.table(["Id", "Notes"], notes, "Notes of the static requirements")
     bad = [r for r in res if r.get("error")]
     if bad:
         rep.text(["Requirements that could not be evaluated: " + "; ".join(f"{r['id']}: {r['error']}" for r in bad) + "."])

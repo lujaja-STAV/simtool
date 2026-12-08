@@ -58,6 +58,9 @@ function mbItems(name) {
       mbItem("Evaluate static requirements", async () => { go("perf.static"); await perfStaticEval(true); }, { disabled: !P || !moduleOpen(perf) }),
       mbItem("Run all simulation cases", async () => { if (await perfRun()) go("perf.results"); },
         { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+      MB_SEP,
+      mbItem("Preview the simulation report", () => perfPreviewReport(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+      mbItem("Compare cases…", () => { go("perf.results"); perfCompareOpen(); }, { disabled: !P || !moduleOpen(perf) || (S.project.performance.cases || []).length < 2 }),
     ];
   }
   if (name === "help") {

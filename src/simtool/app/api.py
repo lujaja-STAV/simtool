@@ -402,13 +402,14 @@ def _battery_detail(b: dict) -> dict:
 
 
 @_themed
-def perf_pdf(project: dict, ids: list | None, content=None, diagram_png: str | None = None) -> bytes:
-    """``diagram_png``: the power architecture drawn by the application (data URL of a PNG, REQ-PERF-030)."""
+def perf_pdf(project: dict, ids: list | None, content=None, diagram_png: str | None = None, draft: bool = False) -> bytes:
+    """``diagram_png``: the power architecture drawn by the application (data URL of a PNG, REQ-PERF-030).
+    ``draft``: the preview of a revision (REQ-PERF-069): «DRAFT» on every page, nothing stored."""
     res = _all_cases(project, ids)
     if not res:
         raise UserError("There are no simulation cases to export")
     png = _b64(diagram_png) if diagram_png else None
-    return _user(batch.pdf_report, project, res, content, branding.load_theme()[0], png)
+    return _user(batch.pdf_report, project, res, content, branding.load_theme()[0], png, draft=bool(draft))
 
 
 # ------------------------------------------------------------------ report revisions and exports (REQ-PERF-047…049)
@@ -461,6 +462,32 @@ def perf_revision_create(project: dict, path: str | None, ids: list | None = Non
         entry["files"]["results"] = rv.write_later(path, code, "results",
                                                    lambda: exports.results_excel(project, res, code, theme))
     return {"code": code, "revisions": revs + [entry], "folder": str(rv.folder(path))}
+
+
+def perf_compare_revision(project: dict, path: str | None, code: str) -> dict:
+    """The results now against a stored revision (REQ-PERF-071): for every case in both, the key results then and now
+    with the difference, and what changed in the data between them."""
+    from ..performance import revisions as rv
+    _user(rv.folder, path)
+    prev = rv.load_snapshot(path, code)
+    if prev is None:
+        raise UserError(f"Revision {code}: its stored data could not be read (the revisions folder next to the project)")
+    now_ids = [c.get("id") for c in (project.get("performance") or {}).get("cases") or []]
+    ids = [i for i in prev.get("order") or [] if i in now_ids]
+    res = _all_cases(project, ids) if ids else []
+    snap = rv.snapshot(project, res)
+    rows = []
+    for cid in ids:
+        a, b = (prev.get("results") or {}).get(cid) or {}, (snap.get("results") or {}).get(cid) or {}
+        for k, (label, unit) in rv.KEY_RESULTS.items():
+            x, y = a.get(k), b.get(k)
+            d = (y - x) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None
+            rows.append({"case": cid, "key": k, "label": label, "unit": unit, "then": x, "now": y, "diff": d,
+                         "diff_pct": (100 * d / x) if d is not None and x else None,
+                         "error": a.get("error") or b.get("error")})
+    ch = rv.changes(prev, snap)
+    return {"code": code, "cases": ids, "rows": rows, "changes": ch, "summary": rv.summary(ch),
+            "only_then": [i for i in prev.get("order") or [] if i not in now_ids]}
 
 
 def perf_revision_state(path: str | None, codes: list) -> dict:
@@ -520,21 +547,27 @@ def perf_export_file(project: dict, path: str | None, kind: str) -> bytes:
 def perf_export(project: dict) -> bytes:
     book = xlsx.Book("Performance results", project, branding.load_theme()[0])
     st = perf_static(project)
+    note = {q.get("id"): str(q.get("notes") or "").strip() for q in project["performance"]["requirements"]}   # REQ-PERF-070
     book.table("Static requirements", ["Id", "Requirement", "Type", "Mode", "Power source", "Value", "Unit", "Criterion",
-                                       "Limit", "Margin (%)", "Result"],
+                                       "Limit", "Margin (%)", "Result", "Notes"],
                [[r["id"], r["name"], REQUIREMENT_TYPES.get(r["type"], {}).get("label", r["type"]),
                  next((q.get("mode") for q in project["performance"]["requirements"] if q.get("id") == r["id"]), ""),
                  r.get("power_source_label", ""), r.get("value"), r.get("unit"), r.get("op"), r["limit"], r.get("margin_pct"),
-                 r.get("error") or ("Pass" if r.get("pass") else "Fail")] for r in st["results"]],
+                 r.get("error") or ("Pass" if r.get("pass") else "Fail"), note.get(r["id"], "")] for r in st["results"]],
                description="Static requirements of the vehicle (acceleration, braking, gradient start…) with their result "
                            "and the power source condition of each one (REQ-PERF-066).",
-               kind="summary", widths={2: 44, 3: 34, 4: 22}, status_col=11)
+               kind="summary", widths={2: 44, 3: 34, 4: 22, 12: 50}, status_col=11)
     res = _all_cases(project)
     if res:
         book.table("Simulation cases", [lab for _, lab in batch.SUMMARY_COLUMNS],
                    [[_num(v, 3) for v in row] for row in batch.summary_rows(res)],
                    description="One row per simulation case: running times, delays, energy, currents and RMS effort.",
                    kind="summary", widths={2: 34, 3: 22})
+        cnotes = [[c.get("id"), c.get("name") or "", str(c.get("notes")).strip()] for c in project["performance"].get("cases") or []
+                  if str(c.get("notes") or "").strip()]
+        if cnotes:                                              # REQ-PERF-070
+            book.table("Case notes", ["Case", "Name", "Notes"], cnotes, description="Notes written on the simulation cases.",
+                       kind="summary", widths={2: 34, 3: 70})
         rows = []
         for r in res:
             for x in r.get("sections") or []:

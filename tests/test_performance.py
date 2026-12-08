@@ -874,3 +874,63 @@ def test_towed_load_in_the_effort_curves(simple):
     r = api.perf_curves(p, "AW0", None)
     assert r["summary"]["mass_t"] == pytest.approx(100.0)
     assert r["summary"]["a0"] == pytest.approx((50e3 - 2.0 * 50e3 * G / 1e3) / 105e3, abs=0.01)
+
+
+def _example_project():
+    import yaml
+    from pathlib import Path
+    from simtool.core import project as pj
+    ex = Path(__file__).resolve().parents[1] / "src" / "simtool" / "examples" / "example_project.yaml"
+    return pj.migrate(yaml.safe_load(ex.read_text(encoding="utf-8")))[0]
+
+
+def test_the_draft_report_is_marked_and_stores_nothing(tmp_path, monkeypatch):
+    """REQ-PERF-069: the preview is the same PDF with «DRAFT» on its pages and no revision; nothing is written."""
+    from simtool.app import api as _api
+    monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
+    p = _example_project()
+    pdf = _api.perf_pdf(p, ["C-01"], {"thermal": False, "diagram": False}, None, draft=True)
+    assert pdf[:4] == b"%PDF"
+    assert list(tmp_path.rglob("*.pdf")) == [] and not p["performance"].get("revisions")
+    plain = _api.perf_pdf(p, ["C-01"], {"thermal": False, "diagram": False}, None)
+    assert len(pdf) > len(plain)                  # the watermark and the footer text on every page
+
+
+def test_notes_go_to_the_report_and_the_excel(tmp_path, monkeypatch):
+    """REQ-PERF-070: notes of requirements and cases are listed in the PDF and the Excel export."""
+    import io
+    import openpyxl
+    from simtool.app import api as _api
+    from simtool.core.pdfreport import PdfReport
+    monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
+    p = _example_project()
+    p["performance"]["requirements"][0]["notes"] = "Customer specification, rev. B"
+    p["performance"]["cases"] = p["performance"]["cases"][:1]
+    p["performance"]["cases"][0]["notes"] = "Worst case of the line"
+    seen = []
+    orig = PdfReport.table
+    monkeypatch.setattr(PdfReport, "table", lambda self, cols, rows, cap, *a, **k: (seen.append((cols, rows)), orig(self, cols, rows, cap, *a, **k))[1])
+    _api.perf_pdf(p, None, {"thermal": False, "diagram": False}, None)
+    assert (["Id", "Notes"], [[p["performance"]["requirements"][0]["id"], "Customer specification, rev. B"]]) in seen
+    assert (["Case", "Notes"], [[p["performance"]["cases"][0]["id"], "Worst case of the line"]]) in seen
+    wb = openpyxl.load_workbook(io.BytesIO(_api.perf_export(p)))
+    text = " ".join(str(c.value) for ws in wb.worksheets for row in ws.iter_rows() for c in row if c.value is not None)
+    assert "Customer specification, rev. B" in text and "Worst case of the line" in text
+
+
+def test_compare_with_a_revision(tmp_path, monkeypatch):
+    """REQ-PERF-071: the key results then and now with their difference, and what changed in the data."""
+    from simtool.app import api as _api
+    monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
+    p = _example_project()
+    path = str(tmp_path / "p.simtool")
+    r = _api.perf_revision_create(p, path, ["C-01"], {"thermal": False, "diagram": False}, None, "base")
+    p["performance"]["revisions"] = r["revisions"]
+    same = _api.perf_compare_revision(p, path, r["code"])
+    assert same["cases"] == ["C-01"] and all(x["diff"] in (None, 0) or abs(x["diff"]) < 1e-9 for x in same["rows"])
+    c = next(x for x in p["performance"]["cases"] if x["id"] == "C-01")
+    c["load"] = "AW3" if c.get("load") != "AW3" else "AW0"
+    other = _api.perf_compare_revision(p, path, r["code"])
+    t = next(x for x in other["rows"] if x["key"] == "E_line_net_kWh")
+    assert t["then"] is not None and t["now"] is not None and abs(t["diff"]) > 0
+    assert any(g["items"] for g in other["changes"])

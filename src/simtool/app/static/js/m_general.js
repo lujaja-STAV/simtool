@@ -156,7 +156,7 @@ page("home", {
       </section>
       <div class="hub">
         <div><h2 class="section-title">Modules</h2><div class="mod-grid">${MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) => `<button type="button" class="mod-card${m.hold ? " on-hold" : ""}" data-route="${m.pages[0][0]}">
-            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)}${m.later ? ' <span class="pill muted">Preview</span>' : m.hold ? ` <span class="pill muted">${esc(m.hold)}</span>` : ""}</span>
+            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)}${stateDot(moduleState(m))}${m.later ? ' <span class="pill muted">Preview</span>' : m.hold ? ` <span class="pill muted">${esc(m.hold)}</span>` : ""}</span>
             <span class="mod-text">${esc(m.text)}</span><span class="mod-stats">${m.hold ? "" : esc(moduleStats(m.id))}</span></button>`).join("")}</div>
           ${MODULES.some((m) => !moduleOpen(m) && !m.hidden) ? `<div class="later-line"><span class="later-k">Coming in later versions</span>${MODULES.filter((m) => !m.hidden && !moduleOpen(m)).map((m) => `<span class="later-chip" title="${esc(m.text)} · not in this version">${modIcon(m.id, 14)}${esc(m.long)}</span>`).join("")}</div>` : ""}</div>
         <div class="hub-side">

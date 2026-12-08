@@ -1390,3 +1390,49 @@ body.alt-keys .mb-btn u { text-decoration: underline; text-underline-offset: 2px
 .topbar .nav-title { font-weight: 600; font-size: 14px; }
 .home-btn.on { box-shadow: 0 0 0 3px var(--primary-soft); }
 @media (max-width: 900px) { .mb-search span, .mb-prod { display: none; } .mb-search { width: auto; } }
+
+/* PDF viewer of the draft report (REQ-PERF-069) */
+.pdfv-back { position: fixed; inset: 0; background: rgba(16, 24, 40, .45); z-index: 70; display: flex; align-items: stretch; justify-content: center; padding: 24px; }
+.pdfv { flex: 1 1 auto; max-width: 1100px; display: flex; flex-direction: column; background: var(--surface); border-radius: 12px; overflow: hidden; box-shadow: 0 24px 70px rgba(0, 0, 0, .3); animation: note-in .15s ease-out; }
+.pdfv-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.pdfv-head .muted { font-size: 12px; }
+.pdfv-frame { flex: 1 1 auto; border: 0; width: 100%; background: #525659; }
+
+/* copy a table (REQ-GEN-059) */
+.tcopy { position: fixed; z-index: 25; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; font-size: 11.5px; font-weight: 500;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); box-shadow: 0 2px 8px rgba(16, 24, 40, .1); cursor: pointer; }
+.tcopy:hover { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 40%, white); }
+.tcopy svg { color: var(--primary); }
+
+/* state of the calculation of each page (REQ-GEN-060) */
+.sdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: 2px; background: var(--na); flex: none; }
+.sdot.ok { background: var(--ok); }
+.sdot.stale { background: #D4A72C; }
+.sdot.error { background: var(--bad); }
+
+/* notes on requirements and cases (REQ-PERF-070) */
+.note-mark { display: inline-flex; vertical-align: -1px; margin-left: 4px; color: var(--primary); opacity: .75; cursor: help; }
+.ps-form .ps-notes { grid-column: 1 / -1; }
+.ps-form textarea, .cs-ident textarea { min-height: 52px; font-family: var(--sans); font-size: 13px; }
+.cs-ident { grid-template-columns: 140px minmax(0, 360px) minmax(0, 1fr); }
+.cs-ident .field textarea { width: 100%; }
+
+/* drag files onto the window (REQ-GEN-061) */
+.drop-frame { position: fixed; inset: 8px; z-index: 90; border: 3px dashed var(--primary); border-radius: 14px; background: color-mix(in srgb, var(--primary) 8%, transparent);
+  display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.drop-frame.no { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 7%, transparent); }
+.drop-msg { display: flex; align-items: center; gap: 12px; padding: 14px 20px; background: var(--surface); border-radius: 12px; box-shadow: 0 12px 36px rgba(16, 24, 40, .18); font-size: 15px; font-weight: 600; color: var(--primary); }
+.drop-frame.no .drop-msg { color: var(--warn-ink); }
+
+/* compare (REQ-PERF-071) */
+.cmp-card { margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: #F6F7F9; gap: 2px; }
+.seg button { border: 0; background: none; padding: 4px 10px; border-radius: 5px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--primary); font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, .12); }
+.cmp-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.cmp-table td, .cmp-table th { vertical-align: top; }
+.cmp-table th.num { text-align: right; }
+.cmp-d { font-size: 11.5px; color: var(--ink-2); font-family: var(--mono); }
+.cmp-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; margin-top: 10px; }
+.cmp-plots .iplot-bar .muted { display: none; }
+.cmp-plots .iplot-bar { justify-content: flex-end; }
