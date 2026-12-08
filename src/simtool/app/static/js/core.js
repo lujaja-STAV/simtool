@@ -52,13 +52,28 @@ async function api(path, body) {
   return (r.headers.get("Content-Type") || "").includes("json") ? r.json() : r.blob();
 }
 
-function toast(msg, isError = false, ms = 0) {
+/* Notices by kind (REQ-GEN-051): "info", "ok", "warn" or "error" (true = "error", false = "info"); a light card
+   with a coloured mark and an icon, so the kind is seen at a glance. */
+const NOTE_ICON = {
+  info: '<path d="M12 16v-4M12 8h.01"/><circle cx="12" cy="12" r="9"/>',
+  ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
+  error: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>',
+};
+const noteKind = (k) => (k === true ? "error" : !k ? "info" : NOTE_ICON[k] ? k : "info");
+const noteIcon = (k) => `<svg class="note-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NOTE_ICON[k]}</svg>`;
+
+function toast(msg, kind = false, ms = 0) {
   const t = $("toast");
-  t.textContent = msg;
-  t.className = "toast" + (isError ? " error" : "");
+  let k = noteKind(kind);
+  if (kind === false && /^(Saved|Loaded|Imported|Exported|Created)\b|\b(saved|loaded|imported|exported|created)$/.test(msg)) k = "ok";
+  t.className = "toast note-" + k;
+  t.innerHTML = `${noteIcon(k)}<span class="note-msg"></span><button type="button" class="note-x" aria-label="Close">×</button>`;
+  t.querySelector(".note-msg").textContent = msg;
+  t.querySelector(".note-x").onclick = () => { t.hidden = true; };
   t.hidden = false;
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.hidden = true; }, ms || (isError ? 9000 : 3500));
+  toast._t = setTimeout(() => { t.hidden = true; }, ms || (k === "error" ? 9000 : k === "warn" ? 7000 : 3500));
 }
 
 async function busy(text, fn) {
@@ -95,7 +110,7 @@ async function job(text, path, body, opts = {}) {
       }
       let out = st.result;
       if (st.file) out = await api("/api/job/file", { id });
-      jobNotice(text, st, out, opts);
+      if (!opts.quiet) jobNotice(text, st, out, opts);   // quiet: the page itself shows the result at once
       return out;
     }
   } finally { delete JOBS[id]; jobsRender(); }
@@ -125,20 +140,21 @@ function jobNotice(text, st, out, opts) {
   const msg = out && out.cancelled
     ? `${what}: cancelled after ${secs}; ${n ? `the ${items} already finished are kept` : "nothing was finished"}${bad ? ` (${bad} with errors or not passed)` : ""}`
     : `${what}: done in ${secs}${n ? ` · ${items}${bad ? `, ${bad} with errors or not passed` : ""}` : ""}`;
-  noticeShow(msg, !!bad, opts.route && S.route !== opts.route ? opts.route : null);
+  noticeShow(msg, bad ? "warn" : out && out.cancelled ? "info" : "ok", opts.route && S.route !== opts.route ? opts.route : null);
 }
 
-function noticeShow(msg, warn, route) {
+function noticeShow(msg, kind, route) {
   let n = $("notice");
   if (!n) { n = document.createElement("div"); n.id = "notice"; n.className = "notice"; n.setAttribute("role", "status"); document.body.appendChild(n); }
-  n.className = "notice" + (warn ? " warn" : "");
-  n.innerHTML = `<span>${esc(msg)}</span>${route ? `<button type="button" class="btn small" data-notice-go="${esc(route)}">Show</button>` : ""}<button type="button" class="btn small ghost" data-notice-x aria-label="Close">×</button>`;
+  const k = noteKind(kind === true ? "warn" : kind);
+  n.className = "notice note-" + k;
+  n.innerHTML = `${noteIcon(k)}<span class="note-msg">${esc(msg)}</span>${route ? `<button type="button" class="btn small" data-notice-go="${esc(route)}">Show</button>` : ""}<button type="button" class="note-x" data-notice-x aria-label="Close">×</button>`;
   n.hidden = false;
   n.querySelector("[data-notice-x]").onclick = () => { n.hidden = true; };
   const g = n.querySelector("[data-notice-go]");
   if (g) g.onclick = () => { n.hidden = true; go(g.dataset.noticeGo); };
   clearTimeout(noticeShow._t);
-  noticeShow._t = setTimeout(() => { n.hidden = true; }, warn ? 15000 : 7000);
+  noticeShow._t = setTimeout(() => { n.hidden = true; }, k === "warn" || k === "error" ? 15000 : 7000);
 }
 
 function download(blob, name) {
@@ -238,8 +254,23 @@ const moduleOpen = (m) => !!m && (!m.later || devModules());
 
 function page(route, def) { PAGES[route] = def; }
 
-function guideOpen() { try { return localStorage.getItem("simtool.guide") !== "closed"; } catch (_) { return true; } }
-function setGuide(open) { try { localStorage.setItem("simtool.guide", open ? "open" : "closed"); } catch (_) { /* no storage */ } }
+/* The guide of a page opens by itself the first time the page is visited on this computer and is folded afterwards;
+   «? Guide» opens it again and it stays open on that page until it is closed (REQ-GEN-055). */
+function guideState() { try { return JSON.parse(localStorage.getItem("simtool.guides") || "{}"); } catch (_) { return {}; } }
+function guideSave(st) { try { localStorage.setItem("simtool.guides", JSON.stringify(st)); } catch (_) { /* no storage */ } }
+let GUIDE_FIRST = null;                  // the page being visited for the first time: its guide is open
+function guideVisit(route) {
+  if (GUIDE_FIRST !== route) GUIDE_FIRST = null;
+  const st = guideState();
+  if (st[route] === undefined && typeof GUIDES !== "undefined" && GUIDES[route]) { GUIDE_FIRST = route; st[route] = "seen"; guideSave(st); }
+}
+function guideOpen(route = S.route) { return guideState()[route] === "open" || GUIDE_FIRST === route; }
+function setGuide(open, route = S.route) {
+  const st = guideState();
+  st[route] = open ? "open" : "closed";
+  guideSave(st);
+  if (!open && GUIDE_FIRST === route) GUIDE_FIRST = null;
+}
 
 function renderGuide() {
   const g = (typeof GUIDES !== "undefined" && GUIDES[S.route]) || null;
@@ -264,6 +295,7 @@ function go(route) {
   if (mod && !moduleOpen(mod)) route = "home";       // inhibited in this version (REQ-GEN-042)
   if (!S.project) route = "welcome";          // no project chosen yet: the welcome screen (REQ-GEN-039)
   S.route = route;
+  guideVisit(route);
   renderHeader();
   const p = PAGES[route];
   const el = $("page");
@@ -400,17 +432,37 @@ function renderStatus() {
   if (!sb || !S.info) return;
   const P = S.project;
   const hasFile = !!(S.path || S.handle);
-  let state;
-  if (S.saving) state = "<span>saving…</span>";
-  else if (S.autoErr) state = `<span class="dirty" title="${esc(S.autoErr)}">unsaved changes · autosave failed</span>`;
-  else if (S.dirty) state = '<span class="dirty">unsaved changes</span>';
-  else if (S.savedAt) state = `<span>${esc(S.saveKind || "saved")} ${hhmm(S.savedAt)}</span>`;
-  else state = "<span>saved</span>";
-  const where = P && !hasFile ? `<span class="dirty" title="Save chooses where the project file goes">not saved to a file yet${S.recoveryAt ? ` · recovery copy ${hhmm(S.recoveryAt)}` : ""}</span>` : "";
-  sb.innerHTML = `<span title="${esc(S.path || S.filename || "")}">${esc(S.filename || "no project")}</span>${state}${where}
-    <label class="auto" title="Saves the project to its own file a few seconds after each change (REQ-GEN-037)"><input type="checkbox" id="autoSave" ${autosaveOn() ? "checked" : ""}> autosave</label>
-    <span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${P ? `<span>${esc((P.project || {}).name || "")}</span>` : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">instance ${esc(S.instance)}</span>` : ""}<span>format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
+  // One save state with a coloured dot (REQ-GEN-054)
+  let cls, txt, tip = S.path || "";
+  if (!P) { cls = "idle"; txt = "No project open"; }
+  else if (S.saving) { cls = "idle"; txt = "Saving…"; }
+  else if (S.autoErr) { cls = "bad"; txt = "Autosave failed"; tip = S.autoErr; }
+  else if (!hasFile) { cls = "warn"; txt = `Not saved to a file yet${S.recoveryAt ? ` · recovery copy ${hhmm(S.recoveryAt)}` : ""}`; tip = "Save chooses where the project file goes"; }
+  else if (S.dirty) { cls = "warn"; txt = "Unsaved changes"; }
+  else { cls = "ok"; txt = S.savedAt ? `${S.saveKind === "autosaved" ? "Autosaved" : "Saved"} ${hhmm(S.savedAt)}` : "Saved"; }
+  const state = `<span class="save-state ${cls}" title="${esc(tip)}"><i aria-hidden="true"></i>${esc(txt)}${P && (!hasFile || S.autoErr) ? ' <button type="button" class="sb-link" data-act="save">Save…</button>' : ""}</span>`;
+  sb.innerHTML = `${state}<span class="sb-file" title="${esc(S.path || S.filename || "")}">${esc(S.filename || "")}</span>
+    <label class="auto" title="Saves the project to its own file a few seconds after each change (REQ-GEN-037)"><input type="checkbox" id="autoSave" ${autosaveOn() ? "checked" : ""}> Autosave</label>
+    <span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">Instance ${esc(S.instance)}</span>` : ""}<span>Format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
   $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
+}
+
+/* «File» menu of the top bar (REQ-GEN-053): the project actions that are not used every minute. */
+const ICON_CARET = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+function fileMenu() {
+  const it = (act, label, key = "", attr = `data-act="${act}"`) => `<button type="button" role="menuitem" ${attr}><span>${label}</span>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
+  return `<div class="menu-wrap"><button type="button" class="btn ghost" data-menu="file" aria-haspopup="menu" aria-expanded="false">File ${ICON_CARET}</button>
+    <div class="menu" role="menu" hidden>${it("new", "New project")}${it("open", "Open…", "Ctrl O")}${it("example", "Open example project")}<hr>
+      ${it("save", "Save", "Ctrl S")}${it("saveas", "Save as…", "Ctrl Shift S")}${S.project ? `<hr>${it("close", "Close project")}` : ""}<hr>
+      ${it("", "Settings", "", 'data-route="settings"')}${it("keys", "Keyboard shortcuts", "?")}</div></div>`;
+}
+function menusClose(except = null) {
+  document.querySelectorAll(".menu-wrap").forEach((w) => {
+    if (w === except) return;
+    const m = w.querySelector(".menu"), b = w.querySelector("[data-menu]");
+    if (m) m.hidden = true;
+    if (b) b.setAttribute("aria-expanded", "false");
+  });
 }
 
 function renderHeader() {
@@ -425,11 +477,11 @@ function renderHeader() {
   const file = `<span class="file" title="${esc(S.filename || "")}">${esc(S.filename || "no project")}${S.dirty ? ' <span class="dot-dirty" title="Unsaved changes">●</span>' : ""}</span>`;
   const u = HIST.past[HIST.past.length - 1], r = HIST.future[HIST.future.length - 1];
   const undoRedo = S.project ? `<span class="undo-redo"><button type="button" class="btn ghost icon" data-act="undo" ${u ? "" : "disabled"} title="${esc(u ? `Undo: ${u.label} (Ctrl+Z)` : "Nothing to undo (Ctrl+Z)")}" aria-label="Undo">${ICON_UNDO}</button><button type="button" class="btn ghost icon" data-act="redo" ${r ? "" : "disabled"} title="${esc(r ? `Redo: ${r.label} (Ctrl+Y)` : "Nothing to redo (Ctrl+Y)")}" aria-label="Redo">${ICON_REDO}</button></span>` : "";
-  const actions = `${undoRedo}<button type="button" class="btn ghost" data-act="palette" title="Find a page, an object or an action (Ctrl+K)">Search… <kbd>Ctrl K</kbd></button><button type="button" class="btn" data-act="open" title="Open a project (Ctrl+O)">Open…</button><button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button><button type="button" class="btn ghost" data-act="saveas" title="Save as another file (Ctrl+Shift+S)">Save as…</button>`;
+  const actions = `${undoRedo}<button type="button" class="btn ghost" data-act="palette" title="Find a page, an object or an action (Ctrl+K)">Search… <kbd>Ctrl K</kbd></button>${fileMenu()}<button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button>`;
   if (!m) {
     bar.className = "topbar is-hub";
     bar.innerHTML = `<div class="brand"><span class="mark">${ICON_MARK}</span><b>${esc((S.theme && S.theme.product_name) || "simtool")}</b><span class="ver">${esc(S.info.version)}</span></div>
-      <span class="grow"></span>${S.project ? file : ""}<button type="button" class="btn ghost" data-act="close" title="Close this project and choose another one">Close project</button><button type="button" class="btn ghost" data-route="settings">Settings</button>${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
+      <span class="grow"></span>${S.project ? file : ""}${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
   } else {
     bar.className = "topbar is-module";
     const hasGuide = typeof GUIDES !== "undefined" && GUIDES[S.route];
@@ -1035,6 +1087,16 @@ function shortcutsShow() {
 
 function initShell() {
   document.addEventListener("click", (ev) => {
+    const mb = ev.target.closest("[data-menu]");
+    if (mb) {
+      const w = mb.closest(".menu-wrap"), m = w.querySelector(".menu");
+      menusClose(w);
+      m.hidden = !m.hidden;
+      mb.setAttribute("aria-expanded", String(!m.hidden));
+      if (!m.hidden) { const f = m.querySelector("button"); if (f) f.focus(); }
+      return;
+    }
+    menusClose();
     const a = ev.target.closest("[data-act]");
     if (!a) return;
     if (a.dataset.act === "open") openFile();
@@ -1050,6 +1112,7 @@ function initShell() {
     if (a.dataset.act === "keys") shortcutsShow();
   });
   document.addEventListener("keydown", onShortcut);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") menusClose(); });
   window.addEventListener("beforeunload", (ev) => { if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
 }
 

@@ -144,14 +144,13 @@ page("home", {
     const steps = gettingStarted();
     const done = steps.filter((x) => x[1]).length;
     const nodes = P.architecture.nodes;
-    const facts = [["Vehicle", P.vehicle.name || "—"], ["Cars", P.vehicle.layout.cars.length], ["Axles", Object.keys(P.vehicle.axles || {}).length],
+    const facts = [["Cars", P.vehicle.layout.cars.length], ["Axles", Object.keys(P.vehicle.axles || {}).length],
       ["Traction motors", nodes.filter((n) => n.type === "traction_motor").length], ["Routes", (P.performance.tracks || []).length],
-      ["Simulation cases", (P.performance.cases || []).length], ["Aux converters", nodes.filter((n) => n.type === "aux_converter").length],
-      ["EMC requirements", ((P.emc || {}).requirements || []).length]];
+      ["Simulation cases", (P.performance.cases || []).length], ["Aux converters", nodes.filter((n) => n.type === "aux_converter").length]];
+    if (moduleOpen(MODULES.find((m) => m.id === "harm"))) facts.push(["EMC requirements", ((P.emc || {}).requirements || []).length]);
     el.innerHTML = `<section class="proj-head" aria-label="Project">
         <div class="top"><div class="grow"><span class="eyebrow">Project${t.company ? " · " + esc(t.company) : ""}</span>
-          <h1 id="projName">${esc(P.project.name || "Untitled project")}</h1><p class="hint" id="projDesc" style="margin-top:2px" ${P.project.description ? "" : "hidden"}>${esc(P.project.description || "")}</p></div>
-          <div class="row"><button type="button" class="btn" data-act="new">New project</button><button type="button" class="btn" data-act="example">Example project</button></div>
+          <h1 id="projName">${esc(P.project.name || "Untitled project")}</h1><p class="proj-veh">${modIcon("vehicle", 15)}<span>${esc(P.vehicle.name || "Vehicle without a name")}</span></p><p class="hint" id="projDesc" style="margin-top:2px" ${P.project.description ? "" : "hidden"}>${esc(P.project.description || "")}</p></div>
           ${S.hasLogo ? `<div class="proj-logo size-${esc(t.logo_size || "medium")}">${logoHtml()}</div>` : ""}</div>
         <dl class="facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
       </section>
@@ -159,8 +158,7 @@ page("home", {
         <div><h2 class="section-title">Modules</h2><div class="mod-grid">${MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) => `<button type="button" class="mod-card${m.hold ? " on-hold" : ""}" data-route="${m.pages[0][0]}">
             <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)}${m.later ? ' <span class="pill muted">Preview</span>' : m.hold ? ` <span class="pill muted">${esc(m.hold)}</span>` : ""}</span>
             <span class="mod-text">${esc(m.text)}</span><span class="mod-stats">${m.hold ? "" : esc(moduleStats(m.id))}</span></button>`).join("")}</div>
-          ${MODULES.some((m) => !moduleOpen(m) && !m.hidden) ? `<h2 class="section-title later-title">Coming in later versions</h2><div class="mod-grid later">${MODULES.filter((m) => !m.hidden && !moduleOpen(m)).map((m) => `<div class="mod-card later" aria-disabled="true" title="Not in this version">
-            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)} <span class="pill muted">Later version</span></span><span class="mod-text">${esc(m.text)}</span></div>`).join("")}</div>` : ""}</div>
+          ${MODULES.some((m) => !moduleOpen(m) && !m.hidden) ? `<div class="later-line"><span class="later-k">Coming in later versions</span>${MODULES.filter((m) => !m.hidden && !moduleOpen(m)).map((m) => `<span class="later-chip" title="${esc(m.text)} · not in this version">${modIcon(m.id, 14)}${esc(m.long)}</span>`).join("")}</div>` : ""}</div>
         <div class="hub-side">
           ${typeof claudeCard === "function" ? claudeCard() : ""}
           <div class="card"><div class="card-head"><span class="card-title">Getting started</span><span class="grow"></span><span class="mono muted">${done} / ${steps.length}</span></div>

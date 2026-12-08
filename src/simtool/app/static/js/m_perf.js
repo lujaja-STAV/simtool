@@ -16,16 +16,19 @@ page("perf.static", {
     el.innerHTML = pageHead("Static requirements", "Validation without a route: accelerations, times, balancing speeds and electric brake, in any mode",
       `<button type="button" class="btn" id="psAdd">Add requirement</button><button type="button" class="btn" id="psExport">Export Excel</button>
        <button type="button" class="btn primary" id="psEval">Evaluate</button>`) + `<div class="card"><div class="table-wrap"><table class="table edit" id="psTable"></table></div></div>
-      <p class="hint">Traction available (0–1): 1 = all the traction of the mode; e.g. 0.5 = half of it. Vehicles: number of vehicles coupled in multiple traction (effort, mass and running resistance n times, so the accelerations are those of one vehicle). Towed static / dynamic mass: wagons hauled by all the vehicles (the dynamic mass includes the rotating inertia; empty = the static mass); its running resistance is in Vehicle → Axles and masses. Positive gradient = uphill. Adhesion: Vehicle → Axles and masses.</p>
+      <p class="hint">Click a requirement to edit it; the «?» next to each field explains it. Adhesion and the running resistance of towed loads: Vehicle → Axles and masses.</p>
       <h2 style="margin:22px 0 8px">Effort curves</h2><div id="pcBox"></div>`;
     $("psAdd").onclick = () => {
       const reqs = S.project.performance.requirements;
       reqs.push({ id: `P-${String(reqs.length + 1).padStart(2, "0")}`, type: "acc_initial", name: "New requirement", limit: 1.0,
         load: vehLoads()[0], mode: (vehModes()[0] || {}).id, gradient_permil: 0, traction_fraction: 1.0, vehicles: 1 });
+      histNext("add a static requirement");
       markDirty("perf");
+      S.ui.psOpen = reqs.length - 1;
       perfStaticTable();
+      perfStaticEval();
     };
-    $("psEval").onclick = perfStaticEval;
+    $("psEval").onclick = () => perfStaticEval(true);
     $("psExport").onclick = perfExcel;
     perfStaticTable();
     perfStaticEval();
@@ -98,53 +101,113 @@ async function perfExcel() {
 /* Power source condition of a static requirement (REQ-PERF-066) */
 const PS_SOURCES = [["electric", "Electric"], ["ess", "ESS"], ["diesel", "Diesel"], ["hybrid", "Hybrid"]];
 
+/* Table of static requirements (REQ-PERF-068): one line per requirement, read and not edited (full name, conditions
+   in one text, criterion, value, margin and result always visible); a click on a line opens its editor just below. */
+const PS_HELP = {
+  traction_fraction: "Traction available (0–1): 1 = all the traction of the mode; e.g. 0.5 = half of it.",
+  vehicles: "Vehicles coupled in multiple traction: effort, mass and running resistance n times, so the accelerations are those of one vehicle.",
+  towed_static_t: "Wagons hauled by all the vehicles, used on gradients and curves. Its running resistance is in Vehicle → Axles and masses.",
+  towed_dynamic_t: "Towed mass including the rotating inertia, used for the acceleration. Empty = the static mass.",
+  gradient_permil: "Positive gradient = uphill.",
+  power_source: "Sources that feed the train in this check: Electric (line only), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link.",
+};
+
+function psConditions(r, t) {
+  const f = (k) => t.fields.includes(k) && r[k] !== undefined && r[k] !== "" && r[k] !== null;
+  const mode = (vehModes().find((m) => m.id === r.mode) || {}).name || r.mode;
+  const src = (PS_SOURCES.find(([k]) => k === (r.power_source || "electric")) || [, ""])[1];
+  const out = [];
+  if (f("load")) out.push(r.load);
+  if (f("mode")) out.push(mode);
+  if (t.fields.includes("power_source")) out.push(src);
+  if (f("gradient_permil") && Number(r.gradient_permil)) out.push(`${fmt(Number(r.gradient_permil), 0)} ‰`);
+  if (f("v_kmh")) out.push(`at ${r.v_kmh} km/h`);
+  if (f("v1_kmh") && f("v2_kmh")) out.push(`${r.v1_kmh}→${r.v2_kmh} km/h`);
+  else if (f("v1_kmh") && Number(r.v1_kmh)) out.push(`from ${r.v1_kmh} km/h`);
+  if (f("distance_m")) out.push(`${r.distance_m} m`);
+  if (f("traction_fraction") && Number(r.traction_fraction) !== 1) out.push(`traction ${r.traction_fraction}`);
+  if (f("vehicles") && Number(r.vehicles) > 1) out.push(`${r.vehicles} vehicles`);
+  if (f("towed_static_t") && Number(r.towed_static_t)) out.push(`towed ${r.towed_static_t} t`);
+  return out.join(" · ");
+}
+
 function perfStaticTable() {
-  const T = S.lib.perf_requirement_types;
+  const T = S.lib.perf_requirement_types, L = S.lib.perf_field_labels || {};
   const reqs = S.project.performance.requirements;
   const res = (S.cache["perf.static"] && S.cache["perf.static"].data) || {};
   const byId = Object.fromEntries((res.results || []).map((r) => [r.id, r]));
-  const cell = (r, i, key, w = "") => {
-    const used = T[r.type] && T[r.type].fields.includes(key);
-    if (!used) return `<td class="na">—</td>`;
-    if (key === "load") return `<td><select data-ps="${i}|load">${opt(vehLoads(), r.load)}</select></td>`;
-    if (key === "mode") return `<td><select data-ps="${i}|mode" style="max-width:170px">${opt(modeOpts(), r.mode)}</select></td>`;
-    if (key === "power_source") return `<td><select data-ps="${i}|power_source" style="min-width:96px;max-width:150px" title="Sources that feed the train in this check (REQ-PERF-066)">${opt(PS_SOURCES, r.power_source || "electric")}</select></td>`;
-    return `<td><input type="text" data-ps="${i}|${key}" value="${esc(r[key] ?? "")}" style="${w}"></td>`;
+  if (S.ui.psOpen != null && !reqs[S.ui.psOpen]) S.ui.psOpen = null;
+  const act = document.activeElement, keep = act && act.dataset && act.dataset.ps;   // focus survives a new evaluation
+  const field = (r, i, key) => {
+    const lab = `<span>${esc(L[key] || key)}${helpBtn(PS_HELP[key])}</span>`;
+    if (key === "load") return `<label class="field">${lab}<select data-ps="${i}|load">${opt(vehLoads(), r.load)}</select></label>`;
+    if (key === "mode") return `<label class="field">${lab}<select data-ps="${i}|mode">${opt(modeOpts(), r.mode)}</select></label>`;
+    if (key === "power_source") return `<label class="field">${lab}<select data-ps="${i}|power_source">${opt(PS_SOURCES, r.power_source || "electric")}</select></label>`;
+    return `<label class="field">${lab}<input type="text" data-ps="${i}|${key}" value="${esc(r[key] ?? "")}"></label>`;
   };
-  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Type</th><th>Load</th><th>Mode</th><th title="Power source condition: the sources that feed the train in this check (Electric, ESS, Diesel or Hybrid)">Source</th><th>Grad. ‰</th><th title="Traction available: share of the motors that pull, 0–1">Traction (p.u.)</th><th title="Vehicles coupled in multiple traction">Vehicles</th><th title="Mass of the towed load (static: gradients and curves)">Towed static (t)</th><th title="Towed mass with the rotating inertia (empty = the static mass)">Towed dynamic (t)</th><th>v (km/h)</th><th>v₁</th><th>v₂</th><th>Dist. (m)</th>
-      <th>Criterion</th><th class="num">Value</th><th class="num">Margin</th><th>Result</th><th></th></tr></thead><tbody>` +
+  const editor = (r, i) => {
+    const t = T[r.type] || { unit: "", op: "", fields: [] };
+    return `<tr class="ps-edit"><td colspan="8"><div class="ps-form">
+      <label class="field ps-id"><span>Id</span><input type="text" data-ps="${i}|id" value="${esc(r.id)}"></label>
+      <label class="field ps-name"><span>Requirement</span><input type="text" data-ps="${i}|name" value="${esc(r.name)}"></label>
+      <label class="field ps-type"><span>Type</span><select data-ps="${i}|type">${opt(Object.entries(T).map(([k, x]) => [k, x.label]), r.type)}</select></label>
+      <label class="field ps-lim"><span>Required value (${t.op === ">=" ? "at least" : "at most"}, ${esc(t.unit)})</span><input type="text" data-ps="${i}|limit" value="${esc(r.limit)}"></label>
+      ${t.fields.map((k) => field(r, i, k)).join("")}
+      <div class="ps-actions"><button type="button" class="btn small" data-psclose>Done</button><button type="button" class="btn small danger" data-psdel="${i}">Delete requirement</button></div>
+    </div></td></tr>`;
+  };
+  const ICON_EDIT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Conditions</th><th>Criterion</th><th class="num">Value</th><th class="num">Margin</th><th>Result</th><th></th></tr></thead><tbody>` +
+    (reqs.length ? "" : `<tr><td colspan="8"><p class="empty">No static requirements yet. <button type="button" class="btn small primary" data-psadd>Add requirement</button></p></td></tr>`) +
     reqs.map((r, i) => {
-      const t = T[r.type] || { unit: "", op: "" };
-      const e = byId[r.id];
-      return `<tr><td><input type="text" data-ps="${i}|id" value="${esc(r.id)}" style="width:62px"></td>
-        <td><input type="text" data-ps="${i}|name" value="${esc(r.name)}" style="min-width:170px"></td>
-        <td><select data-ps="${i}|type" style="min-width:150px;max-width:170px">${opt(Object.entries(T).map(([k, x]) => [k, x.label]), r.type)}</select></td>
-        ${cell(r, i, "load")}${cell(r, i, "mode")}${cell(r, i, "power_source")}${cell(r, i, "gradient_permil", "width:52px")}${cell(r, i, "traction_fraction", "width:52px")}${cell(r, i, "vehicles", "width:40px")}${cell(r, i, "towed_static_t", "width:62px")}${cell(r, i, "towed_dynamic_t", "width:62px")}${cell(r, i, "v_kmh", "width:52px")}${cell(r, i, "v1_kmh", "width:52px")}${cell(r, i, "v2_kmh", "width:52px")}${cell(r, i, "distance_m", "width:60px")}
-        <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} <input type="text" data-ps="${i}|limit" value="${esc(r.limit)}" style="width:58px"> ${esc(t.unit)}</td>
-        <td class="num">${e && !e.error ? fmt(e.value, t.unit === "s" || t.unit === "m" ? 1 : 2) : "—"}</td>
+      const t = T[r.type] || { unit: "", op: "", fields: [], label: r.type };
+      const e = byId[r.id], open = S.ui.psOpen === i;
+      const res = e ? (e.error ? `<span class="tag bad" title="${esc(e.error)}">Error</span>` : badge(e.pass)) : badge(null);
+      return `<tr class="ps-row${open ? " open" : ""}" data-psrow="${i}" tabindex="0" title="Click to edit">
+        <td class="mono nowrap">${esc(r.id)}</td>
+        <td class="ps-req"><b>${esc(r.name)}</b><span class="muted">${esc(t.label)}</span></td>
+        <td class="ps-cond">${esc(psConditions(r, t))}</td>
+        <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} ${esc(r.limit)} ${esc(t.unit)}</td>
+        <td class="num">${e && !e.error ? fmt(e.value, t.unit === "s" || t.unit === "m" ? 1 : 2) + " " + esc(t.unit) : "—"}</td>
         <td class="num">${e && e.margin_pct != null ? (e.margin_pct > 0 ? "+" : "") + fmt(e.margin_pct, 1) + " %" : "—"}</td>
-        <td>${e ? (e.error ? `<span class="tag bad" title="${esc(e.error)}">Error</span>` : badge(e.pass)) : badge(null)}${e && !e.error && e.P_sources_kW != null ? ` <span class="muted" title="Power of the sources of the condition at the DC link that limits the effort">${fmt(e.P_sources_kW, 0)} kW</span>` : ""}</td>
-        <td><button type="button" class="btn small danger" data-psdel="${i}" aria-label="Delete ${esc(r.id)}">×</button></td></tr>`;
+        <td class="nowrap">${res}${e && !e.error && e.P_sources_kW != null ? ` <span class="muted" title="Power of the sources of the condition at the DC link that limits the effort">${fmt(e.P_sources_kW, 0)} kW</span>` : ""}</td>
+        <td class="nowrap"><button type="button" class="btn small ghost icon" data-psedit="${i}" aria-label="Edit ${esc(r.id)}" title="Edit">${ICON_EDIT}</button></td></tr>` + (open ? editor(r, i) : "");
     }).join("") + "</tbody>";
-  $("psTable").querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
+  const tbl = $("psTable");
+  tbl.querySelectorAll("[data-psrow]").forEach((tr) => {
+    const toggle = () => { const i = Number(tr.dataset.psrow); S.ui.psOpen = S.ui.psOpen === i ? null : i; perfStaticTable();
+      const f = S.ui.psOpen != null && tbl.querySelector(`[data-ps="${i}|name"]`); if (f) f.focus(); };
+    tr.addEventListener("click", (ev) => { if (!ev.target.closest(".help")) toggle(); });
+    tr.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggle(); } });
+  });
+  tbl.querySelectorAll("[data-psclose]").forEach((b) => b.onclick = () => { S.ui.psOpen = null; perfStaticTable(); });
+  tbl.querySelectorAll("[data-psadd]").forEach((b) => b.onclick = () => $("psAdd").click());
+  tbl.querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
     const [i, k] = inp.dataset.ps.split("|");
     const r = reqs[Number(i)];
     r[k] = ["id", "name", "type", "load", "mode", "power_source"].includes(k) ? inp.value : scalar(inp.value, r[k]);
     if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : 0;
+    histNext(`change ${r.id} · ${L[k] || { limit: "required value", id: "id", name: "name", type: "type" }[k] || k}`);
     markDirty("perf");
+    if (k === "type" || k === "id" || k === "name") perfStaticTable();
     perfStaticEval();
   }));
-  $("psTable").querySelectorAll("[data-psdel]").forEach((b) => b.addEventListener("click", () => {
-    reqs.splice(Number(b.dataset.psdel), 1);
+  tbl.querySelectorAll("[data-psdel]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.psdel);
+    histNext(`delete ${reqs[i].id}`);
+    reqs.splice(i, 1);
+    S.ui.psOpen = null;
     markDirty("perf");
+    perfStaticTable();
     perfStaticEval();
   }));
+  if (keep) { const f = tbl.querySelector(`[data-ps="${keep}"]`); if (f) f.focus(); }
 }
 
-async function perfStaticEval() {
+async function perfStaticEval(loud = false) {
   try {
     const rev = S.rev;
-    const r = await job("Evaluating the static requirements…", "/api/perf/static", { project: S.project });
+    const r = await job("Evaluating the static requirements…", "/api/perf/static", { project: S.project }, { quiet: loud !== true });
     if (r) S.cache["perf.static"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
   } catch (e) { toast(e.message, true); }
   if ($("psTable")) perfStaticTable();
@@ -257,6 +320,18 @@ function caseInput(c, i, k, compact = false) {
   return `<input type="text" data-cs="${i}|${k}" value="${esc(v ?? "")}" style="${st}" ${dis}>`;
 }
 
+/* Text of a case setting for the read-only table (REQ-PERF-068): the label of the chosen option, ✓ / — for check boxes. */
+function caseText(c, i, k) {
+  const d = document.createElement("div");
+  d.innerHTML = caseInput(c, i, k, true);
+  const sel = d.querySelector("select");
+  if (sel) return sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : "";
+  const x = d.querySelector("input");
+  if (!x) return d.textContent.trim();
+  if (x.type === "checkbox") return x.checked ? "✓" : "—";
+  return x.value === "" ? "—" : x.value;
+}
+
 page("perf.cases", {
   render(el) {
     const cs = perfCases();
@@ -266,23 +341,26 @@ page("perf.cases", {
       `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" title="Shortcut: Ctrl+Enter" ${cs.length ? "" : "disabled"}>Run all cases</button>`) +
       (perfTracks().length ? "" : '<div class="banner">Upload the track data first (Performance → Routes).</div>') + `
       <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
-        ${cs.map((c, i) => `<tr class="${i === S.ui.csSel ? "sel" : ""}" data-csrow="${i}"><td><input type="text" data-cs="${i}|id" value="${esc(c.id)}" style="width:58px"></td>
-          <td><input type="text" data-cs="${i}|name" value="${esc(c.name || "")}" style="min-width:180px;width:100%"></td>
-          ${CASE_MAIN.map((k) => `<td${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${caseInput(c, i, k, true)}</td>`).join("")}
-          <td class="nowrap"><button type="button" class="btn small icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
-      </tbody></table></div><div class="card-foot muted">Click a row to see all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</div></div>
+        ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 3}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
+        ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="mono nowrap">${esc(c.id)}</td>
+          <td class="cs-name">${esc(c.name || "")}</td>
+          ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : ""}">${esc(caseText(c, i, k))}</td>`).join("")}
+          <td class="nowrap"><button type="button" class="btn small ghost icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small ghost icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
+      </tbody></table></div><div class="card-foot muted">Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</div></div>
       <div id="csDetail"></div>`;
     const sel = cs[S.ui.csSel];
     if (sel) {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
+        <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label></div>
         <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset><legend>${esc(g)}</legend>${ks.map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}</fieldset>`).join("")}</div>
         <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
-    el.querySelectorAll("[data-csrow]").forEach((r) => r.addEventListener("click", (ev) => {
-      if (ev.target.closest("input,select,button")) return;
-      S.ui.csSel = Number(r.dataset.csrow);
-      refresh();
-    }));
+    el.querySelectorAll("[data-csrow]").forEach((r) => {
+      const pick = () => { S.ui.csSel = Number(r.dataset.csrow); refresh(); const d = $("csDetail"); if (d) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+      r.addEventListener("click", (ev) => { if (!ev.target.closest("input,select,button")) pick(); });
+      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); pick(); } });
+    });
+    el.querySelectorAll("[data-csadd]").forEach((b) => b.onclick = () => $("csAdd").click());
     el.querySelectorAll("[data-cs]").forEach((inp) => inp.addEventListener("change", () => {
       const [i, k] = inp.dataset.cs.split("|");
       const c = cs[Number(i)];
