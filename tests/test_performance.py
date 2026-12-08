@@ -968,3 +968,33 @@ def test_only_the_cases_that_changed_are_simulated_again(monkeypatch):
     calls.clear()
     api.perf_run(q, ids, fresh=True)
     assert calls == ids
+
+
+def test_powerpoint_summary_is_a_valid_deck():
+    """REQ-PERF-073: title, key results, static requirements (pass/fail in colours), plots; well-formed parts."""
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+    from simtool.app import api
+    from simtool.core.pptx import png_size
+    p = _example_project()
+    b = api.perf_pptx(p)
+    z = zipfile.ZipFile(io.BytesIO(b))
+    names = z.namelist()
+    for n in names:
+        if n.endswith((".xml", ".rels")):
+            ET.fromstring(z.read(n))                       # every part is well-formed XML
+    slides = sorted(n for n in names if n.startswith("ppt/slides/slide"))
+    assert len(slides) >= 6 and "ppt/presentation.xml" in names and "[Content_Types].xml" in names
+    text = " ".join(z.read(n).decode() for n in slides)
+    assert "Key results of the cases" in text and "Static requirements" in text and "Energy per case" in text
+    assert p["performance"]["cases"][0]["id"] in text and "<a:tbl>" in text and "B42318" in text   # a failed requirement in red
+    pics = [n for n in names if n.startswith("ppt/media/")]
+    assert pics and all(png_size(z.read(n))[0] > 500 for n in pics)
+    ct = z.read("[Content_Types].xml").decode()
+    assert all(f"/{s}" in ct for s in slides)
+    try:
+        from pptx import Presentation                     # optional: read back with python-pptx when installed
+    except ImportError:
+        return
+    assert len(Presentation(io.BytesIO(b)).slides) == len(slides)

@@ -74,6 +74,7 @@ function mbItems(name) {
         { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length, hint: "every case, even the unchanged ones" }),
       MB_SEP,
       mbItem("Preview the simulation report", () => perfPreviewReport(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+      mbItem("Summary in PowerPoint…", () => perfPowerPoint(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
       mbItem("Compare cases…", () => { go("perf.results"); perfCompareOpen(); }, { disabled: !P || !moduleOpen(perf) || (S.project.performance.cases || []).length < 2 }),
     ];
   }

@@ -454,7 +454,7 @@ page("perf.results", {
     const pdf = S.ui.pdf || (S.ui.pdf = { ids: null, diagram: true, thermal: true });
     el.innerHTML = pageHead("Simulation results", "Summary of all the cases; choose a case to analyse it",
       `<button type="button" class="btn" id="prXlsx">Export summary (Excel)</button><button type="button" class="btn" id="prAll" title="Every numerical result of every case versus time, one sheet per case (REQ-PERF-049)">Export results (Excel)</button>
-       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts" title="Preview the PDF as a draft or generate a new revision">Report (PDF)…</button><button type="button" class="btn" id="prCmpBtn" title="Cases side by side, or the results now against a stored revision (REQ-PERF-071)">Compare…</button>
+       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts" title="Preview the PDF as a draft or generate a new revision">Report (PDF)…</button><button type="button" class="btn" id="prPptx" title="A short PowerPoint for a meeting: key results, static requirements and the main plots (REQ-PERF-073)">PowerPoint…</button><button type="button" class="btn" id="prCmpBtn" title="Cases side by side, or the results now against a stored revision (REQ-PERF-071)">Compare…</button>
        <button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
       ${perfRevisionsHtml()}
       <div id="prPdf" class="card" hidden><div class="card-head"><span class="card-title">Simulation report (PDF) · new revision</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
@@ -475,6 +475,7 @@ page("perf.results", {
     $("prCmpBtn").onclick = () => { if (S.ui.cmp) { S.ui.cmp = null; perfCompareDraw(); } else perfCompareOpen(); };
     if (S.ui.cmp) perfCompareDraw();
     $("prPdfOpts").onclick = () => { $("prPdf").hidden = !$("prPdf").hidden; };
+    $("prPptx").onclick = () => perfPowerPoint();
     el.querySelectorAll("[data-pdfi]").forEach((b) => b.onchange = () => {
       pdf.ids = [...el.querySelectorAll("[data-pdfi]:checked")].map((x) => x.dataset.pdfi);
       b.closest(".chip-check").classList.toggle("on", b.checked);
@@ -635,6 +636,14 @@ function revPath() { return S.path || (S.handle || S.savedAt ? `user:${S.filenam
 function revFiles() { try { return JSON.parse(localStorage.getItem("simtool.revFiles") || "[]"); } catch (_) { return []; } }
 
 /* Preview of the report (REQ-PERF-069): the same PDF marked «DRAFT», shown here; nothing is stored. */
+/* Summary in PowerPoint (REQ-PERF-073): title, key results, static requirements, speed, energy and effort plots. */
+async function perfPowerPoint() {
+  const b = await job("Writing the PowerPoint summary…", "/api/perf/pptx", { project: S.project });
+  if (!b) return;
+  const name = `${String((S.project.project || {}).name || "Project").replace(/[^\w.-]+/g, "_")}_summary.pptx`;
+  download(b, name);
+}
+
 async function perfPreviewReport(pdf = S.ui.pdf || { ids: null, diagram: true, thermal: true }) {
   let png = null;
   if (pdf.diagram) {

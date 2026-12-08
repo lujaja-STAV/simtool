@@ -417,6 +417,22 @@ def perf_pdf(project: dict, ids: list | None, content=None, diagram_png: str | N
     return _user(batch.pdf_report, project, res, content, branding.load_theme()[0], png, draft=bool(draft))
 
 
+@_themed
+def perf_pptx(project: dict, ids: list | None = None) -> bytes:
+    """Summary of the cases in PowerPoint (REQ-PERF-073): the results of the last run are reused (REQ-PERF-072)."""
+    res = _all_cases(project, ids)
+    if not res:
+        raise UserError("There are no simulation cases to summarise")
+    theme, logo = branding.load_theme()
+    png = None
+    if theme.get("logo_png"):
+        try:
+            png = Path(theme["logo_png"]).read_bytes()
+        except OSError:
+            png = None
+    return _user(batch.pptx_summary, project, res, theme, png)
+
+
 # ------------------------------------------------------------------ report revisions and exports (REQ-PERF-047…049)
 def _revs(project: dict) -> list[dict]:
     return list((project.get("performance") or {}).get("revisions") or [])

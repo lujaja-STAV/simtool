@@ -195,6 +195,8 @@ FILE_ROUTES = {
     "/api/perf/cycles": (lambda b: api.perf_export_file(b["project"], b.get("path"), "cycles"), XLSX, "MotorCycles.xlsx"),
     "/api/perf/results_xlsx": (lambda b: api.perf_export_file(b["project"], b.get("path"), "results"), XLSX,
                                "SimulationResults.xlsx"),
+    "/api/perf/pptx": (lambda b: api.perf_pptx(b["project"], b.get("ids")),
+                       "application/vnd.openxmlformats-officedocument.presentationml.presentation", "summary.pptx"),
     "/api/perf/pdf": (lambda b: api.perf_pdf(b["project"], b.get("ids"), b.get("content"), b.get("diagram_png"), b.get("draft", False)),
                       "application/pdf",
                       "simulations.pdf"),

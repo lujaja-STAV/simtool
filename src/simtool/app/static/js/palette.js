@@ -34,6 +34,7 @@ function palItems() {
     if (moduleOpen(MODULES.find((m) => m.id === "perf"))) {
       add("Action", "Run all cases", "Performance", async () => { go("perf.results"); await perfRun(); if (S.route === "perf.results") refresh(); });
       add("Action", "Export the PDF report of the cases", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prPdfOpts") && $("prPdfOpts").click(), 80); });
+      add("Action", "Summary in PowerPoint", "Performance → Results", () => perfPowerPoint());
       add("Action", "Export the results to Excel", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prAll") && $("prAll").click(), 80); });
       add("Action", "Evaluate the static requirements", "Performance", () => go("perf.static"));
     }
