@@ -447,26 +447,9 @@ function renderStatus() {
   $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
 }
 
-/* «File» menu of the top bar (REQ-GEN-053): the project actions that are not used every minute. */
-const ICON_CARET = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
-function fileMenu() {
-  const it = (act, label, key = "", attr = `data-act="${act}"`) => `<button type="button" role="menuitem" ${attr}><span>${label}</span>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
-  return `<div class="menu-wrap"><button type="button" class="btn ghost" data-menu="file" aria-haspopup="menu" aria-expanded="false">File ${ICON_CARET}</button>
-    <div class="menu" role="menu" hidden>${it("new", "New project")}${it("open", "Open…", "Ctrl O")}${it("example", "Open example project")}<hr>
-      ${it("save", "Save", "Ctrl S")}${it("saveas", "Save as…", "Ctrl Shift S")}${S.project ? `<hr>${it("close", "Close project")}` : ""}<hr>
-      ${it("", "Settings", "", 'data-route="settings"')}${it("keys", "Keyboard shortcuts", "?")}</div></div>`;
-}
-function menusClose(except = null) {
-  document.querySelectorAll(".menu-wrap").forEach((w) => {
-    if (w === except) return;
-    const m = w.querySelector(".menu"), b = w.querySelector("[data-menu]");
-    if (m) m.hidden = true;
-    if (b) b.setAttribute("aria-expanded", "false");
-  });
-}
-
 function renderHeader() {
   renderStatus();
+  if (typeof renderMenubar === "function") renderMenubar();     // menu bar (REQ-GEN-058)
   const bar = $("topbar");
   if (!bar || !S.info) return;
   bar.hidden = S.route === "welcome";
@@ -477,10 +460,10 @@ function renderHeader() {
   const file = `<span class="file" title="${esc(S.filename || "")}">${esc(S.filename || "no project")}${S.dirty ? ' <span class="dot-dirty" title="Unsaved changes">●</span>' : ""}</span>`;
   const u = HIST.past[HIST.past.length - 1], r = HIST.future[HIST.future.length - 1];
   const undoRedo = S.project ? `<span class="undo-redo"><button type="button" class="btn ghost icon" data-act="undo" ${u ? "" : "disabled"} title="${esc(u ? `Undo: ${u.label} (Ctrl+Z)` : "Nothing to undo (Ctrl+Z)")}" aria-label="Undo">${ICON_UNDO}</button><button type="button" class="btn ghost icon" data-act="redo" ${r ? "" : "disabled"} title="${esc(r ? `Redo: ${r.label} (Ctrl+Y)` : "Nothing to redo (Ctrl+Y)")}" aria-label="Redo">${ICON_REDO}</button></span>` : "";
-  const actions = `${undoRedo}<button type="button" class="btn ghost" data-act="palette" title="Find a page, an object or an action (Ctrl+K)">Search… <kbd>Ctrl K</kbd></button>${fileMenu()}<button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button>`;
+  const actions = `${undoRedo}<button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button>`;
   if (!m) {
     bar.className = "topbar is-hub";
-    bar.innerHTML = `<div class="brand"><span class="mark">${ICON_MARK}</span><b>${esc((S.theme && S.theme.product_name) || "simtool")}</b><span class="ver">${esc(S.info.version)}</span></div>
+    bar.innerHTML = `<button type="button" class="home-btn on" data-route="home" aria-label="Start screen" aria-current="page">${ICON_HOME}</button><span class="nav-title">Start screen</span>
       <span class="grow"></span>${S.project ? file : ""}${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
   } else {
     bar.className = "topbar is-module";
@@ -1046,6 +1029,7 @@ async function openExample(file = "example_project.yaml") {
    They never act while typing in a field, except save, undo and redo; undo and redo inside a field that is being
    edited undo the typing first (the field's own undo). */
 const SHORTCUTS = [
+  ["Alt+F · Alt+E · Alt+V · Alt+R · Alt+H", "Open the File, Edit, View, Run or Help menu (arrows move, Enter runs, Esc closes)"],
   ["Ctrl+K", "Find a page, an object or an action"], ["Ctrl+S", "Save"], ["Ctrl+Shift+S", "Save as another file"],
   ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
@@ -1086,17 +1070,8 @@ function shortcutsShow() {
 }
 
 function initShell() {
+  if (typeof initMenubar === "function") initMenubar();
   document.addEventListener("click", (ev) => {
-    const mb = ev.target.closest("[data-menu]");
-    if (mb) {
-      const w = mb.closest(".menu-wrap"), m = w.querySelector(".menu");
-      menusClose(w);
-      m.hidden = !m.hidden;
-      mb.setAttribute("aria-expanded", String(!m.hidden));
-      if (!m.hidden) { const f = m.querySelector("button"); if (f) f.focus(); }
-      return;
-    }
-    menusClose();
     const a = ev.target.closest("[data-act]");
     if (!a) return;
     if (a.dataset.act === "open") openFile();
@@ -1112,7 +1087,6 @@ function initShell() {
     if (a.dataset.act === "keys") shortcutsShow();
   });
   document.addEventListener("keydown", onShortcut);
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") menusClose(); });
   window.addEventListener("beforeunload", (ev) => { if (S.dirty) { ev.preventDefault(); ev.returnValue = ""; } });
 }
 

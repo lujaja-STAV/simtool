@@ -2,12 +2,12 @@
    Plain text with light HTML; keep each guide short enough to read in half a minute. */
 "use strict";
 
-/* Shown at the end of every guide (REQ-GEN-047…049, REQ-GEN-053…055). */
+/* Shown at the end of every guide (REQ-GEN-047…049, REQ-GEN-054, 055, 058). */
 const GUIDE_COMMON = [
   ["Undo", "<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it; the buttons in the top bar say which change («Undo: delete Motor 2»)."],
   ["Find anything", "<kbd>Ctrl</kbd>+<kbd>K</kbd> finds pages, components, cases, routes and actions. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs the page; <kbd>?</kbd> lists every shortcut."],
   ["Long calculations", "They run in the background: the panel at the bottom shows the progress and the time left. «Cancel» keeps the results already finished."],
-  ["File and saving", "New, Open, Save as, Close project and Settings are in «File» in the top bar. The dot in the status bar says whether everything is saved: green saved, amber changes not saved yet."],
+  ["Menus", "The menu bar at the top left has File (new, open, recent projects, save), Edit (undo, find, preferences), View (modules, guide), Run and Help; <kbd>Alt</kbd>+the underlined letter opens a menu. The dot in the status bar says whether everything is saved: green saved, amber changes not saved yet."],
   ["This guide", "It opens by itself the first time you visit a page; afterwards «? Guide» in the top bar shows it again."],
 ];
 

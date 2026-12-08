@@ -1350,3 +1350,43 @@ tr.subtotal td { background: #F7F8FA; font-size: 12px; }
 .mini-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .qb-check input[type=checkbox], .qb-car input[type=checkbox] { width: auto; height: auto; }
 .field .col-checks { overflow-wrap: normal; }
+
+/* Menu bar at the top left (REQ-GEN-058): slim, white, like the desktop applications the users know */
+.menubar { flex: none; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px 0 8px; background: var(--surface);
+  border-bottom: 1px solid var(--line-soft); position: relative; z-index: 35; user-select: none; }
+.mb-mark { width: 22px; height: 22px; border-radius: 5px; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; margin-right: 6px; flex: none; }
+.mb-mark svg { width: 13px; height: 13px; }
+.mb-menus { display: flex; align-items: center; gap: 1px; }
+.mb-wrap { position: relative; }
+.mb-btn { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: none; cursor: default; font-size: 13px; color: var(--ink); }
+.mb-btn u { text-decoration: none; }
+body.alt-keys .mb-btn u { text-decoration: underline; text-underline-offset: 2px; }
+.mb-btn:hover, .mb-btn.on { background: var(--line-soft); }
+.mb-btn.on { background: var(--primary-soft); color: var(--primary); }
+.mb-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 0; }
+.mb-pop { position: absolute; left: 0; top: calc(100% + 4px); min-width: 320px; max-width: 480px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 12px 36px rgba(16, 24, 40, .18); padding: 5px; display: flex; flex-direction: column; animation: note-in .1s ease-out; z-index: 50; }
+.mb-pop button { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left;
+  padding: 6px 10px 6px 6px; border-radius: 5px; cursor: default; font-size: 13px; color: var(--ink); }
+.mb-pop button:hover:not(:disabled), .mb-pop button:focus-visible { background: var(--primary); color: #fff; outline: none; }
+.mb-pop button:hover:not(:disabled) kbd, .mb-pop button:focus-visible kbd { color: #fff; background: transparent; border-color: rgba(255, 255, 255, .45); }
+.mb-pop button:disabled { color: #A3AAB3; }
+.mb-pop button:disabled kbd { opacity: .5; }
+.mb-pop .mb-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-pop .mb-check { font-size: 8px; color: var(--primary); text-align: center; }
+.mb-pop button:hover .mb-check, .mb-pop button:focus-visible .mb-check { color: #fff; }
+.mb-pop kbd { margin: 0; font-weight: 500; }
+.mb-pop hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 4px; }
+.mb-head { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 6px 10px 2px 28px; }
+.mb-search { display: inline-flex; align-items: center; gap: 8px; height: 26px; width: min(440px, 36vw); padding: 0 6px 0 10px; border: 1px solid var(--line);
+  border-radius: 6px; background: #F6F7F9; color: var(--muted); font-size: 12.5px; cursor: text; transition: border-color var(--ease), background var(--ease); }
+.mb-search span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-search:hover:not(:disabled) { background: var(--surface); border-color: #AEB6C0; }
+.mb-search:disabled { opacity: .55; cursor: default; }
+.mb-search kbd { margin: 0; }
+.mb-prod { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mb-prod .mono { font-size: 11px; }
+/* the navigation bar below it */
+.topbar .nav-title { font-weight: 600; font-size: 14px; }
+.home-btn.on { box-shadow: 0 0 0 3px var(--primary-soft); }
+@media (max-width: 900px) { .mb-search span, .mb-prod { display: none; } .mb-search { width: auto; } }
