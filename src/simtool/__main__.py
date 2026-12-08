@@ -49,6 +49,14 @@ class _DesktopApi:
             kw["directory"] = folder
         return self._dialog("SAVE", **kw)
 
+    def paint_frame(self):
+        """Repaints the window frame with the current theme, e.g. after a change in Settings (REQ-GEN-050)."""
+        import webview
+
+        from .app import window_frame
+        from .app.branding import load_theme
+        return window_frame.paint(webview.windows[0] if webview.windows else None, load_theme()[0])
+
 
 def _app(browser: bool, port: int, project: str | None = None) -> None:
     from .app import live
@@ -71,7 +79,11 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
         else:
             try:
                 webview.settings["ALLOW_DOWNLOADS"] = True
-                webview.create_window(title, url, width=1440, height=900, min_size=(1100, 700), js_api=_DesktopApi())
+                from .app import window_frame
+                bg = (theme.get("colors") or {}).get("background") or "#F4F5F7"
+                win = webview.create_window(title, url, width=1440, height=900, min_size=(1100, 700), js_api=_DesktopApi(),
+                                            background_color=bg if window_frame.HEX.match(bg) else "#F4F5F7")
+                win.events.shown += lambda: window_frame.paint(win, theme)      # REQ-GEN-050
                 webview.start()
             except Exception as exc:  # no usable window backend (e.g. .NET runtime blocked or missing): use the browser
                 print(f"Own window not available ({type(exc).__name__}); opening in the browser instead.")

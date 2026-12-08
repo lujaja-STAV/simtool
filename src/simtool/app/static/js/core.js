@@ -927,6 +927,8 @@ function applyTheme(t) {
   const map = { primary: "--primary", accent: "--accent", surface: "--surface", background: "--background", ink: "--ink" };
   for (const [k, v] of Object.entries(map)) if (c[k]) document.documentElement.style.setProperty(v, c[k]);
   document.title = `${t.product_name || "simtool"} ${S.info.version}`;
+  try { window.pywebview && window.pywebview.api && window.pywebview.api.paint_frame && window.pywebview.api.paint_frame(); }
+  catch (_) { /* browser mode or old window: the frame stays as it is */ }     // REQ-GEN-050
 }
 
 async function loadSettings() {

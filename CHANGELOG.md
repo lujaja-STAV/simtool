@@ -6,6 +6,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Window frame in the company colours** (REQ-GEN-050): on Windows 11 the title bar and border of the own window
+  take the primary colour of the theme (navy by default, white text) and follow changes in Settings; no white flash
+  before the page loads.
 - **Undo and redo** of every change of the project (REQ-GEN-047): Ctrl+Z / Ctrl+Y and buttons in the top bar whose
   tooltip says what they undo («Undo: delete Motor 2»); typing in a field is one step; 100 steps per session.
 - **Command palette and shortcuts** (REQ-GEN-048): Ctrl+K finds pages, components, cases, routes, strategies,

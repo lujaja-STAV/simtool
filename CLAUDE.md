@@ -72,7 +72,8 @@ planning each version), `docs/PLATFORM.md`
   background (`/api/job/start|status|cancel|file`); in the UI use `job(text, path, body)` instead of `busy(…api…)`.
 - Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
   `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
-- `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `files.py` (project file
+- `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `window_frame.py` (title bar in the theme colour,
+  Windows 11), `files.py` (project file
   saved in place, whole or nothing, one `.bak` per session, recovery copy for autosave), `branding.py` (theme in
   layers: company palette, optional installed brand folder, user settings; recent projects in the user
   folder; `SIMTOOL_USER_DIR` and `SIMTOOL_COMPANY_BRANDING` in tests), `static/` (dependency-free
