@@ -2,11 +2,13 @@
    Plain text with light HTML; keep each guide short enough to read in half a minute. */
 "use strict";
 
-/* Shown at the end of every guide (REQ-GEN-047…049). */
+/* Shown at the end of every guide (REQ-GEN-047…049, REQ-GEN-053…055). */
 const GUIDE_COMMON = [
   ["Undo", "<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes it; the buttons in the top bar say which change («Undo: delete Motor 2»)."],
   ["Find anything", "<kbd>Ctrl</kbd>+<kbd>K</kbd> finds pages, components, cases, routes and actions. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs the page; <kbd>?</kbd> lists every shortcut."],
   ["Long calculations", "They run in the background: the panel at the bottom shows the progress and the time left. «Cancel» keeps the results already finished."],
+  ["File and saving", "New, Open, Save as, Close project and Settings are in «File» in the top bar. The dot in the status bar says whether everything is saved: green saved, amber changes not saved yet."],
+  ["This guide", "It opens by itself the first time you visit a page; afterwards «? Guide» in the top bar shows it again."],
 ];
 
 const GUIDES = {
@@ -77,8 +79,8 @@ const GUIDES = {
   },
   "perf.static": {
     intro: "Static requirements: acceleration, times and distances (to a speed, or to cover a distance), braking, gradient start or residual acceleration at a given speed.",
-    steps: [["Add a requirement", "Choose the type, the mode and the load; the result shows pass or fail against the value asked."],
-      ["Power source", "Column «Source»: the sources that feed the train in the check — Electric (line only, the default), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link (F ≤ P·η/v), e.g. the maximum acceleration in ESS only; the kW used is shown next to the result."],
+    steps: [["Add a requirement", "«Add requirement» opens its editor: choose the type, the required value, the load and the mode. Each line of the table shows the requirement, its conditions, the value reached, the margin and pass or fail; click a line to edit it."],
+      ["Power source", "«Power source condition»: the sources that feed the train in the check — Electric (line only, the default), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link (F ≤ P·η/v), e.g. the maximum acceleration in ESS only; the kW used is shown next to the result."],
       ["Traction and vehicles", "Traction (p.u.) is the share of the motors that pull (0–1). Vehicles is the number of vehicles coupled in multiple traction: effort, mass and the whole running resistance are n times, so the accelerations are those of one vehicle. Towed static / dynamic mass (t): wagons without traction hauled by all the vehicles; the static mass acts on gradients and curves, the dynamic mass (static plus rotating inertia, empty = static) on the acceleration; 0 = no towed load."],
       ["Effort curves", "Below the table: effort and power at the wheel and acceleration for a load case and mode, with the acceleration requirements of that load and mode marked as crosses, one plot per gradient and traction available."],
       ["Current limit and line voltages", "Set the catenary current limit of the train, the auxiliary power and a list of line voltages (e.g. 600, 750, 900): one dashed curve per voltage with the effort limited by the line current, as in the simulation, and a table of where the limit starts. The pass/fail of the requirements uses the curve without current limit."]],

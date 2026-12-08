@@ -70,6 +70,9 @@ planning each version), `docs/PLATFORM.md`
 - Long calculations (REQ-GEN-049): loops call `core/progress.py` (`step`, `cancelled`, `check`; no-ops outside a job)
   and return what is finished when cancelled (reports raise `Cancelled`); `app/jobs.py` runs any route in the
   background (`/api/job/start|status|cancel|file`); in the UI use `job(text, path, body)` instead of `busy(…api…)`.
+- UI colours (REQ-GEN-051): the primary colour is the only colour of interaction; use `--ok`, `--warn`, `--bad`, `--na`
+  (and `-soft`/`-ink`) for meaning, never the accent. `toast(msg, kind)` with kind info/ok/warn/error; `job(…, { quiet: true })`
+  for evaluations a page runs by itself. Project actions go in the «File» menu (`fileMenu()` in `core.js`), not in pages.
 - Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
   `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
 - `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `window_frame.py` (title bar in the theme colour,

@@ -5,6 +5,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Changed
+- **User experience review** (REQ-GEN-051…057, REQ-PERF-068):
+  - One colour of interaction (the primary colour); green, amber, red and grey always mean passed, warning, error
+    and not available. Notices are light cards with an icon by kind; the end of a calculation with failed items is a
+    warning, not an error. Evaluations that a page runs by itself no longer show a notice.
+  - «Connect to Claude» is a secondary button and the Claude card uses the colours and fonts of the application.
+  - Top bar: a «File» menu (New, Open, Open example, Save, Save as, Close project, Settings, shortcuts); «Save» is the
+    only filled button. The duplicated «New project» / «Example project» buttons of the start screen are gone.
+  - Status bar: one save state with a coloured dot (saved, unsaved changes, not saved to a file yet with «Save…»,
+    autosave failed).
+  - The guide of a page opens the first time it is visited and is folded afterwards («? Guide» opens it again).
+  - Start screen: vehicle name under the project name, key figures on one row, later modules as one line of labels.
+  - Static requirements: one readable line per requirement (name, conditions, criterion, value, margin, result);
+    click a line to edit it. Simulation cases: read-only rows, everything edited in the card of the selected case.
+  - Hover on table rows, short transitions, thin scroll bars, clearer focus on fields.
+
 ### Added
 - **Window frame in the company colours** (REQ-GEN-050): on Windows 11 the title bar and border of the own window
   take the primary colour of the theme (navy by default, white text) and follow changes in Settings; no white flash
