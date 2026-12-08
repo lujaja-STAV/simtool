@@ -48,6 +48,7 @@ function mbItems(name) {
       ...MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) =>
         mbItem(m.long, () => go(m.pages[0][0]), { disabled: !P, on: moduleOf(S.route) === m })),
       MB_SEP,
+      mbItem("Split view", () => splitToggle(), { key: "Ctrl \\", disabled: !P, on: splitPrefs().open, hint: "the vehicle, the results or the static requirements next to any page" }),
       mbItem(g && guideOpen() ? "Hide the guide" : "Show the guide", () => { setGuide(!guideOpen()); renderGuide(); renderHeader(); }, { disabled: !P || !g }),
       MB_SEP,
       { header: "Theme" },
@@ -83,6 +84,7 @@ function mbItems(name) {
     return [
       mbItem("Guide of this page", () => { setGuide(true); renderGuide(); renderHeader(); }, { disabled: !P || !g }),
       mbItem("Keyboard shortcuts", () => shortcutsShow(), { key: "?" }),
+      mbItem("Welcome tour", () => tourStart(), { hint: "five steps on the example project" }),
       MB_SEP,
       mbItem("Connect to Claude…", () => claudeDialog(), { disabled: typeof claudeDialog !== "function" || !S.claude }),
       MB_SEP,

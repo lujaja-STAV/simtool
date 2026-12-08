@@ -209,12 +209,12 @@ function perfStaticTable() {
   if (keep) { const f = tbl.querySelector(`[data-ps="${keep}"]`); if (f) f.focus(); }
 }
 
-async function perfStaticEval(loud = false) {
+async function perfStaticEval(loud = false, silent = false) {
   try {
     const rev = S.rev;
     const r = await job("Evaluating the static requirements…", "/api/perf/static", { project: S.project }, { quiet: loud !== true });
     if (r) S.cache["perf.static"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { if (!silent) toast(e.message, true); }
   if ($("psTable")) perfStaticTable();
 }
 
@@ -654,7 +654,55 @@ async function perfPreviewReport(pdf = S.ui.pdf || { ids: null, diagram: true, t
   pdfViewer(b, "Simulation report · draft", "SimulationReport_DRAFT.pdf", [["rev", "Generate revision…", "primary", () => perfNewRevision(pdf)]]);
 }
 
+/* Check before issuing a revision (REQ-PERF-075): what is wrong, missing, out of date or without notes; each item
+   with «Go to». Returns true to go on with the revision. */
+function perfPreIssueItems() {
+  const P = S.project, perf = P.performance || {}, out = [];
+  const add = (level, text, go) => out.push({ level, text, go });
+  for (const x of (typeof fvProject === "function" ? fvProject() : [])) {
+    add(x.level === "bad" ? "bad" : "warn", `${x.field} (${x.where}): ${x.msg}`, () => fvGo(x));
+  }
+  const tracks = perf.tracks || [];
+  (perf.cases || []).forEach((c, i) => {
+    const goCase = () => palGo("perf.cases", () => { S.ui.csSel = i; });
+    if (!tracks.length) add("bad", `Case ${c.id}: there is no route (load the track data in Routes)`, () => go("perf.lines"));
+    else if (c.track && !tracks.some((t) => t.id === c.track)) add("bad", `Case ${c.id}: its route no longer exists`, goCase);
+    if (c.load === undefined || c.load === null || c.load === "") add("bad", `Case ${c.id}: no load case`, goCase);
+  });
+  (perf.requirements || []).forEach((q, i) => {
+    if (q.limit === undefined || q.limit === null || String(q.limit).trim() === "") add("bad", `Static requirement ${q.id}: no required value`, () => { S.ui.psOpen = i; go("perf.static"); });
+  });
+  const res = S.cache["perf.results"];
+  const bad = res && res.data ? (res.data.cases || []).filter((c) => c.error) : [];
+  for (const c of bad) add("bad", `Case ${c.id} cannot be run: ${c.error}`, () => go("perf.results"));
+  if (!res || !res.data) add("warn", "The cases have not been run in this session: they are run now for the revision", () => go("perf.results"));
+  else if (res.stale) add("warn", "The results on screen are out of date: the cases that changed are run again for the revision", () => go("perf.results"));
+  const st = S.cache["perf.static"];
+  const fails = st && st.data ? (st.data.results || []).filter((r) => r.pass === false && !r.error) : [];
+  if (fails.length) add("warn", `${fails.length} static requirement${fails.length > 1 ? "s fail" : " fails"}: ${fails.map((r) => r.id).join(", ")}`, () => go("perf.static"));
+  const noNotesC = (perf.cases || []).filter((c) => !String(c.notes || "").trim()).length;
+  const noNotesR = (perf.requirements || []).filter((q) => !String(q.notes || "").trim()).length;
+  if (noNotesR) add("info", `${noNotesR} static requirement${noNotesR > 1 ? "s" : ""} without notes (where the value comes from)`, () => go("perf.static"));
+  if (noNotesC) add("info", `${noNotesC} simulation case${noNotesC > 1 ? "s" : ""} without notes`, () => go("perf.cases"));
+  if (S.dirty) add("info", "Unsaved changes: the project is saved with the revision", null);
+  const order = { bad: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+async function perfPreIssue() {
+  if (S.cache["perf.static"] === undefined || (S.cache["perf.static"] || {}).stale) await perfStaticEval(false, true);
+  const items = perfPreIssueItems();
+  if (!items.length) return true;
+  const nBad = items.filter((x) => x.level === "bad").length, nWarn = items.filter((x) => x.level === "warn").length;
+  const head = nBad ? `<div class="banner error">${nBad} problem${nBad > 1 ? "s" : ""} to fix before issuing</div>` : nWarn ? `<p>Everything needed is there; check these points before issuing:</p>` : `<p>Ready to issue. Some details could be completed:</p>`;
+  const v = await modal("Check before issuing a revision", `${head}<ul class="pre-list">${items.map((x, i) => `<li class="${x.level}"><i aria-hidden="true"></i><span>${esc(x.text)}</span>${x.go ? `<button type="button" class="btn small ghost" data-v="go:${i}">Go to</button>` : ""}</li>`).join("")}</ul>`,
+    [["cancel", "Back", "ghost"], ["ok", nBad ? "Issue anyway" : "Continue", nBad ? "" : "primary"]]);
+  if (v && v.startsWith("go:")) { const it = items[Number(v.slice(3))]; if (it && it.go) it.go(); return false; }
+  return v === "ok";
+}
+
 async function perfNewRevision(pdf) {
+  if (!(await perfPreIssue())) return;                     // REQ-PERF-075
   if (!revPath()) { await saveProject(); if (!revPath()) return; }
   const pv = await job("Running the cases and comparing with the previous revision…", "/api/perf/revision_preview", { project: S.project, path: revPath(), ids: pdf.ids });
   if (!pv) return;

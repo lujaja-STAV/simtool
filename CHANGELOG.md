@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Sweeps, field help, check before issuing, split view and tour** (REQ-GEN-065…067, REQ-PERF-074/075):
+  - Performance → «Sweeps»: one parameter (masses or running resistance in %, a datum of the cases or of a component)
+    between two values, up to 15 values, on the chosen cases; running time, net line energy, maximum line current and
+    winding temperature against the parameter, as plots and a table. The project is not changed.
+  - Resting the mouse on a field shows what it means, its unit, its usual range and the standard it comes from.
+  - «Generate revision…» first lists what would make the revision wrong (wrong values, cases without route or load,
+    requirements without a value, failed or out-of-date results) and what is worth a look, each with «Go to».
+  - Split view (View → «Split view», Ctrl+\): the results of the cases, the static requirements or the vehicle
+    summary on the right while editing on the left, with «Run again» when they are out of date.
+  - Welcome tour of five steps on the example project, offered on the welcome screen and in Help.
 - **Checks, history, dark theme, faster runs and PowerPoint** (REQ-GEN-062…064, REQ-PERF-072/073):
   - Every field checks its value as it is typed: red with one line saying what is wrong (negative mass, efficiency
     above 1, comma as decimal separator, not a whole number of vehicles…), amber when unusual. «N values to check» in

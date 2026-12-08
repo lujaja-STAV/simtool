@@ -998,3 +998,46 @@ def test_powerpoint_summary_is_a_valid_deck():
     except ImportError:
         return
     assert len(Presentation(io.BytesIO(b)).slides) == len(slides)
+
+
+def test_sweep_values_and_apply_leave_the_project_unchanged():
+    """REQ-PERF-074: values evenly spaced, applied to a copy only."""
+    import copy
+    from simtool.app import api
+    from simtool.performance import sweep
+    assert sweep.values(80, 120, 5) == [80.0, 90.0, 100.0, 110.0, 120.0]
+    with pytest.raises(ValueError):
+        sweep.values(1, 2, sweep.MAX_VALUES + 1)
+    with pytest.raises(ValueError):
+        sweep.values(3, 3, 4)
+    p = api.load_example("example_project.yaml")["project"]
+    before = copy.deepcopy(p)
+    q = sweep.apply(p, "mass_pct", 110)
+    ax0 = next(iter(p["vehicle"]["axles"].values()))
+    ax1 = next(iter(q["vehicle"]["axles"].values()))
+    for lc, m in ax0["mass_t"].items():
+        assert ax1["mass_t"][lc] == pytest.approx(1.1 * m)
+    q = sweep.apply(p, "case:U_traction_V", 1400)
+    assert all(c["U_traction_V"] == 1400 for c in q["performance"]["cases"])
+    ids = {x["id"] for x in sweep.parameters(p)}
+    comp = next(i for i in ids if i.startswith("component:"))
+    q = sweep.apply(p, comp, 0.5)
+    typ, key = comp.split(":")[1:]
+    assert all(n["params"][key] == 0.5 for n in q["architecture"]["nodes"] if n["type"] == typ)
+    with pytest.raises(ValueError):
+        sweep.apply(p, "nonsense", 1)
+    assert p == before
+
+
+def test_sweep_of_the_mass_raises_the_energy():
+    """REQ-PERF-074: a heavier train needs more energy on the same route; one line per case and value."""
+    from simtool.app import api
+    from simtool.performance import sweep
+    p = api.load_example("example_project.yaml")["project"]
+    cid = p["performance"]["cases"][0]["id"]
+    r = sweep.run(p, "mass_pct", 80, 120, 3, ids=[cid], thermal=False)
+    assert r["values"] == [80.0, 100.0, 120.0]
+    e = r["cases"][0]["metrics"]["E_line_net_kWh"]
+    assert len(e) == 3 and e[0] < e[1] < e[2]
+    fig = sweep.figure(r, "Mass (%)", 100.0)
+    assert fig.axes

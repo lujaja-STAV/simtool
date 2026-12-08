@@ -35,6 +35,11 @@ planning each version), `docs/PLATFORM.md`
 - Dark theme and zoom (REQ-GEN-064): `js/view.js`; the dark theme inverts the page (`html[data-theme=dark]`) and turns
   plots and pictures back, so new colours need nothing special.
 - Results of cases are reused when their inputs did not change (`performance/batch.py`, `case_key`, REQ-PERF-072).
+  Parameter sweeps (REQ-PERF-074) are `performance/sweep.py` (`parameters`, `apply` on a copy, `run`, `figure`) and
+  `js/m_sweep.js`; the check before issuing a revision (REQ-PERF-075) is `perfPreIssueItems()` in `m_perf.js`.
+- Field help cards (REQ-GEN-065): `js/fieldinfo.js` (`FI` by field name, `FI_UNITS` by unit suffix); add an entry
+  for each new field that needs a typical range or a standard. Split view (REQ-GEN-066): `js/split.js`, refreshed by
+  `renderHeader()`. Welcome tour (REQ-GEN-067): `js/tour.js` (`TOUR_STEPS`; keep its targets when pages change).
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,

@@ -11,6 +11,9 @@ const GUIDE_COMMON = [
   ["This guide", "It opens by itself the first time you visit a page; afterwards «? Guide» in the top bar shows it again."],
   ["Values checked as you type", "A field turns red with one line under it when its value cannot be right (a negative mass, an efficiency above 1, a comma as decimal separator…) and amber when it is unusual. The status bar counts the values to check in the whole project; click it to go to each one."],
   ["Project history", "Every save records who changed what and when, in the project file. File → «Project history…» shows it with the revisions of the report between the entries; «Changes since revision …» keeps only what came after one. Your name is set in Settings."],
+  ["Help on every field", "Rest the mouse on a field for a moment: a card says what it means, its unit, its usual range and the standard it comes from, if any."],
+  ["Split view", "<kbd>Ctrl</kbd>+<kbd>\\</kbd> (or View → «Split view») opens a panel on the right with the results of the cases, the static requirements or the vehicle summary, while you edit on the left. The results say when they are out of date and can be run from there; drag the left edge to resize it."],
+  ["Welcome tour", "Help → «Welcome tour» shows the main pages in five steps on the example project."],
   ["Theme and zoom", "View → Theme: light, dark or as Windows. View → Zoom, or <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>−</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd>, for large screens and projectors."],
 ];
 
@@ -121,12 +124,24 @@ const GUIDES = {
       ["Only what changed", "Running the cases again simulates only the cases whose data changed (vehicle, architecture, the case or its route); the others are reused, and the notice says how many. Run → «Run all cases again» simulates everything."],
       ["PowerPoint", "«PowerPoint…» writes a short deck for a meeting: title, key results of every case and the static requirements as editable tables, and the speed along each route, the energy per case and the effort curves as pictures."],
       ["Compare", "«Compare…» → «Cases»: two to four cases side by side (key results with the difference to the first one) and their speed, effort, line power and energy on the same axes. «With a revision»: the key results now against a stored revision and what changed in the data, to compare variants of the vehicle."],
+      ["Check before issuing", "Before a revision is generated, a check lists what would make it wrong (wrong values, cases without route or load, requirements without a value, failed or out-of-date results) and what is only worth a look (notes missing, unsaved changes), each with «Go to». Red items are best fixed first; «Issue anyway» goes on."],
       ["Revisions", "«Generate revision…» creates a new revision (--, A0, B0… then AA0): it shows its code and the changes against the previous one, asks for an optional description, and stores the PDF, the motor cycles and the full results of the same run in «<project>_revisions» next to the project file. The PDF lists every revision and the changes of each. The list of revisions opens their files; deleting the latest frees its code."],
       ["Traction battery", "If the architecture has a traction battery, every case shows it below the plot: SOC, voltage, current, losses, temperatures, energy, the power it cannot give or take and the warnings (limits reached, C-rate, validated range of the model). It is calculated after the run with the power of the train and does not limit the tractive effort in this version. A battery with a missing input (for example the cooling power) stops the case and says which field."],
       ["Excel exports", "«Export results» gives every quantity versus time, one sheet per case; «Export motor cycles» the time, speed and torque of one motor per case. They carry the code of the latest revision only if the results have not changed since it."],
     ],
     needs: "run the cases",
     produces: "the reports",
+  },
+  "perf.sweep": {
+    intro: "How the results change when one parameter changes (sensitivity study). The project is not changed: each value is simulated on a copy.",
+    steps: [
+      ["Parameter", "The masses or the running resistance of the vehicle (% of the current values), a datum of the simulation cases (line voltage, adhesion, ambient temperature…) or a datum of a component (motor converter, traction motor, gearbox…). The current value is shown below."],
+      ["Values", "From, To and the number of values (2 to 15), evenly spaced. Choose the cases to simulate; the fewer, the faster."],
+      ["Winding temperature", "If the motor has its thermal model, each value also gives the highest winding temperature of each case."],
+      ["Results", "One plot per result (running time, net line energy, maximum line current, winding temperature) with one line per case; the dashed line is the current value. The table below has every number; its row of the current value is highlighted. «Copy» pastes it into Excel."],
+    ],
+    needs: "simulation cases that run",
+    produces: "the sensitivity of the results to one parameter",
   },
   "aux.diagram": {
     intro: "Single-line diagram of the auxiliary network, top to bottom: converters, buses across the cars, and the loads they feed.",

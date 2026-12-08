@@ -417,6 +417,31 @@ def perf_pdf(project: dict, ids: list | None, content=None, diagram_png: str | N
     return _user(batch.pdf_report, project, res, content, branding.load_theme()[0], png, draft=bool(draft))
 
 
+def perf_sweep_params(project: dict) -> dict:
+    """Parameters that can be swept (REQ-PERF-074)."""
+    from ..performance import sweep
+    return {"params": sweep.parameters(project), "max": sweep.MAX_VALUES}
+
+
+@_themed
+def perf_sweep(project: dict, param: str, start, stop, n, ids: list | None = None, thermal: bool | None = None) -> dict:
+    """A parameter sweep (REQ-PERF-074): the results of every chosen case at every value, and their figure."""
+    from ..performance import sweep
+    try:
+        a, b, k = float(start), float(stop), int(n)
+    except (TypeError, ValueError):
+        raise UserError("Give numbers for the first value, the last value and how many values") from None
+    info = next((x for x in sweep.parameters(project) if x["id"] == param), None)
+    if info is None:
+        raise UserError("Choose the parameter to sweep")
+    out = _user(sweep.run, project, param, a, b, k, ids, thermal)
+    label = info["label"].split(": ", 1)[-1]
+    out["param"] = {**info, "short": label}
+    if out["values"]:
+        out["figure"] = _fig("sweep", "Sweep", f"Results against {label}", sweep.figure(out, label, info.get("base")))
+    return out
+
+
 @_themed
 def perf_pptx(project: dict, ids: list | None = None) -> bytes:
     """Summary of the cases in PowerPoint (REQ-PERF-073): the results of the last run are reused (REQ-PERF-072)."""
