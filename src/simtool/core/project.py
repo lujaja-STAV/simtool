@@ -20,7 +20,7 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 9
+FORMAT_VERSION = 10
 #: identifier of a project file (REQ-GEN-044), the first key of the file
 PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
@@ -66,6 +66,7 @@ def empty_project(name: str = "New project", tracks: bool = False) -> dict:
         "auxiliaries": {"buses": [], "couplers": [], "systems": [], "loads": [], "modes": [], "cases": [], "factors": {}},
         "battery": {},
         "schematics": {},
+        "history": [],
     }
 
 
@@ -284,8 +285,17 @@ def _migrate_8(d: dict, notes: list) -> dict:
     return out
 
 
+def _migrate_9(d: dict, notes: list) -> dict:
+    """Format 9 → 10: the project keeps the history of its changes (REQ-GEN-063), empty for a file of an earlier
+    version: its first save starts it."""
+    out = copy.deepcopy(d)
+    if not isinstance(out.get("history"), list):
+        out["history"] = []
+    return out
+
+
 MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
-              8: _migrate_8}
+              8: _migrate_8, 9: _migrate_9}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:
@@ -399,6 +409,8 @@ def normalize(d: dict) -> dict:
     out["architecture"]["orientation"] = "vertical"
     out["architecture"].setdefault("cable_settings", {"temperature_C": 20.0, "L_uH_per_m": 1.0})
     out["emc"].setdefault("requirements", [])
+    if not isinstance(out.get("history"), list):
+        out["history"] = []
     from ..thermal.run import DEFAULT_SETTINGS as _TH
     for k, v in _TH.items():
         out["thermal"].setdefault(k, copy.deepcopy(v))

@@ -30,9 +30,11 @@ function palItems() {
     if (u) add("Action", "Undo", `${u.label} · Ctrl+Z`, undo, "Action:Undo");
     if (r) add("Action", "Redo", `${r.label} · Ctrl+Y`, redo, "Action:Redo");
     add("Action", "Close the project", "back to the start screen", closeProject);
+    add("Action", "Project history", "who changed what and when", historyOpen);
     if (moduleOpen(MODULES.find((m) => m.id === "perf"))) {
       add("Action", "Run all cases", "Performance", async () => { go("perf.results"); await perfRun(); if (S.route === "perf.results") refresh(); });
       add("Action", "Export the PDF report of the cases", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prPdfOpts") && $("prPdfOpts").click(), 80); });
+      add("Action", "Summary in PowerPoint", "Performance → Results", () => perfPowerPoint());
       add("Action", "Export the results to Excel", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prAll") && $("prAll").click(), 80); });
       add("Action", "Evaluate the static requirements", "Performance", () => go("perf.static"));
     }
@@ -43,6 +45,9 @@ function palItems() {
     add("Action", "Arrange the power architecture", "Vehicle", () => { go("arch"); setTimeout(() => { const b = [...document.querySelectorAll("button")].find((x) => /Auto-arrange/.test(x.textContent)); if (b) b.click(); }, 80); });
   }
   add("Action", "Keyboard shortcuts", "? · Ctrl+/", shortcutsShow);
+  add("Action", viewDark() ? "Light theme" : "Dark theme", "View", () => setViewTheme(viewDark() ? "light" : "dark"), "Action:theme");
+  add("Action", "Zoom in", "View · Ctrl +", () => zoomStep(1));
+  add("Action", "Zoom out", "View · Ctrl −", () => zoomStep(-1));
   add("Action", "Settings", "company theme, logo, start screen", () => go("settings"));
   // pages
   for (const m of MODULES) {

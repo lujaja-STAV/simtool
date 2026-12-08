@@ -6,6 +6,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Checks, history, dark theme, faster runs and PowerPoint** (REQ-GEN-062…064, REQ-PERF-072/073):
+  - Every field checks its value as it is typed: red with one line saying what is wrong (negative mass, efficiency
+    above 1, comma as decimal separator, not a whole number of vehicles…), amber when unusual. «N values to check» in
+    the status bar lists them for the whole project and goes to each one; a run warns first when a value is wrong.
+  - History of the changes of the project, kept in the project file: date, user and what changed at each save
+    (one entry per working session), with notes. File → «Project history…» shows it with the revisions of the report
+    between the entries and «Changes since revision …». Your name for the history in Settings. Project format 10.
+  - Dark theme (View → Theme: light, dark, as Windows) and zoom 80–200 % (View → Zoom, Ctrl+= / Ctrl+− / Ctrl+0).
+  - Running the cases again simulates only the cases whose data changed; the others are reused (Run → «Run all cases
+    again» runs everything). Reports, exports and revisions reuse them too.
+  - «PowerPoint…» in Results: a 16:9 deck with the key results and the static requirements as editable tables and the
+    speed, energy and effort plots, in the colours of the theme.
 - **Daily-use improvements** (REQ-GEN-059…061, REQ-PERF-069…071):
   - Preview of the simulation report as a draft («DRAFT» on every page, nothing stored), shown inside the
     application, with «Generate revision…» from the preview.

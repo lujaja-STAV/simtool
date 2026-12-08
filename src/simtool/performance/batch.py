@@ -1,6 +1,10 @@
 """Batch of simulation cases (REQ-PERF-011) and the simulation report (REQ-PERF-021)."""
 from __future__ import annotations
 
+import hashlib
+import json
+from collections import OrderedDict
+
 import numpy as np
 
 from ..vehicle.model import KMH, capability
@@ -50,20 +54,77 @@ def run_case(project: dict, case: dict) -> dict:
     return res
 
 
-def run_cases(project: dict, ids: list[str] | None = None) -> list[dict]:
+# ------------------------------------------------------------------ results of the cases kept in this session (REQ-PERF-072)
+#: case key → result; the most recent last. Results of this session only, never stored in the project file.
+_KEPT: "OrderedDict[str, dict]" = OrderedDict()
+KEEP_MAX = 64
+#: fields of a case that do not change its result
+_NOT_INPUTS = ("id", "name", "notes")
+
+
+def case_key(project: dict, case: dict) -> str:
+    """Everything the result of ``case`` depends on: the vehicle and its power architecture, the case itself (not its
+    name or notes) and its route. The same key ⇒ the same result."""
+    perf = project.get("performance") or {}
+    tracks = perf.get("tracks") or []
+    tid = case.get("track")
+    track = next((t for t in tracks if t.get("id") == tid), None) if tid else (tracks[0] if tracks else None)
+    arch = dict(project.get("architecture") or {})
+    arch["nodes"] = [{k: v for k, v in n.items() if k not in ("x", "y", "rot", "tags")} for n in arch.get("nodes") or []
+                     if isinstance(n, dict)]
+    sub = {"vehicle": project.get("vehicle"), "architecture": arch, "track": track,
+           "case": {k: v for k, v in case.items() if k not in _NOT_INPUTS}}
+    return hashlib.sha1(json.dumps(sub, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def forget() -> None:
+    """Drop the kept results: the next run simulates every case again (Run → «Run all cases again»)."""
+    _KEPT.clear()
+
+
+def _kept(key: str, case: dict) -> dict | None:
+    r = _KEPT.get(key)
+    if r is None:
+        return None
+    _KEPT.move_to_end(key)
+    out = dict(r)                                     # same result, the id and name of this case
+    out["case"] = {**r["case"], "id": case.get("id"), "name": case.get("name")}
+    return out
+
+
+def run_cases(project: dict, ids: list[str] | None = None, reuse: bool = True, stats: dict | None = None) -> list[dict]:
     """All cases (or the selected ones); a failing case returns its error instead of stopping the batch. In a job of
-    the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049)."""
+    the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049).
+    ``reuse``: a case whose inputs did not change since it was last run in this session is not simulated again
+    (REQ-PERF-072); ``stats`` gets the number of cases ``run`` and ``reused``."""
     from ..core import progress
     out = []
+    st = stats if stats is not None else {}
+    st.update(run=0, reused=0)
     todo = [c for c in (project.get("performance") or {}).get("cases") or [] if not ids or c.get("id") in ids]
     for i, case in enumerate(todo):
         if progress.cancelled():
             break
+        key = case_key(project, case) if reuse else None
+        got = _kept(key, case) if key else None
+        if got is not None:
+            progress.step(i, len(todo), f"Case {i + 1} of {len(todo)} · {case.get('id')} (unchanged, reused)")
+            out.append(got)
+            st["reused"] += 1
+            continue
         progress.step(i, len(todo), f"Case {i + 1} of {len(todo)} · {case.get('id')}")
         try:
-            out.append(run_case(project, case))
+            r = run_case(project, case)
         except (ValueError, KeyError, TypeError) as exc:
             out.append({"case": {"id": case.get("id"), "name": case.get("name")}, "error": str(exc)})
+            continue
+        st["run"] += 1
+        out.append(r)
+        k = key or case_key(project, case)
+        _KEPT[k] = r
+        _KEPT.move_to_end(k)
+        while len(_KEPT) > KEEP_MAX:
+            _KEPT.popitem(last=False)
     return out
 
 
@@ -704,3 +765,101 @@ def series(r: dict, max_points: int = 4000) -> dict:
         keep[-1] = True
         idx = idx[keep]
     return {k: [round(float(x), 4) for x in np.asarray(val, float)[idx]] for k, val in d.items()}
+
+
+# ----------------------------------------------------------------------------- summary in PowerPoint (REQ-PERF-073)
+def pptx_summary(project: dict, results: list, theme: dict | None = None, logo_png: bytes | None = None) -> bytes:
+    """A short deck for a meeting: title, key results of every case, static requirements, speed along each route,
+    energy per case and the effort curves; tables are editable, plots are pictures in the common style."""
+    import datetime as _dt
+
+    from .. import __version__
+    from ..core import progress
+    from ..core.pdfreport import _png
+    from ..core.pptx import Deck
+    from .static import REQUIREMENT_TYPES, evaluate
+    ok = [r for r in results if "error" not in r]
+    if not ok:
+        raise ValueError("No case could be run: there is nothing to summarise")
+    p = project.get("project") or {}
+    veh = project.get("vehicle") or {}
+    today = _dt.date.today().strftime("%d %b %Y")
+    deck = Deck(theme, title=f"{p.get('name') or 'Project'}: performance summary",
+                footer=f"{p.get('name') or 'Project'} · performance summary · {today}")
+    routes = sorted({r["case"]["track_name"] for r in ok})
+    deck.title_slide(p.get("name") or "Project", f"Performance summary · {veh.get('name') or 'Vehicle'}",
+                     [f"{len(ok)} simulation case{'s' if len(ok) != 1 else ''} on {len(routes)} route{'s' if len(routes) != 1 else ''}",
+                      f"{today} · simtool {__version__}"] + ([(theme or {}).get("company")] if (theme or {}).get("company") else []),
+                     logo_png)
+    progress.step(1, 6, "PowerPoint: key results")
+
+    def f(x, nd=1):
+        return "—" if not isinstance(x, (int, float)) or x != x else f"{x:,.{nd}f}"
+
+    rows = []
+    for r in results:
+        c = r["case"]
+        if "error" in r:
+            rows.append([c.get("id"), c.get("name") or "", "", "", "", "Error", "", "", "", ""])
+            continue
+        s = r["summary"]
+        rows.append([c["id"], c.get("name") or "", c["track_name"], c["load"], c["mode"], _clock(s.get("time_running_s")),
+                     f(s.get("E_line_net_kWh")), f(s.get("kWh_per_km"), 2), f(s.get("I_line_max_A"), 0),
+                     str(int(s.get("late_sections") or 0))])
+    deck.table_slides("Key results of the cases",
+                      ["Case", "Name", "Route", "Load", "Mode", "Running time", "Net line energy (kWh)", "kWh/km",
+                       "Max line current (A)", "Late sections"], rows,
+                      widths=[0.8, 2.2, 2.0, 0.7, 1.3, 1.1, 1.3, 0.8, 1.2, 0.9],
+                      align=["l", "l", "l", "l", "l", "r", "r", "r", "r", "r"])
+    reqs = (project.get("performance") or {}).get("requirements") or []
+    if reqs:
+        progress.step(2, 6, "PowerPoint: static requirements")
+        rrows = []
+        n_ok = 0
+        for q in reqs:
+            meta = REQUIREMENT_TYPES.get(q.get("type"), {"label": q.get("type"), "unit": "", "op": "", "fields": []})
+            try:
+                e = evaluate(project, q)
+            except (ValueError, KeyError, TypeError) as exc:
+                e = {"error": str(exc)}
+            n_ok += bool(e.get("pass"))
+            got = e.get("value")
+            rrows.append([q.get("id"), q.get("name") or meta["label"], _conditions(q, meta),
+                          f"{'≥' if meta['op'] == '>=' else '≤'} {q.get('limit')} {meta['unit']}".strip(),
+                          "—" if got is None else f"{got:.2f} {meta['unit']}".strip(),
+                          "—" if e.get("margin_pct") is None else f"{e['margin_pct']:+.1f} %",
+                          "Error" if e.get("error") else "Pass" if e.get("pass") else "Fail"])
+        deck.table_slides("Static requirements", ["Id", "Requirement", "Conditions", "Required", "Achieved", "Margin", "Result"],
+                          rrows, widths=[0.7, 3.0, 2.8, 1.2, 1.2, 0.9, 0.8], status_col=6,
+                          subtitle=f"{n_ok} of {len(reqs)} met", align=["l", "l", "l", "r", "r", "r", "ctr"])
+    progress.step(3, 6, "PowerPoint: speed along the routes")
+    by_route: dict = {}
+    for r in ok:
+        by_route.setdefault(r["case"]["track"], []).append(r)
+    for tid, rs in list(by_route.items())[:6]:
+        progress.check()
+        track = find_track(project, tid)
+        rs = rs[:6]
+        series = [(f"{r['case']['id']} · {r['case']['load']} · {r['case']['mode']}", thin_for_plot(r)) for r in rs]
+        try:
+            png = _png(plots.plot_speed_distance(series, track, ""))
+        except (ValueError, KeyError, IndexError):
+            continue
+        deck.picture_slide(f"Speed along {rs[0]['case']['track_name']}", png,
+                           f"{len(rs)} case{'s' if len(rs) != 1 else ''} on this route; the grey line is the speed limit.")
+    progress.step(4, 6, "PowerPoint: energy per case")
+    progress.check()
+    deck.picture_slide("Energy per case", _png(plots.plot_energy([(r["case"]["id"], r["summary"]) for r in ok[:16]], "")),
+                       "Energy taken from the line, returned to it, burnt in the brake resistors and in the friction brakes.")
+    progress.step(5, 6, "PowerPoint: effort curves")
+    loads = list(veh.get("load_cases") or [])
+    modes = list(veh.get("modes") or [])
+    if loads and modes:
+        try:
+            cap = capability(project, loads[-1], modes[0].get("id"))
+            deck.picture_slide("Tractive and braking effort", _png(plots.plot_effort(vehicle_curves(cap), "")),
+                               f"Effort and power at the wheel, mode {modes[0].get('name') or modes[0].get('id')}, load {loads[-1]}.")
+        except (ValueError, KeyError):
+            pass
+    progress.step(6, 6, "PowerPoint: writing the file")
+    return deck.save()

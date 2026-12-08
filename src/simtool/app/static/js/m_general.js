@@ -883,6 +883,8 @@ page("settings", {
             <figure><div class="pv"><div class="pv-cover size-${esc(size)}">${lg}</div></div><figcaption>PDF and Excel cover</figcaption></figure>
           </div>
           <p class="hint">PNG or SVG. Empty margins around the logo are removed automatically when it is uploaded.</p></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Your name</span>${helpBtn("Written in the history of the changes of every project you save (File → Project history). Empty = the user of this computer.")}</div><div class="form">
+          <label class="field"><span>Name in the project history</span><input type="text" id="userName" value="${esc(S.userName || "")}" placeholder="${esc(S.computerUser || "")}" maxlength="80"></label></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Modules in development</span>${helpBtn("Auxiliaries, Battery, Schematics and Harmonics & EMC are not part of this version: they are hidden from the menus. Turn this on, on this computer only, to use them as a preview.")}</div><div class="card-body">
           <label class="check"><input type="checkbox" id="devMods" ${devModules() ? "checked" : ""}> Show modules in development (preview)</label></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Welcome screen images</span>${helpBtn("Images shown large on the welcome screen, side by side (up to three), e.g. vehicles of the company. PNG with a transparent background looks best; PNG, JPEG or WebP up to 8 MB. They stay on this computer (or in the company brand folder «branding/welcome» next to the executable), never in the repository.")}</div><div class="card-body">
@@ -928,6 +930,10 @@ page("settings", {
     $("logoSize").onchange = async () => after(await busy("Saving…", () => api("/api/settings/save", { logo_size: $("logoSize").value })));
     $("thReset").onclick = async () => after(await busy("Saving…", () => api("/api/settings/reset", { logo: false, colors: true })));
     // PNG files are read as data URLs (base64), SVG files as text.
+    $("userName").onchange = async (ev) => {
+      const r = await busy("Saving…", () => api("/api/settings/user", { name: ev.target.value }));
+      if (r) { S.userName = r.user_name || ""; toast(S.userName ? `The history of the projects will say «${S.userName}»` : `The history of the projects will say «${S.computerUser}» (the user of this computer)`, "ok"); }
+    };
     $("devMods").onchange = (ev) => { try { localStorage.setItem("simtool.devModules", ev.target.checked ? "on" : "off"); } catch (_) {} renderHeader(); toast(ev.target.checked ? "Modules in development shown (preview)" : "Modules in development hidden"); };
     const welAfter = async (r) => { if (r) { S.welcome = r.welcome || []; S.logoV = Date.now(); refresh(); } };
     $("welUp").onclick = () => {

@@ -1436,3 +1436,87 @@ body.alt-keys .mb-btn u { text-decoration: underline; text-underline-offset: 2px
 .cmp-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; margin-top: 10px; }
 .cmp-plots .iplot-bar .muted { display: none; }
 .cmp-plots .iplot-bar { justify-content: flex-end; }
+
+/* ------------------------------------------------------------------ live check of the fields (REQ-GEN-062) */
+input.fv-bad, input.fv-bad:focus { border-color: var(--bad) !important; background: var(--bad-soft) !important; box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad) 18%, transparent) !important; }
+input.fv-warn, input.fv-warn:focus { border-color: var(--warn) !important; background: var(--warn-soft) !important; }
+.fv-msg { grid-column: 1 / -1; display: flex; gap: 6px; align-items: baseline; font-size: 11.5px; line-height: 1.35; margin-top: -2px; font-family: var(--sans); }
+.fv-msg::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; transform: translateY(-1px); }
+.fv-msg.bad { color: var(--bad-ink); } .fv-msg.bad::before { background: var(--bad); }
+.fv-msg.warn { color: var(--warn-ink); } .fv-msg.warn::before { background: var(--warn); }
+.field.col .fv-msg, .fv-msg:only-child { grid-column: auto; }
+.fv-pop { position: fixed; z-index: 90; max-width: 300px; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(17,21,28,.16); pointer-events: none; }
+.fv-pop.bad { background: var(--bad-soft); color: var(--bad-ink); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
+.fv-pop.warn { background: var(--warn-soft); color: var(--warn-ink); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.sb-check { border: 0; background: none; font: inherit; font-size: inherit; cursor: pointer; padding: 1px 8px; border-radius: 10px; display: inline-flex; align-items: center; gap: 6px; }
+.sb-check::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+.sb-check.bad { color: var(--bad-ink); background: var(--bad-soft); } .sb-check.bad::before { background: var(--bad); }
+.sb-check.warn { color: var(--warn-ink); background: var(--warn-soft); } .sb-check.warn::before { background: var(--warn); }
+.fv-list { position: fixed; left: 12px; bottom: 34px; z-index: 95; width: min(460px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(17,21,28,.18); overflow: hidden; }
+.fv-list-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+.fv-list-head .muted { flex: 1; font-size: 12px; }
+.fv-list-body { overflow: auto; padding: 4px; }
+.fv-item { display: flex; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--ink); line-height: 1.4; }
+.fv-item:hover, .fv-item:focus-visible { background: var(--row-hover); }
+.fv-item > i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
+.fv-item.bad > i { background: var(--bad); } .fv-item.warn > i { background: var(--warn); }
+
+/* ------------------------------------------------------------------ history of the changes of the project (REQ-GEN-063) */
+.his-modal { max-width: 760px; padding: 0; display: flex; flex-direction: column; max-height: min(86vh, 900px); }
+.his-head { display: flex; align-items: baseline; gap: 12px; padding: 16px 20px 10px; border-bottom: 1px solid var(--line-soft); }
+.his-head h2 { margin: 0; }
+.his-body { overflow: auto; padding: 12px 20px 20px; }
+.his-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.his-bar .field { grid-template-columns: auto 260px; }
+.his-who { font-size: 12px; }
+.his-list { list-style: none; margin: 8px 0 0; padding: 0 0 0 4px; position: relative; }
+.his-list::before { content: ""; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.his-item { position: relative; display: flex; gap: 14px; padding: 8px 0 12px; }
+.his-dot { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary); z-index: 1; }
+.his-item.rev .his-dot { width: 14px; height: 14px; margin-left: -1px; border-radius: 3px; transform: rotate(45deg); background: var(--primary); }
+.his-item.rev .his-main { background: var(--primary-soft); border-radius: 8px; padding: 8px 12px; }
+.his-item.pending .his-dot { border-color: var(--warn); border-style: dashed; }
+.his-main { flex: 1; min-width: 0; }
+.his-top { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.his-top .muted { font-size: 12px; white-space: nowrap; }
+.his-sum { margin-top: 2px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.his-actions { display: flex; align-items: center; gap: 14px; margin-top: 4px; font-size: 12.5px; }
+.his-note { flex: 1; max-width: 360px; }
+.his-note input { width: 100%; border: 1px solid transparent; background: transparent; padding: 3px 6px; border-radius: 4px; font-size: 12.5px; color: var(--ink); }
+.his-note input:hover { border-color: var(--line); }
+.his-note input:focus { border-color: var(--primary); background: var(--surface); }
+.his-note input:not(:placeholder-shown) { background: var(--warn-soft); }
+.his-det { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--line); font-size: 12.5px; }
+.his-grp + .his-grp { margin-top: 6px; }
+.his-grp ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2, var(--muted)); }
+.his-empty { padding: 14px 0 0 24px; }
+
+/* ------------------------------------------------------------------ dark theme (REQ-GEN-064)
+   The whole interface is inverted in lightness with the hues kept (invert + rotate 180°), so every colour of the
+   application, also those written by the pages, gets its dark counterpart and keeps its meaning (green, amber, red,
+   the primary colour lighter). Plots, pictures, colour samples and the PDF viewer are turned back: they keep their
+   light paper, so that a copied plot looks the same as in a document. The base colours are chosen so that, once
+   inverted, the page is a dark grey and the cards a slightly lighter one. */
+html[data-theme="dark"] {
+  filter: invert(1) hue-rotate(180deg);
+  background: #E3E5E8;
+  --background: #E5E7EA; --surface: #DCDFE3; --ink: #0E1116; --ink-2: #2B313A; --muted: #4A525E;
+  --line: #C4C9D0; --line-soft: #D3D7DC;
+  color-scheme: light;   /* the native controls are inverted with the rest */
+}
+html[data-theme="dark"] body { background: var(--background); }
+html[data-theme="dark"] img,
+html[data-theme="dark"] .fig > svg,
+html[data-theme="dark"] .iplot-area,
+html[data-theme="dark"] .pdfv-frame,
+html[data-theme="dark"] input[type="color"],
+html[data-theme="dark"] .no-invert { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="dark"] .fig > svg, html[data-theme="dark"] .iplot-area { border-radius: 4px; }
+/* shadows of a light page read as glows once inverted: none in the dark theme */
+html[data-theme="dark"] .card, html[data-theme="dark"] .modal, html[data-theme="dark"] .notice,
+html[data-theme="dark"] .fv-list, html[data-theme="dark"] .mb-pop { box-shadow: 0 0 0 1px var(--line) !important; }
+.his-code { font-family: var(--mono); font-size: 12px; padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); }
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), html[data-theme="dark"] select,
+html[data-theme="dark"] textarea { background-color: #D3D7DC; }

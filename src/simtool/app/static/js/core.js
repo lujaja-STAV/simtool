@@ -90,6 +90,7 @@ async function busy(text, fn) {
 const JOBS = {};
 async function job(text, path, body, opts = {}) {
   let id;
+  if (!opts.quiet && typeof fvBeforeRun === "function") fvBeforeRun(path);     // REQ-GEN-062
   try { id = (await api("/api/job/start", { path, body, label: text })).id; } catch (e) { toast(e.message, true); return null; }
   JOBS[id] = { id, label: text, st: { done: 0, total: 0, text: "", elapsed_s: 0 } };
   jobsRender();
@@ -139,7 +140,7 @@ function jobNotice(text, st, out, opts) {
   const secs = `${Math.max(1, Math.round(st.elapsed_s))} s`, items = `${n} item${n === 1 ? "" : "s"}`;
   const msg = out && out.cancelled
     ? `${what}: cancelled after ${secs}; ${n ? `the ${items} already finished are kept` : "nothing was finished"}${bad ? ` (${bad} with errors or not passed)` : ""}`
-    : `${what}: done in ${secs}${n ? ` · ${items}${bad ? `, ${bad} with errors or not passed` : ""}` : ""}`;
+    : `${what}: done in ${secs}${n ? ` · ${items}${bad ? `, ${bad} with errors or not passed` : ""}` : ""}${out && out.reused ? ` · ${out.run} simulated, ${out.reused} unchanged and reused` : ""}`;
   noticeShow(msg, bad ? "warn" : out && out.cancelled ? "info" : "ok", opts.route && S.route !== opts.route ? opts.route : null);
 }
 
@@ -359,6 +360,9 @@ function setProject(p, filename, path = null, handle = null) {
   S.cache = {};
   S.ui = {};
   histReset();                                   // the steps of the previous project are not kept (REQ-GEN-047)
+  // History of the changes (REQ-GEN-063): what was opened is the base of the first entry; a new project has none
+  const opened = path || handle || ((p && p.history) || []).length ? JSON.stringify(p) : null;
+  S.chg = { base: opened, saved: opened, session: null };
   if (S.route === "welcome") S.route = "home";   // a project was chosen on the welcome screen: go to Home
   renderHeader();
   refresh();
@@ -426,8 +430,10 @@ function histApply(entry, other, verb) {
   other.push({ json: HIST.base, label: entry.label, route: entry.route });
   HIST.applying = true;
   try {
+    const keep = S.project && S.project.history;           // the history of the changes is not undone (REQ-GEN-063)
     S.project = JSON.parse(entry.json);
-    HIST.base = entry.json;
+    if (keep) S.project.history = keep;
+    HIST.base = JSON.stringify(S.project);
     markDirty("");                                         // marked as changed, results out of date, shared with Claude
   } finally { HIST.applying = false; }
   HIST.lab = ""; HIST.t = 0;
@@ -435,6 +441,21 @@ function histApply(entry, other, verb) {
   if (entry.route && entry.route !== S.route && PAGES[entry.route]) go(entry.route);
   else { refresh(); if ($("page")) $("page").scrollTop = sc; }
   toast(`${verb}: ${entry.label}`);
+}
+
+/* History of the changes of the project (REQ-GEN-063): each save sends the project as it was when the entry of this
+   working session started and as it was last saved; the server writes the entry into the project's history. */
+function histSaveInfo() {
+  if (!S.chg) S.chg = { base: null, saved: null, session: null };
+  return { base: S.chg.base, saved: S.chg.saved, session: S.chg.session };
+}
+function histSaved(r, sent) {
+  if (!r || !Array.isArray(r.history) || !S.project) return;
+  S.project.history = r.history;
+  if (r.session !== sent.session && r.session) S.chg.base = sent.saved;   // a new entry: it starts from the last save
+  S.chg.session = r.session || S.chg.session;
+  S.chg.saved = JSON.stringify(S.project);
+  if (!HIST.applying) { try { const b = JSON.parse(HIST.base || "null"); if (b) { b.history = r.history; HIST.base = JSON.stringify(b); } } catch (_) { /* keep */ } }
 }
 
 function undo() { if (S.project && HIST.past.length) histApply(HIST.past.pop(), HIST.future, "Undone"); }
@@ -476,8 +497,9 @@ function renderStatus() {
   const state = `<span class="save-state ${cls}" title="${esc(tip)}"><i aria-hidden="true"></i>${esc(txt)}${P && (!hasFile || S.autoErr) ? ' <button type="button" class="sb-link" data-act="save">Save…</button>' : ""}</span>`;
   sb.innerHTML = `${state}<span class="sb-file" title="${esc(S.path || S.filename || "")}">${esc(S.filename || "")}</span>
     <label class="auto" title="Saves the project to its own file a few seconds after each change (REQ-GEN-037)"><input type="checkbox" id="autoSave" ${autosaveOn() ? "checked" : ""}> Autosave</label>
-    <span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">Instance ${esc(S.instance)}</span>` : ""}<span>Format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
+    ${P && typeof fvStatus === "function" ? fvStatus() : ""}<span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">Instance ${esc(S.instance)}</span>` : ""}<span>Format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
   $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
+  if ($("fvBtn")) $("fvBtn").onclick = fvList;
 }
 
 /* State of the calculation of a page (REQ-GEN-060): ok, stale, error or none. */
@@ -992,11 +1014,15 @@ async function writeProject(target, auto) {
   S.saving = true;
   renderStatus();
   try {
+    const hist = histSaveInfo();
     if (target.path) {
-      const r = await api("/api/file/save", { obj: S.project, path: target.path, summary: projectSummary() });
+      const r = await api("/api/file/save", { obj: S.project, path: target.path, summary: projectSummary(), history: hist });
       S.path = r.path; S.handle = null; S.filename = r.name;
+      histSaved(r, hist);
     } else {
-      const { text } = await api("/api/dump", { obj: S.project });
+      const r = await api("/api/dump", { obj: S.project, history: hist });
+      const text = r.text;
+      histSaved(r, hist);
       if (target.handle) {
         const w = await target.handle.createWritable();
         await w.write(text);
@@ -1096,7 +1122,11 @@ function confirmDiscard() { return !S.dirty || confirm("There are unsaved change
 function applyTheme(t) {
   const c = t.colors || {};
   const map = { primary: "--primary", accent: "--accent", surface: "--surface", background: "--background", ink: "--ink" };
-  for (const [k, v] of Object.entries(map)) if (c[k]) document.documentElement.style.setProperty(v, c[k]);
+  const dark = document.documentElement.dataset.theme === "dark";            // REQ-GEN-064: the dark theme keeps its own
+  for (const [k, v] of Object.entries(map)) {
+    if (dark && k !== "primary" && k !== "accent") document.documentElement.style.removeProperty(v);
+    else if (c[k]) document.documentElement.style.setProperty(v, c[k]);
+  }
   document.title = `${t.product_name || "simtool"} ${S.info.version}`;
   try { window.pywebview && window.pywebview.api && window.pywebview.api.paint_frame && window.pywebview.api.paint_frame(); }
   catch (_) { /* browser mode or old window: the frame stays as it is */ }     // REQ-GEN-050
@@ -1107,6 +1137,7 @@ async function loadSettings() {
   S.theme = s.theme;
   S.hasLogo = s.has_logo;
   S.welcome = s.welcome || [];
+  S.userName = s.user_name || ""; S.computerUser = s.computer_user || "";
   S.logoV = Date.now();
   let fav = document.querySelector("link[rel='icon']");          // the company logo as icon of the page
   if (S.hasLogo) {
@@ -1170,6 +1201,7 @@ const SHORTCUTS = [
   ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
+  ["Ctrl+= · Ctrl+− · Ctrl+0", "Zoom in, zoom out, actual size (also Ctrl + mouse wheel)"],
   ["Esc", "Close a window, the search or a help"],
 ];
 const RUN_BUTTONS = ["csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];

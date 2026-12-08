@@ -80,7 +80,7 @@ def test_project_of_format_8_gets_the_identifier():
     old = yaml.safe_load((DATA / "project_format8.yaml").read_text(encoding="utf-8"))
     assert old["format_version"] == 8 and "format" not in old
     p = normalize(copy.deepcopy(old))
-    assert p["format_version"] == FORMAT_VERSION == 9
+    assert p["format_version"] == FORMAT_VERSION >= 9
     assert list(p)[0] == "format" and p["format"] == PROJECT_FORMAT
     assert api.dump_yaml(p).startswith("format: simtool-project\n")
     again = normalize(yaml.safe_load(api.dump_yaml(p)))

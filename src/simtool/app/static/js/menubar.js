@@ -24,6 +24,8 @@ function mbItems(name) {
       mbItem("Save", () => saveProject(), { key: "Ctrl S", disabled: !P }),
       mbItem("Save as…", () => saveProject(true), { key: "Ctrl Shift S", disabled: !P }),
       MB_SEP,
+      mbItem("Project history…", () => historyOpen(), { hint: "who changed what and when", disabled: !P }),
+      MB_SEP,
       mbItem("Close project", () => closeProject(), { disabled: !P }),
     ];
   }
@@ -47,6 +49,16 @@ function mbItems(name) {
         mbItem(m.long, () => go(m.pages[0][0]), { disabled: !P, on: moduleOf(S.route) === m })),
       MB_SEP,
       mbItem(g && guideOpen() ? "Hide the guide" : "Show the guide", () => { setGuide(!guideOpen()); renderGuide(); renderHeader(); }, { disabled: !P || !g }),
+      MB_SEP,
+      { header: "Theme" },
+      mbItem("Light", () => setViewTheme("light"), { on: viewPrefs().theme === "light" }),
+      mbItem("Dark", () => setViewTheme("dark"), { on: viewPrefs().theme === "dark" }),
+      mbItem("As Windows", () => setViewTheme("system"), { on: viewPrefs().theme === "system", hint: "follows the system setting" }),
+      MB_SEP,
+      { header: `Zoom · ${Math.round((viewPrefs().zoom || 1) * 100)} %` },
+      mbItem("Zoom in", () => zoomStep(1), { key: "Ctrl +", disabled: (viewPrefs().zoom || 1) >= 2 }),
+      mbItem("Zoom out", () => zoomStep(-1), { key: "Ctrl −", disabled: (viewPrefs().zoom || 1) <= 0.8 }),
+      mbItem("Actual size", () => zoomStep(0), { key: "Ctrl 0", disabled: (viewPrefs().zoom || 1) === 1 }),
     ];
   }
   if (name === "run") {
@@ -57,9 +69,12 @@ function mbItems(name) {
       MB_SEP,
       mbItem("Evaluate static requirements", async () => { go("perf.static"); await perfStaticEval(true); }, { disabled: !P || !moduleOpen(perf) }),
       mbItem("Run all simulation cases", async () => { if (await perfRun()) go("perf.results"); },
-        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length, hint: "only the cases that changed" }),
+      mbItem("Run all cases again", async () => { if (await perfRun(undefined, true)) go("perf.results"); },
+        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length, hint: "every case, even the unchanged ones" }),
       MB_SEP,
       mbItem("Preview the simulation report", () => perfPreviewReport(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+      mbItem("Summary in PowerPoint…", () => perfPowerPoint(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
       mbItem("Compare cases…", () => { go("perf.results"); perfCompareOpen(); }, { disabled: !P || !moduleOpen(perf) || (S.project.performance.cases || []).length < 2 }),
     ];
   }

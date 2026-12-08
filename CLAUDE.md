@@ -26,7 +26,15 @@ planning each version), `docs/PLATFORM.md`
   export: cover sheet with contents, styled tables), `pdfreport.py` (`PdfReport` = common template of every PDF:
   cover, contents, header and footer), `arrange.py` (architecture top to bottom by car), `figstyle.py` (`finish(fig)`
   on every figure: no repeated title, legends outside, logo watermark; series palette of the theme).
-- Reports: every new PDF uses `PdfReport` and every new Excel export uses `xlsx.Book`; never build them by hand.
+- Reports: every new PDF uses `PdfReport`, every new Excel export uses `xlsx.Book` and every PowerPoint uses
+  `core/pptx.py` (`Deck`, no extra dependency); never build them by hand.
+- Project history (REQ-GEN-063): `core/history.py` writes `project.history` at each save (`api._with_history`); the
+  client sends `history: {base, saved, session}` with every save (`histSaveInfo` in `core.js`).
+- Live field checks (REQ-GEN-062): `js/validate.js` reads the rule from the field name and unit suffix (`mass_t`,
+  `P_kW`, `efficiency`…); name new fields with their unit suffix and they are checked for free.
+- Dark theme and zoom (REQ-GEN-064): `js/view.js`; the dark theme inverts the page (`html[data-theme=dark]`) and turns
+  plots and pictures back, so new colours need nothing special.
+- Results of cases are reused when their inputs did not change (`performance/batch.py`, `case_key`, REQ-PERF-072).
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,
