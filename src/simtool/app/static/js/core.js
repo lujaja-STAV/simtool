@@ -268,7 +268,7 @@ const MODULES = [
   { id: "vehicle", name: "Vehicle", long: "Vehicle and power architecture", text: "Layout, axle masses, motors, brakes, modes",
     pages: [["veh.layout", "Layout"], ["arch", "Power architecture"], ["veh.masses", "Axles and masses"], ["veh.modes", "Modes"], ["veh.energy", "Energy management"]] },
   { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, PDF report",
-    pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"]] },
+    pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"], ["perf.sweep", "Sweeps"]] },
   { id: "thermal", name: "Thermal", long: "Thermal validation", text: "Traction motor temperatures along the runs",
     pages: [["thermal.motor", "Motor data"], ["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
   { id: "aux", later: true, name: "Auxiliaries", long: "Auxiliary balance", text: "Loads per converter, modes × cases",
@@ -309,8 +309,9 @@ function setGuide(open, route = S.route) {
 function renderGuide() {
   const g = (typeof GUIDES !== "undefined" && GUIDES[S.route]) || null;
   const box = $("guide");
-  document.body.classList.toggle("has-guide", !!g && guideOpen());
-  if (!g || !guideOpen()) { box.hidden = true; box.innerHTML = ""; return; }
+  const split = typeof splitPrefs === "function" && splitPrefs().open && S.project && S.route !== "welcome";   // REQ-GEN-066
+  document.body.classList.toggle("has-guide", !!g && guideOpen() && !split);
+  if (!g || !guideOpen() || split) { box.hidden = true; box.innerHTML = ""; return; }
   box.hidden = false;
   box.innerHTML = `<div class="guide-head"><span class="guide-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>
       <b>Guide</b><span class="grow"></span><button type="button" class="icon-btn" id="guideClose" aria-label="Hide the guide">×</button></div>
@@ -503,7 +504,7 @@ function renderStatus() {
 }
 
 /* State of the calculation of a page (REQ-GEN-060): ok, stale, error or none. */
-const CALC_PAGES = { "perf.static": "perf.static", "perf.cases": "perf.results", "perf.results": "perf.results", "thermal.run": "thermal.run",
+const CALC_PAGES = { "perf.static": "perf.static", "perf.sweep": "perf.sweep", "perf.cases": "perf.results", "perf.results": "perf.results", "thermal.run": "thermal.run",
   "thermal.profile": "thermal.profile", "harm.results": "harm.results", "harm.vehicle": "harm.vehicle", "harm.line": "harm.line",
   "harm.meas": "harm.meas", "sch.results": "sch.results" };
 function pageState(route) {
@@ -551,6 +552,7 @@ function renderHeader() {
       ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
     $("modSwitch").onchange = (ev) => go(ev.target.value);
   }
+  if (typeof splitRender === "function") splitRender();          // the split view follows every change (REQ-GEN-066)
 }
 
 /* ------------------------------------------------------------------ read-only side panels (REQ-GEN-040)
@@ -1201,10 +1203,11 @@ const SHORTCUTS = [
   ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
+  ["Ctrl+\\", "Open or close the split view (data and results side by side)"],
   ["Ctrl+= · Ctrl+− · Ctrl+0", "Zoom in, zoom out, actual size (also Ctrl + mouse wheel)"],
   ["Esc", "Close a window, the search or a help"],
 ];
-const RUN_BUTTONS = ["csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];
+const RUN_BUTTONS = ["swRun", "csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];
 
 function typing() {
   const a = document.activeElement;
@@ -1248,6 +1251,8 @@ function initShell() {
     if (a.dataset.act === "new") newProject();
     if (a.dataset.act === "close") closeProject();
     if (a.dataset.act === "example") openExample();
+    if (a.dataset.act === "tour") tourStart();                                       // REQ-GEN-067
+    if (a.dataset.act === "tour-no") { tourDone(); refresh(); }
     if (a.dataset.act === "guide") { setGuide(true); renderGuide(); renderHeader(); }
     if (a.dataset.act === "undo") undo();
     if (a.dataset.act === "redo") redo();

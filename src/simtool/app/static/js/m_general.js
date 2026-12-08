@@ -116,6 +116,8 @@ page("welcome", {
           <button type="button" class="welcome-btn" data-act="example"><b>Open example project</b><span>A complete invented vehicle to try every module</span></button>
           <button type="button" class="welcome-btn" data-act="new"><b>Create new project</b><span>Start from an empty vehicle</span></button>
         </div>
+        ${typeof tourOffered === "function" && tourOffered() ? `<div class="welcome-tour"><span><b>New to simtool?</b> A five-step tour on the example project shows the essentials.</span>
+          <button type="button" class="btn primary" data-act="tour">Take the tour</button><button type="button" class="btn ghost" data-act="tour-no">No, thanks</button></div>` : ""}
         <div class="welcome-recent"><h2 class="section-title">Recent projects</h2><div id="recentBox"><p class="hint">Loading…</p></div></div>
       </section>`;
     recentList();

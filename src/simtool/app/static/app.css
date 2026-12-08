@@ -1520,3 +1520,63 @@ html[data-theme="dark"] .fv-list, html[data-theme="dark"] .mb-pop { box-shadow: 
 .his-code { font-family: var(--mono); font-size: 12px; padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); }
 html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), html[data-theme="dark"] select,
 html[data-theme="dark"] textarea { background-color: #D3D7DC; }
+
+/* ------------------------------------------------------------------ help on every field (REQ-GEN-065) */
+.fi-card { position: fixed; z-index: 92; width: 340px; max-width: calc(100vw - 20px); padding: 10px 12px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 28px rgba(17,21,28,.16); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.fi-card b { display: block; margin-bottom: 2px; font-size: 13px; }
+.fi-card p { margin: 0 0 6px; color: var(--ink-2); }
+.fi-card dl { display: grid; grid-template-columns: 70px 1fr; gap: 2px 8px; margin: 0; }
+.fi-card dt { color: var(--muted); }
+.fi-card dd { margin: 0; }
+.fi-check { margin-top: 6px; padding: 4px 8px; border-radius: 4px; }
+.fi-check.bad { background: var(--bad-soft); color: var(--bad-ink); } .fi-check.warn { background: var(--warn-soft); color: var(--warn-ink); }
+
+/* ------------------------------------------------------------------ check before issuing a revision (REQ-PERF-075) */
+.pre-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 52vh; overflow: auto; }
+.pre-list li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; line-height: 1.4; }
+.pre-list li > i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pre-list li > span { flex: 1; }
+.pre-list li.bad > i { background: var(--bad); } .pre-list li.warn > i { background: var(--warn); } .pre-list li.info > i { background: var(--na); }
+.modal:has(.pre-list) { max-width: 640px; }
+
+/* ------------------------------------------------------------------ parameter sweeps (REQ-PERF-074) */
+.sw-grid { display: grid; grid-template-columns: minmax(280px, 2.4fr) repeat(3, minmax(90px, 0.6fr)); gap: 14px; padding: 14px 16px 6px; align-items: start; }
+.sw-grid .field.col { display: flex; flex-direction: column; gap: 4px; }
+.sw-grid .field.col em { font-size: 11.5px; font-style: normal; }
+.sw-cases { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px 14px; }
+.sw-table th.sw-case { text-align: center; border-left: 1px solid var(--line); }
+.sw-table td:nth-child(n+2) { white-space: nowrap; }
+.sw-form { margin-bottom: 14px; }
+.banner.warn { background: var(--warn-soft); color: var(--warn-ink); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+
+/* ------------------------------------------------------------------ split view (REQ-GEN-066) */
+.split { position: relative; flex: none; width: 440px; max-width: 60vw; margin: 8px 18px 18px 0; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-card); display: flex; flex-direction: column; max-height: calc(100% - 26px); align-self: stretch; min-height: 0; }
+.split-grip { position: absolute; left: -6px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 2; }
+.split-grip:hover, .split-grip:active { background: linear-gradient(90deg, transparent 4px, var(--primary) 4px, var(--primary) 6px, transparent 6px); }
+.split-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+.split-head select { font-weight: 600; min-width: 220px; }
+.split-body { overflow: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.split-bar { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.split-stale { color: var(--warn-ink); background: var(--warn-soft); padding: 2px 8px; border-radius: 10px; }
+.split-ok { color: var(--ok-ink); background: var(--ok-soft); padding: 2px 8px; border-radius: 10px; }
+.split-kv td:first-child { color: var(--muted); }
+.split-sub { margin: 6px 0 0; font-size: 12.5px; }
+.pill.ok { background: var(--ok-soft); color: var(--ok-ink); } .pill.bad { background: var(--bad-soft); color: var(--bad-ink); }
+
+/* ------------------------------------------------------------------ welcome tour (REQ-GEN-067) */
+.tour-layer { position: fixed; inset: 0; z-index: 120; }
+.tour-hole { position: fixed; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(17, 21, 28, .55); outline: 2px solid var(--primary); transition: all .25s ease; pointer-events: none; }
+.tour-card { position: fixed; width: 400px; max-width: calc(100vw - 24px); background: var(--surface); border-radius: 12px; padding: 16px 18px; box-shadow: 0 18px 48px rgba(0,0,0,.3); transition: left .25s ease, top .25s ease; }
+.tour-card h2 { margin: 2px 0 6px; font-size: 17px; color: var(--primary); }
+.tour-card p { margin: 0 0 10px; line-height: 1.55; color: var(--ink-2); }
+.tour-step { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tour-dots { display: flex; gap: 6px; margin-bottom: 12px; }
+.tour-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.tour-dots i.on { background: var(--primary); width: 22px; border-radius: 4px; }
+.welcome-tour { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; padding: 10px 14px; border-radius: 10px; background: var(--primary-soft); font-size: 13px; }
+.welcome-tour > span { flex: 1; min-width: 220px; }
+.sw-grid .field.col, .sw-grid .field.col > span { text-align: left; align-items: stretch; }
+.fig-grid.sw-fig { grid-template-columns: minmax(0, 1fr); }
+.fig-grid.sw-fig .fig svg { max-width: 1100px; }
