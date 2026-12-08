@@ -91,7 +91,7 @@ def _pool():
 
 class PdfReport:
     def __init__(self, title: str, project: dict, theme: dict | None = None, description: str = "",
-                 author: str | None = None, revision: str | None = None):
+                 author: str | None = None, revision: str | None = None, draft: bool = False):
         from .. import __version__
         from .project import FORMAT_VERSION
         self.title = title
@@ -109,6 +109,7 @@ class PdfReport:
             "description": description or p.get("description") or "",
             "revision": revision,                  # code of the report revision (REQ-PERF-048), on the cover and every footer
         }
+        self.draft = bool(draft)                   # preview (REQ-PERF-069): «DRAFT» on every page, no revision
         c = self.theme.get("colors") or {}
         self.primary, self.accent = c.get("primary", "#0B3F75"), c.get("accent", "#A8AD00")
         self.items: list[dict] = []
@@ -348,6 +349,9 @@ class PdfReport:
     def _save(self, pdf, fig, page=None, total=None):
         if page is not None:
             self._chrome(fig, page, total)
+        if self.draft:
+            fig.text(0.5, 0.5, "DRAFT", fontsize=120, weight="bold", color=self.primary, alpha=0.07, rotation=45,
+                     ha="center", va="center", zorder=100)
         pdf.savefig(fig)
         plt.close(fig)
 
@@ -359,7 +363,8 @@ class PdfReport:
         figstyle.logo_box(fig, w - M, h - HEAD_H + 0.1, 1.1, 0.3)
         fig.add_artist(plt.Line2D([M / w, 1 - M / w], [FOOT_H / h] * 2, color=LINE, lw=0.8))
         left = " · ".join(x for x in (self.meta["company"], f"simtool {self.meta['version']}",
-                                      f"Rev. {self.meta['revision']}" if self.meta.get("revision") else "") if x)
+                                      f"Rev. {self.meta['revision']}" if self.meta.get("revision") else "",
+                                      "Draft, not a revision" if self.draft else "") if x)
         fig.text(M / w, 0.24 / h, left, fontsize=7, color=MUTED, va="center")
         fig.text(0.5, 0.24 / h, self.meta["date"], fontsize=7, color=MUTED, va="center", ha="center")
         fig.text(1 - M / w, 0.24 / h, f"Page {page} of {total}", fontsize=7, color=INK2, va="center", ha="right")

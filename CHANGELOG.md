@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Daily-use improvements** (REQ-GEN-059…061, REQ-PERF-069…071):
+  - Preview of the simulation report as a draft («DRAFT» on every page, nothing stored), shown inside the
+    application, with «Generate revision…» from the preview.
+  - «Copy» on every table (and Ctrl+C on the table under the mouse) for Excel and Word, and on every plot as an image
+    for Word and PowerPoint.
+  - A dot on each tab and module card with the state of its calculation: green calculated, amber out of date, red errors.
+  - Notes on static requirements and simulation cases, listed in the PDF report and the Excel export.
+  - Drag a project, a motor or battery model, or a track data workbook onto the window.
+  - «Compare…» in Results: two to four cases side by side with their plots on the same axes, or the results now
+    against a stored revision with what changed in the data.
 - **Menu bar at the top left** (REQ-GEN-058): File (with the recent projects), Edit (undo / redo with what they
   change, find, preferences), View (start screen, modules, guide), Run and Help (guide, shortcuts, Claude, about), with
   shortcuts, greyed-out items and keyboard access (Alt+letter, arrows, Enter, Escape). Search box in the menu bar.

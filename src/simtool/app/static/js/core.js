@@ -113,7 +113,7 @@ async function job(text, path, body, opts = {}) {
       if (!opts.quiet) jobNotice(text, st, out, opts);   // quiet: the page itself shows the result at once
       return out;
     }
-  } finally { delete JOBS[id]; jobsRender(); }
+  } finally { delete JOBS[id]; jobsRender(); setTimeout(renderHeader, 0); }   // the state dots of the tabs (REQ-GEN-060)
 }
 
 function jobsRender() {
@@ -155,6 +155,32 @@ function noticeShow(msg, kind, route) {
   if (g) g.onclick = () => { n.hidden = true; go(g.dataset.noticeGo); };
   clearTimeout(noticeShow._t);
   noticeShow._t = setTimeout(() => { n.hidden = true; }, k === "warn" || k === "error" ? 15000 : 7000);
+}
+
+/* A PDF shown inside the application (REQ-PERF-069), with «Download» and the extra actions given:
+   [[id, label, class, fn]]. */
+function pdfViewer(blob, title, filename, actions = []) {
+  const url = URL.createObjectURL(blob);
+  const back = document.createElement("div");
+  back.className = "pdfv-back";
+  back.innerHTML = `<div class="pdfv" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="pdfv-head"><b>${esc(title)}</b><span class="muted">${fmtBytes(blob.size)} · nothing has been stored</span><span class="grow"></span>
+        <button type="button" class="btn" data-pv="dl">Download draft</button>${actions.map(([id, l, c]) => `<button type="button" class="btn ${c || ""}" data-pv="${esc(id)}">${esc(l)}</button>`).join("")}
+        <button type="button" class="note-x" data-pv="close" aria-label="Close">×</button></div>
+      <iframe class="pdfv-frame" src="${url}#view=FitH" title="${esc(title)}"></iframe></div>`;
+  document.body.appendChild(back);
+  const close = () => { back.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  back.addEventListener("click", (ev) => {
+    if (ev.target === back) return close();
+    const b = ev.target.closest("[data-pv]");
+    if (!b) return;
+    if (b.dataset.pv === "close") return close();
+    if (b.dataset.pv === "dl") return download(blob, filename);
+    const a = actions.find(([id]) => id === b.dataset.pv);
+    if (a) { close(); a[3](); }
+  });
 }
 
 function download(blob, name) {
@@ -212,7 +238,14 @@ function fmtBytes(n) {
   return i ? `${n.toFixed(1)} ${u[i]}` : `${n} ${u[i]}`;
 }
 
+/* A file dropped on the window (REQ-GEN-061) answers the next pickFile() instead of the file dialog. */
+let PICK_DROPPED = null;
 function pickFile(accept, asBase64) {
+  if (PICK_DROPPED) {
+    const f = PICK_DROPPED;
+    PICK_DROPPED = null;
+    return readFile(f, asBase64).then((data) => ({ name: f.name, data }));
+  }
   return new Promise((res) => {
     const inp = document.createElement("input");
     inp.type = "file";
@@ -447,6 +480,26 @@ function renderStatus() {
   $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
 }
 
+/* State of the calculation of a page (REQ-GEN-060): ok, stale, error or none. */
+const CALC_PAGES = { "perf.static": "perf.static", "perf.cases": "perf.results", "perf.results": "perf.results", "thermal.run": "thermal.run",
+  "thermal.profile": "thermal.profile", "harm.results": "harm.results", "harm.vehicle": "harm.vehicle", "harm.line": "harm.line",
+  "harm.meas": "harm.meas", "sch.results": "sch.results" };
+function pageState(route) {
+  const c = S.cache[CALC_PAGES[route]];
+  if (!c || !c.data) return null;
+  const d = c.data, list = [d.cases, d.results, d.rows].find(Array.isArray) || [];
+  const bad = list.filter((x) => x && x.error).length;
+  if (bad || d.error) return { k: "error", tip: `Calculated, ${bad || 1} with errors${c.stale ? " · out of date: the data changed since" : ""}` };
+  if (c.stale || d.cancelled) return { k: "stale", tip: d.cancelled ? "Partly calculated: the last run was cancelled" : "Out of date: the data changed since the last calculation" };
+  return { k: "ok", tip: "Calculated with the current data" };
+}
+function stateDot(st) { return st ? `<i class="sdot ${st.k}" title="${esc(st.tip)}" aria-label="${esc(st.tip)}"></i>` : ""; }
+function moduleState(m) {
+  const sts = m.pages.map(([r]) => pageState(r)).filter(Boolean);
+  const k = ["error", "stale", "ok"].find((x) => sts.some((y) => y.k === x));
+  return k ? sts.find((y) => y.k === k) : null;
+}
+
 function renderHeader() {
   renderStatus();
   if (typeof renderMenubar === "function") renderMenubar();     // menu bar (REQ-GEN-058)
@@ -471,7 +524,7 @@ function renderHeader() {
     bar.innerHTML = `<button type="button" class="home-btn" data-route="home" aria-label="Start screen">${ICON_HOME}</button>
       <label class="mod-switch"><span class="sr-only">Module</span><select id="modSwitch">${MODULES.filter((x) => (!x.hidden && moduleOpen(x)) || x === m).map((x) =>
         `<option value="${x.pages[0][0]}" ${x === m ? "selected" : ""}>${esc(x.name)}${x.later ? " (preview)" : ""}</option>`).join("")}</select></label>
-      <nav class="tabs-pill" aria-label="${esc(m.name)} pages">${m.pages.filter(([r, , hidden]) => !hidden || r === S.route).map(([r, l]) => `<button type="button" data-route="${r}" class="${r === S.route ? "on" : ""}" ${r === S.route ? 'aria-current="page"' : ""}>${esc(l)}</button>`).join("")}</nav>
+      <nav class="tabs-pill" aria-label="${esc(m.name)} pages">${m.pages.filter(([r, , hidden]) => !hidden || r === S.route).map(([r, l]) => `<button type="button" data-route="${r}" class="${r === S.route ? "on" : ""}" ${r === S.route ? 'aria-current="page"' : ""}>${esc(l)}${stateDot(pageState(r))}</button>`).join("")}</nav>
       <span class="grow"></span>${file}
       ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
     $("modSwitch").onchange = (ev) => go(ev.target.value);
@@ -667,7 +720,8 @@ document.addEventListener("input", (ev) => {
 function figHtml(f) {
   return `<div class="fig"><div class="fig-head"><span>${esc(f.title)}</span><span class="dl">
     <button type="button" class="btn small" data-svg="${esc(f.id)}" title="Download as SVG (vector)">SVG</button>
-    <button type="button" class="btn small" data-png="${esc(f.id)}" title="Download as PNG (high resolution)">PNG</button></span></div>${f.svg}</div>`;
+    <button type="button" class="btn small" data-png="${esc(f.id)}" title="Download as PNG (high resolution)">PNG</button>
+    <button type="button" class="btn small" data-figcopy="${esc(f.id)}" title="Copy the plot as an image, to paste into Word or PowerPoint">Copy</button></span></div>${f.svg}</div>`;
 }
 
 function figName(f, ext) { return `${String(f.title || f.id).replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || f.id}.${ext}`; }
@@ -775,8 +829,90 @@ document.addEventListener("click", (ev) => {
     const f = FIG_POOL[pn.dataset.png];
     svgToPngBlob(f.svg).then((b) => download(b, figName(f, "png"))).catch((e) => toast(e.message, true));
   }
+  const cp = ev.target.closest("[data-figcopy]");
+  if (cp && FIG_POOL[cp.dataset.figcopy]) copyImage(svgToPngBlob(FIG_POOL[cp.dataset.figcopy].svg), FIG_POOL[cp.dataset.figcopy].title);
   const nav = ev.target.closest("[data-route]");
   if (nav) go(nav.dataset.route);
+});
+
+/* ------------------------------------------------------------------ copy to Excel, Word and PowerPoint (REQ-GEN-059)
+   A table goes to the clipboard as tab-separated text (Excel: one value per cell) and as an HTML table (Word,
+   PowerPoint); a plot as a PNG image. «Copy» appears on a table under the mouse; Ctrl+C copies it when no text is
+   selected. */
+async function copyImage(blobPromise, what) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": Promise.resolve(blobPromise) })]);   // keeps the click's permission
+    toast(`Plot copied${what ? `: ${what}` : ""}. Paste it into Word or PowerPoint`, "ok");
+  } catch (e) { toast(`The plot could not be copied (${e.message}); use PNG to download it`, "warn"); }
+}
+
+function cellText(td) {
+  const f = td.querySelector("input, select, textarea");
+  if (f) {
+    if (f.type === "checkbox") return f.checked ? "yes" : "no";
+    if (f.tagName === "SELECT") return f.selectedIndex >= 0 ? f.options[f.selectedIndex].text : "";
+    return f.value;
+  }
+  const c = td.cloneNode(true);
+  c.querySelectorAll("button, .help, .sr-only, svg").forEach((x) => x.remove());
+  c.querySelectorAll("br").forEach((x) => x.replaceWith(" "));
+  return c.innerText.replace(/\s*\n\s*/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function tableData(table) {
+  const rows = [...table.rows].filter((r) => !r.closest("[hidden]") && r.offsetParent !== null && !r.classList.contains("ps-edit"))
+    .map((r) => [...r.cells].flatMap((c) => [cellText(c), ...Array(Math.max(0, (c.colSpan || 1) - 1)).fill("")]));
+  const n = Math.max(0, ...rows.map((r) => r.length));
+  const keep = [...Array(n).keys()].filter((j) => rows.some((r) => (r[j] || "") !== ""));   // no empty columns (buttons)
+  return rows.map((r) => keep.map((j) => r[j] || "")).filter((r) => r.some((x) => x !== ""));
+}
+
+async function copyTable(table) {
+  const data = tableData(table);
+  if (!data.length) return;
+  const num = (x) => /^[-+]?[\d,]*\.?\d+(e[-+]?\d+)?$/i.test(x) ? x.replace(/,/g, "") : x;     // 1,100 → 1100 for Excel
+  const tsv = data.map((r) => r.map((x) => num(x).replace(/\t/g, " ")).join("\t")).join("\r\n");
+  const html = `<table border="1" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt">${data.map((r, i) =>
+    `<tr>${r.map((x) => i === 0 ? `<th style="background:#E9EDF2;text-align:left;padding:2px 6px">${esc(x)}</th>` : `<td style="padding:2px 6px">${esc(x)}</td>`).join("")}</tr>`).join("")}</table>`;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
+  } catch (_) {
+    try { await navigator.clipboard.writeText(tsv); } catch (e) { toast(`The table could not be copied (${e.message})`, "warn"); return; }
+  }
+  toast(`Table copied: ${data.length - 1} row${data.length === 2 ? "" : "s"} × ${data[0].length} columns. Paste it into Excel or Word`, "ok");
+}
+
+const TCOPY = { table: null, btn: null, t: 0 };
+function tcopyPlace(table) {
+  if (!TCOPY.btn) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "tcopy"; b.title = "Copy the table (Ctrl+C) to paste into Excel or Word";
+    b.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy';
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); if (TCOPY.table) copyTable(TCOPY.table); });
+    b.addEventListener("mouseenter", () => clearTimeout(TCOPY.t));
+    b.addEventListener("mouseleave", () => tcopyHide());
+    document.body.appendChild(b);
+    TCOPY.btn = b;
+  }
+  TCOPY.table = table;
+  const host = table.closest(".table-wrap") || table;
+  const r = host.getBoundingClientRect(), h = table.tHead ? table.tHead.getBoundingClientRect() : r;
+  TCOPY.btn.style.top = `${Math.max(r.top, 0) + Math.min(h.height, 40) / 2 - 11}px`;
+  TCOPY.btn.style.left = `${Math.min(r.right, window.innerWidth) - 70}px`;
+  TCOPY.btn.hidden = false;
+}
+function tcopyHide() { clearTimeout(TCOPY.t); TCOPY.t = setTimeout(() => { if (TCOPY.btn) TCOPY.btn.hidden = true; TCOPY.table = null; }, 250); }
+document.addEventListener("mouseover", (ev) => {
+  const t = ev.target.closest && ev.target.closest("table.table");
+  if (t && t.rows.length > 1 && !t.closest(".modal, .pal, .mb-pop")) { clearTimeout(TCOPY.t); if (TCOPY.table !== t || (TCOPY.btn && TCOPY.btn.hidden)) tcopyPlace(t); }
+  else if (TCOPY.table && !(ev.target.closest && ev.target.closest(".tcopy"))) tcopyHide();
+});
+document.addEventListener("scroll", () => { if (TCOPY.btn && !TCOPY.btn.hidden) TCOPY.btn.hidden = true; }, true);
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "c" && TCOPY.table && TCOPY.btn && !TCOPY.btn.hidden
+      && !String(window.getSelection() || "") && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) {
+    ev.preventDefault(); copyTable(TCOPY.table);
+  }
 });
 
 function badge(ok) {
@@ -1030,7 +1166,7 @@ async function openExample(file = "example_project.yaml") {
    edited undo the typing first (the field's own undo). */
 const SHORTCUTS = [
   ["Alt+F · Alt+E · Alt+V · Alt+R · Alt+H", "Open the File, Edit, View, Run or Help menu (arrows move, Enter runs, Esc closes)"],
-  ["Ctrl+K", "Find a page, an object or an action"], ["Ctrl+S", "Save"], ["Ctrl+Shift+S", "Save as another file"],
+  ["Ctrl+K", "Find a page, an object or an action"], ["Ctrl+C", "Copy the table under the mouse (when no text is selected), to paste into Excel or Word"], ["Ctrl+S", "Save"], ["Ctrl+Shift+S", "Save as another file"],
   ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],

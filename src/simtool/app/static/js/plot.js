@@ -45,7 +45,7 @@ function extent(arrs, from = null, to = null, xs = null) {
 function iplotHtml(spec) {
   IP[spec.id] = { spec, view: null };
   return `<div class="iplot" id="ip_${esc(spec.id)}"><div class="iplot-bar"><span class="muted small">Drag to zoom · Shift+drag to pan · wheel zooms X · double click resets</span>
-    <span class="dl"><button type="button" class="btn small" data-ipreset="${esc(spec.id)}">Reset</button><button type="button" class="btn small" data-ipsvg="${esc(spec.id)}">SVG</button><button type="button" class="btn small" data-ippng="${esc(spec.id)}">PNG</button></span></div>
+    <span class="dl"><button type="button" class="btn small" data-ipreset="${esc(spec.id)}">Reset</button><button type="button" class="btn small" data-ipsvg="${esc(spec.id)}">SVG</button><button type="button" class="btn small" data-ippng="${esc(spec.id)}">PNG</button><button type="button" class="btn small" data-ipcopy="${esc(spec.id)}" title="Copy the plot as it is on screen, to paste into Word or PowerPoint">Copy</button></span></div>
     <div class="iplot-area"></div><div class="iplot-tip" hidden></div></div>`;
 }
 
@@ -185,6 +185,13 @@ function iplotBind(id, box) {
 }
 
 document.addEventListener("click", (ev) => {
+  const cp = ev.target.closest("[data-ipcopy]");
+  if (cp && IP[cp.dataset.ipcopy]) {                      // REQ-GEN-059: the plot as on screen (zoom included)
+    const id = cp.dataset.ipcopy, text = iplotSvg(id, 1000, 520, true);
+    iplotDraw(id);
+    copyImage(svgToPngBlob(text), IP[id].spec.title || "");
+    return;
+  }
   const r = ev.target.closest("[data-ipreset]");
   if (r && IP[r.dataset.ipreset]) { IP[r.dataset.ipreset].view = null; iplotDraw(r.dataset.ipreset); }
   const sv = ev.target.closest("[data-ipsvg]"), pn = ev.target.closest("[data-ippng]");

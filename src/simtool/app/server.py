@@ -111,6 +111,7 @@ JSON_ROUTES = {
     "/api/file/open": lambda b: api.file_open(b.get("path", "")),
     "/api/file/save": lambda b: _saved(api.file_save(b["obj"], b.get("path", ""), b.get("summary", ""))),
     "/api/perf/revision_preview": lambda b: api.perf_revision_preview(b["project"], b.get("path"), b.get("ids")),
+    "/api/perf/compare_revision": lambda b: api.perf_compare_revision(b["project"], b.get("path"), b["code"]),
     "/api/perf/revision_create": lambda b: api.perf_revision_create(b["project"], b.get("path"), b.get("ids"), b.get("content"),
                                                                      b.get("diagram_png"), b.get("description", ""),
                                                                      b.get("files")),
@@ -192,7 +193,7 @@ FILE_ROUTES = {
     "/api/perf/cycles": (lambda b: api.perf_export_file(b["project"], b.get("path"), "cycles"), XLSX, "MotorCycles.xlsx"),
     "/api/perf/results_xlsx": (lambda b: api.perf_export_file(b["project"], b.get("path"), "results"), XLSX,
                                "SimulationResults.xlsx"),
-    "/api/perf/pdf": (lambda b: api.perf_pdf(b["project"], b.get("ids"), b.get("content"), b.get("diagram_png")),
+    "/api/perf/pdf": (lambda b: api.perf_pdf(b["project"], b.get("ids"), b.get("content"), b.get("diagram_png"), b.get("draft", False)),
                       "application/pdf",
                       "simulations.pdf"),
 }
