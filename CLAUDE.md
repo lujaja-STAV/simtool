@@ -40,6 +40,9 @@ planning each version), `docs/PLATFORM.md`
 - Field help cards (REQ-GEN-065): `js/fieldinfo.js` (`FI` by field name, `FI_UNITS` by unit suffix); add an entry
   for each new field that needs a typical range or a standard. Split view (REQ-GEN-066): `js/split.js`, refreshed by
   `renderHeader()`. Welcome tour (REQ-GEN-067): `js/tour.js` (`TOUR_STEPS`; keep its targets when pages change).
+- Start screen (REQ-GEN-068): `page("home")` in `m_general.js`; a module's state and key figures come from
+  `homeState`/`homeFigures` (add a case there for each new module). Page animation (REQ-GEN-069) is `pg-enter` in
+  `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`.
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,

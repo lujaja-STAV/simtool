@@ -1197,8 +1197,27 @@ def settings_import(text: str) -> dict:
     return settings_save(d.get("company"), d.get("colors"), d.get("series"), d.get("logo_size"))
 
 
+def _thumb(text: str) -> list:
+    """Vehicle of a project file as a thumbnail (REQ-GEN-070): per car, per bogie, 1 for a motored axle, 0 otherwise."""
+    project = open_project(text)["project"]
+    info = vehicle_info(project)
+    return [[[1 if a.get("motor") else 0 for a in b["axles"]] for b in c["bogies"]] for c in info["cars"]]
+
+
 def recent_list() -> dict:
-    return {"recent": branding.recent()}
+    """Recent projects with the thumbnail of their vehicle, worked out once per entry and kept in the index."""
+    out, new = [], {}
+    for r in branding.recent():
+        if "thumb" not in r:
+            try:
+                r["thumb"] = _thumb(branding.recent_text(r["file"]))
+            except Exception:                                   # noqa: BLE001  an unreadable copy has no thumbnail
+                r["thumb"] = None
+            new[r["file"]] = r["thumb"]
+        out.append(r)
+    if new:
+        branding.recent_thumbs(new)
+    return {"recent": out}
 
 
 def recent_remember(name: str, text: str, summary: str = "", path: str | None = None) -> dict:

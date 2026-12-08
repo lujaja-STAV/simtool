@@ -11,6 +11,7 @@ const GUIDE_COMMON = [
   ["This guide", "It opens by itself the first time you visit a page; afterwards «? Guide» in the top bar shows it again."],
   ["Values checked as you type", "A field turns red with one line under it when its value cannot be right (a negative mass, an efficiency above 1, a comma as decimal separator…) and amber when it is unusual. The status bar counts the values to check in the whole project; click it to go to each one."],
   ["Project history", "Every save records who changed what and when, in the project file. File → «Project history…» shows it with the revisions of the report between the entries; «Changes since revision …» keeps only what came after one. Your name is set in Settings."],
+  ["Start screen", "The house button opens the project at a glance: the vehicle, the state and latest results of each module, «Continue» to the last page you worked on, and the recent projects with a drawing of their vehicle."],
   ["Help on every field", "Rest the mouse on a field for a moment: a card says what it means, its unit, its usual range and the standard it comes from, if any."],
   ["Split view", "<kbd>Ctrl</kbd>+<kbd>\\</kbd> (or View → «Split view») opens a panel on the right with the results of the cases, the static requirements or the vehicle summary, while you edit on the left. The results say when they are out of date and can be run from there; drag the left edge to resize it."],
   ["Welcome tour", "Help → «Welcome tour» shows the main pages in five steps on the example project."],

@@ -291,6 +291,15 @@ def remember(name: str, text: str, summary: str = "", keep: int = 8, path: str |
     return idx
 
 
+def recent_thumbs(thumbs: dict) -> None:
+    """Stores the vehicle thumbnails of recent entries (file → thumbnail) in the index."""
+    idx = _recent_index()
+    for r in idx:
+        if r.get("file") in thumbs:
+            r["thumb"] = thumbs[r["file"]]
+    (recent_dir() / "index.json").write_text(json.dumps(idx, indent=1), encoding="utf-8")
+
+
 def recent() -> list:
     return [r for r in _recent_index() if (recent_dir() / r.get("file", "")).is_file()]
 

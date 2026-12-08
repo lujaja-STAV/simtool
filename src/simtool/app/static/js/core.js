@@ -329,6 +329,7 @@ function go(route) {
   const mod = moduleOf(route);
   if (mod && !moduleOpen(mod)) route = "home";       // inhibited in this version (REQ-GEN-042)
   if (!S.project) route = "welcome";          // no project chosen yet: the welcome screen (REQ-GEN-039)
+  const moved = S.route !== route;            // a new page slides in (REQ-GEN-069); a refresh of the same page does not
   S.route = route;
   guideVisit(route);
   renderHeader();
@@ -338,10 +339,14 @@ function go(route) {
   el.innerHTML = "";
   hideHelp();
   p.render(el);
+  if (moved) { el.classList.remove("pg-enter"); void el.offsetWidth; el.classList.add("pg-enter"); }
   renderGuide();
   el.scrollTop = 0;
   window.scrollTo(0, 0);
-  try { localStorage.setItem("simtool.route", route); } catch (_) { /* no storage */ }
+  try {
+    localStorage.setItem("simtool.route", route);
+    if (CALC_PAGES[route] || (mod && !mod.hidden)) localStorage.setItem("simtool.last", route);   // «Continue» on the start screen
+  } catch (_) { /* no storage */ }
 }
 
 function refresh() { go(S.route); }
