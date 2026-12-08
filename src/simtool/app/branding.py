@@ -369,3 +369,17 @@ def order_welcome_images(names: list[str]) -> list[str]:
 
 def welcome_image(name: str) -> Path | None:
     return next((f for f in welcome_images() if f.name == Path(name).name), None)
+
+
+# ------------------------------------------------------------------ user name for the history of the projects (REQ-GEN-063)
+def user_name() -> str:
+    """The name the user gave in Settings (empty = not given)."""
+    return str((_read(settings_dir() / "user.json") or {}).get("name") or "").strip()
+
+
+def save_user_name(name: str) -> str:
+    d = settings_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    name = str(name or "").strip()[:80]
+    (d / "user.json").write_text(json.dumps({"name": name}, ensure_ascii=False), encoding="utf-8")
+    return name

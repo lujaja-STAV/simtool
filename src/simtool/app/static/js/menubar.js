@@ -24,6 +24,8 @@ function mbItems(name) {
       mbItem("Save", () => saveProject(), { key: "Ctrl S", disabled: !P }),
       mbItem("Save as…", () => saveProject(true), { key: "Ctrl Shift S", disabled: !P }),
       MB_SEP,
+      mbItem("Project history…", () => historyOpen(), { hint: "who changed what and when", disabled: !P }),
+      MB_SEP,
       mbItem("Close project", () => closeProject(), { disabled: !P }),
     ];
   }
@@ -57,7 +59,9 @@ function mbItems(name) {
       MB_SEP,
       mbItem("Evaluate static requirements", async () => { go("perf.static"); await perfStaticEval(true); }, { disabled: !P || !moduleOpen(perf) }),
       mbItem("Run all simulation cases", async () => { if (await perfRun()) go("perf.results"); },
-        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
+        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length, hint: "only the cases that changed" }),
+      mbItem("Run all cases again", async () => { if (await perfRun(undefined, true)) go("perf.results"); },
+        { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length, hint: "every case, even the unchanged ones" }),
       MB_SEP,
       mbItem("Preview the simulation report", () => perfPreviewReport(), { disabled: !P || !moduleOpen(perf) || !(S.project.performance.cases || []).length }),
       mbItem("Compare cases…", () => { go("perf.results"); perfCompareOpen(); }, { disabled: !P || !moduleOpen(perf) || (S.project.performance.cases || []).length < 2 }),

@@ -75,3 +75,5 @@ def _user_dir(tmp_path, monkeypatch):
     # nor the configuration of the Claude applications (REQ-AST-011)
     monkeypatch.setenv("SIMTOOL_CLAUDE_DESKTOP_CONFIG", str(tmp_path / "claude_desktop" / "claude_desktop_config.json"))
     monkeypatch.setenv("SIMTOOL_CLAUDE_CODE_CONFIG", str(tmp_path / "claude_code" / ".claude.json"))
+    from simtool.performance import batch                 # results of cases kept between runs (REQ-PERF-072)
+    batch.forget()

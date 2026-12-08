@@ -30,6 +30,7 @@ function palItems() {
     if (u) add("Action", "Undo", `${u.label} · Ctrl+Z`, undo, "Action:Undo");
     if (r) add("Action", "Redo", `${r.label} · Ctrl+Y`, redo, "Action:Redo");
     add("Action", "Close the project", "back to the start screen", closeProject);
+    add("Action", "Project history", "who changed what and when", historyOpen);
     if (moduleOpen(MODULES.find((m) => m.id === "perf"))) {
       add("Action", "Run all cases", "Performance", async () => { go("perf.results"); await perfRun(); if (S.route === "perf.results") refresh(); });
       add("Action", "Export the PDF report of the cases", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prPdfOpts") && $("prPdfOpts").click(), 80); });

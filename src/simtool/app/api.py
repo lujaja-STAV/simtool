@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import math
 import tempfile
 import zipfile
@@ -320,16 +321,20 @@ def _all_cases(project: dict, ids: list | None = None) -> list:
     return res
 
 
-def perf_run(project: dict, ids: list | None = None, focus: str | None = None) -> dict:
+def perf_run(project: dict, ids: list | None = None, focus: str | None = None, fresh: bool = False) -> dict:
     """All cases: summary rows, and the detail of the selected case (REQ-PERF-022). Cancelled in the middle: the cases
-    already run, marked ``cancelled`` and not kept as the last run (REQ-GEN-049)."""
+    already run, marked ``cancelled`` and not kept as the last run (REQ-GEN-049). Cases that did not change since they
+    were last run are reused (REQ-PERF-072); ``fresh`` simulates every case again."""
     from ..core import progress
-    res = batch.run_cases(project, ids)
+    if fresh:
+        batch.forget()
+    stats: dict = {}
+    res = batch.run_cases(project, ids, stats=stats)
     stopped = progress.cancelled()
     if not ids and not stopped:
         _PERF_LAST.update(key=_perf_key(project), res=res)
     ok = [r for r in res if "error" not in r]
-    out = {"cases": [_case_row(r) for r in res]}
+    out = {"cases": [_case_row(r) for r in res], "run": stats.get("run", 0), "reused": stats.get("reused", 0)}
     if ok:
         sel = next((r for r in ok if r["case"]["id"] == focus), ok[0])
         out["focus"] = sel["case"]["id"]
@@ -1097,7 +1102,22 @@ def settings() -> dict:
     t, logo = branding.load_theme()
     return {"theme": t, "has_logo": logo is not None, "welcome": [f.name for f in branding.welcome_images()],
             "defaults": branding.DEFAULT_COLORS,
-            "default_series": branding.DEFAULT_SERIES, "user_dir": str(branding.user_dir())}
+            "default_series": branding.DEFAULT_SERIES, "user_dir": str(branding.user_dir()),
+            "user_name": branding.user_name(), "computer_user": _computer_user()}
+
+
+def _computer_user() -> str:
+    import getpass
+    try:
+        return getpass.getuser()
+    except Exception:                                   # no user name on this system
+        return ""
+
+
+def settings_user(name: str = "") -> dict:
+    """The name written in the history of the projects (REQ-GEN-063)."""
+    _user(branding.save_user_name, name)
+    return settings()
 
 
 def settings_save(company=None, colors=None, series=None, logo_size=None) -> dict:
@@ -1166,16 +1186,55 @@ def file_open(path: str) -> dict:
     return {**open_project(text), "filename": p.name, "path": str(p), "text": text}
 
 
-def file_save(obj: dict, path: str, summary: str = "") -> dict:
+def _with_history(obj: dict, hist: dict | None) -> tuple[dict, dict]:
+    """The project with its history updated for this save (REQ-GEN-063). ``hist`` = {base, session}: the project when
+    the entry of this working session started (JSON text) and the id of that entry."""
+    from ..core import history
+    if hist is None:
+        return obj, {}
+    def parsed(x):
+        if isinstance(x, str):
+            try:
+                x = json.loads(x) if x.strip() else None
+            except ValueError:
+                x = None
+        return x if isinstance(x, dict) else None
+
+    try:
+        h, sid = history.record(obj, parsed(hist.get("base")), hist.get("session"),
+                                saved=parsed(hist.get("saved")) if "saved" in hist else False)
+    except Exception as exc:                            # the history never stops a save
+        return obj, {"history_error": str(exc)}
+    out = dict(obj)
+    out["history"] = h
+    return out, {"history": h, "session": sid}
+
+
+def file_save(obj: dict, path: str, summary: str = "", hist: dict | None = None) -> dict:
     from . import files
+    obj, extra = _with_history(obj, hist)
     text = dump_yaml(obj)
-    out = _user(files.save, path, text)
+    out = {**_user(files.save, path, text), **extra}
     files.clear_recovery()
     try:
         branding.remember(out["name"], text, summary, path=out["path"])
     except OSError:
         pass
     return out
+
+
+def dump_project(obj: dict, hist: dict | None = None) -> dict:
+    """Text of the project to save it from the browser (no path), with its history updated (REQ-GEN-063)."""
+    if not isinstance(obj, dict) or not hist:
+        return {"text": dump_yaml(obj)}
+    obj, extra = _with_history(obj, hist)
+    return {"text": dump_yaml(obj), **extra}
+
+
+def history_timeline(project: dict) -> dict:
+    """The history of the project with the revisions of the report, newest first (REQ-GEN-063)."""
+    from ..core import history
+    return {"entries": history.timeline(project), "author": history.default_author()}
 
 
 def recovery_save(obj: dict, name: str = "", path: str | None = None) -> dict:

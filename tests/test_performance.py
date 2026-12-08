@@ -934,3 +934,37 @@ def test_compare_with_a_revision(tmp_path, monkeypatch):
     t = next(x for x in other["rows"] if x["key"] == "E_line_net_kWh")
     assert t["then"] is not None and t["now"] is not None and abs(t["diff"]) > 0
     assert any(g["items"] for g in other["changes"])
+
+
+def test_only_the_cases_that_changed_are_simulated_again(monkeypatch):
+    """REQ-PERF-072: unchanged cases are reused; a change of a case, its route or the vehicle runs it again; a
+    change of a name or a note does not; «fresh» runs everything."""
+    import copy
+    from simtool.app import api
+    from simtool.performance import batch
+    p = _example_project()
+    ids = [c["id"] for c in p["performance"]["cases"][:2]]
+    calls = []
+    real = batch.run_case
+    monkeypatch.setattr(batch, "run_case", lambda project, case: calls.append(case["id"]) or real(project, case))
+    first = api.perf_run(p, ids)
+    assert calls == ids and first["run"] == 2 and first["reused"] == 0
+    calls.clear()
+    again = api.perf_run(p, ids)
+    assert calls == [] and again["reused"] == 2
+    assert [c["E_line_net_kWh"] for c in again["cases"]] == [c["E_line_net_kWh"] for c in first["cases"]]
+    q = copy.deepcopy(p)
+    q["performance"]["cases"][0]["name"] = "Renamed"
+    q["performance"]["cases"][0]["notes"] = "a note"
+    r = api.perf_run(q, ids)
+    assert calls == [] and r["cases"][0]["name"] == "Renamed"
+    q["performance"]["cases"][1]["vehicles"] = 2
+    api.perf_run(q, ids)
+    assert calls == [ids[1]]
+    calls.clear()
+    q["vehicle"]["davis"]["A_kN"] = float(q["vehicle"]["davis"]["A_kN"]) + 0.5
+    api.perf_run(q, ids)
+    assert calls == ids
+    calls.clear()
+    api.perf_run(q, ids, fresh=True)
+    assert calls == ids

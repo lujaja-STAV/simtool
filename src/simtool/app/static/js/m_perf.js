@@ -422,9 +422,9 @@ page("perf.cases", {
   },
 });
 
-async function perfRun(focus) {
+async function perfRun(focus, fresh = false) {
   const rev = S.rev;
-  const r = await job(`Running ${perfCases().length} cases…`, "/api/perf/run", { project: S.project, focus }, { route: "perf.results" });
+  const r = await job(`Running ${perfCases().length} cases${fresh ? " again" : ""}…`, "/api/perf/run", { project: S.project, focus, fresh }, { route: "perf.results" });
   if (!r) return null;
   S.cache["perf.results"] = { data: r, stale: S.rev !== rev || !!r.cancelled };   // changed meanwhile: out of date
   if (S.ui.cmp) S.ui.cmp.det = {};                                              // the runs of the comparison are new

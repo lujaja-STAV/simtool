@@ -1,6 +1,10 @@
 """Batch of simulation cases (REQ-PERF-011) and the simulation report (REQ-PERF-021)."""
 from __future__ import annotations
 
+import hashlib
+import json
+from collections import OrderedDict
+
 import numpy as np
 
 from ..vehicle.model import KMH, capability
@@ -50,20 +54,77 @@ def run_case(project: dict, case: dict) -> dict:
     return res
 
 
-def run_cases(project: dict, ids: list[str] | None = None) -> list[dict]:
+# ------------------------------------------------------------------ results of the cases kept in this session (REQ-PERF-072)
+#: case key → result; the most recent last. Results of this session only, never stored in the project file.
+_KEPT: "OrderedDict[str, dict]" = OrderedDict()
+KEEP_MAX = 64
+#: fields of a case that do not change its result
+_NOT_INPUTS = ("id", "name", "notes")
+
+
+def case_key(project: dict, case: dict) -> str:
+    """Everything the result of ``case`` depends on: the vehicle and its power architecture, the case itself (not its
+    name or notes) and its route. The same key ⇒ the same result."""
+    perf = project.get("performance") or {}
+    tracks = perf.get("tracks") or []
+    tid = case.get("track")
+    track = next((t for t in tracks if t.get("id") == tid), None) if tid else (tracks[0] if tracks else None)
+    arch = dict(project.get("architecture") or {})
+    arch["nodes"] = [{k: v for k, v in n.items() if k not in ("x", "y", "rot", "tags")} for n in arch.get("nodes") or []
+                     if isinstance(n, dict)]
+    sub = {"vehicle": project.get("vehicle"), "architecture": arch, "track": track,
+           "case": {k: v for k, v in case.items() if k not in _NOT_INPUTS}}
+    return hashlib.sha1(json.dumps(sub, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def forget() -> None:
+    """Drop the kept results: the next run simulates every case again (Run → «Run all cases again»)."""
+    _KEPT.clear()
+
+
+def _kept(key: str, case: dict) -> dict | None:
+    r = _KEPT.get(key)
+    if r is None:
+        return None
+    _KEPT.move_to_end(key)
+    out = dict(r)                                     # same result, the id and name of this case
+    out["case"] = {**r["case"], "id": case.get("id"), "name": case.get("name")}
+    return out
+
+
+def run_cases(project: dict, ids: list[str] | None = None, reuse: bool = True, stats: dict | None = None) -> list[dict]:
     """All cases (or the selected ones); a failing case returns its error instead of stopping the batch. In a job of
-    the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049)."""
+    the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049).
+    ``reuse``: a case whose inputs did not change since it was last run in this session is not simulated again
+    (REQ-PERF-072); ``stats`` gets the number of cases ``run`` and ``reused``."""
     from ..core import progress
     out = []
+    st = stats if stats is not None else {}
+    st.update(run=0, reused=0)
     todo = [c for c in (project.get("performance") or {}).get("cases") or [] if not ids or c.get("id") in ids]
     for i, case in enumerate(todo):
         if progress.cancelled():
             break
+        key = case_key(project, case) if reuse else None
+        got = _kept(key, case) if key else None
+        if got is not None:
+            progress.step(i, len(todo), f"Case {i + 1} of {len(todo)} · {case.get('id')} (unchanged, reused)")
+            out.append(got)
+            st["reused"] += 1
+            continue
         progress.step(i, len(todo), f"Case {i + 1} of {len(todo)} · {case.get('id')}")
         try:
-            out.append(run_case(project, case))
+            r = run_case(project, case)
         except (ValueError, KeyError, TypeError) as exc:
             out.append({"case": {"id": case.get("id"), "name": case.get("name")}, "error": str(exc)})
+            continue
+        st["run"] += 1
+        out.append(r)
+        k = key or case_key(project, case)
+        _KEPT[k] = r
+        _KEPT.move_to_end(k)
+        while len(_KEPT) > KEEP_MAX:
+            _KEPT.popitem(last=False)
     return out
 
 
