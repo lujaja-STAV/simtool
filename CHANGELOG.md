@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Menu bar at the top left** (REQ-GEN-058): File (with the recent projects), Edit (undo / redo with what they
+  change, find, preferences), View (start screen, modules, guide), Run and Help (guide, shortcuts, Claude, about), with
+  shortcuts, greyed-out items and keyboard access (Alt+letter, arrows, Enter, Escape). Search box in the menu bar.
+  Replaces the «File» button of the top bar.
 - **User experience review** (REQ-GEN-051…057, REQ-PERF-068):
   - One colour of interaction (the primary colour); green, amber, red and grey always mean passed, warning, error
     and not available. Notices are light cards with an icon by kind; the end of a calculation with failed items is a

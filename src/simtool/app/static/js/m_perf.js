@@ -344,7 +344,7 @@ page("perf.cases", {
         ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 3}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
         ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="mono nowrap">${esc(c.id)}</td>
           <td class="cs-name">${esc(c.name || "")}</td>
-          ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : ""}">${esc(caseText(c, i, k))}</td>`).join("")}
+          ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : k === "mode" ? "" : "nowrap"}">${esc(caseText(c, i, k))}</td>`).join("")}
           <td class="nowrap"><button type="button" class="btn small ghost icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small ghost icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
       </tbody></table></div><div class="card-foot muted">Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</div></div>
       <div id="csDetail"></div>`;
