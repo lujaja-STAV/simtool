@@ -452,6 +452,12 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
             trep.pdf_section(rep, project, runs, trun.settings(project), tdef.load()[2], trun.limits(node))
             if errors:
                 rep.text(["Thermal simulations not run: " + "; ".join(errors)])
+        # traction battery, the second family of the thermal validation (REQ-THERM-037, REQ-THERM-042)
+        from ..battery.run import nodes as battery_nodes
+        if any((n.get("params") or {}).get("model") for n in battery_nodes(project)):
+            from ..thermal import battery as tbat
+            bruns, berrors = tbat.run_results(project, ok)
+            tbat.pdf_section(rep, bruns, berrors)
     return rep.build()
 
 

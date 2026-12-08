@@ -1,7 +1,7 @@
 /* Traction battery (REQ-VEH-040…044): the form of the component in the architecture (Load .simbat model, user inputs,
    cooling) and its results under every Performance case. The model is copied into the component (params.model). */
 
-const BAT_SECTIONS = ["Battery", "Duty", "Connection", "Cooling"];
+const BAT_SECTIONS = ["Battery", "Duty", "Connection", "Cooling", "Temperature limits"];
 const BAT_COOLING_FIELDS = { none: [], ambient: ["G_amb_W_per_K_cell"],
   liquid: ["P_cool_kW", "T_set_C", "eta_extract_pct", "G_cool_W_per_K_cell", "C_coolant_kJ_per_K"] };
 const BAT_HELP = {
@@ -19,6 +19,8 @@ const BAT_HELP = {
   eta_extract_pct: "Use it when only the nominal power of the unit is known: extracted power = nominal × efficiency.",
   G_cool_W_per_K_cell: "Heat conductance from every cell to the coolant. Empty = the value of the model file.",
   C_coolant_kJ_per_K: "Heat capacity of the whole coolant. Empty = the value of the file × packs in parallel.",
+  T_cell_max_C: "Maximum admissible cell temperature for the thermal validation (Thermal → Traction battery). Empty: the upper bound of the validated temperature range of the model. Values above in red in the tables and the report.",
+  T_coolant_max_C: "Maximum admissible coolant temperature (liquid cooling only). Empty: no check.",
 };
 
 function batModel(n) { return (n.params || {}).model || null; }
@@ -31,7 +33,7 @@ function batField(t, n, key) {
   const v = n.params[key] ?? "";
   const edited = ["G_cool_W_per_K_cell", "C_coolant_kJ_per_K"].includes(key) && v !== "" ? ' <span class="tag warn">edited</span>' : "";
   return `<label class="field"><span>${esc(p.label)}${p.unit ? ` <em>${esc(p.unit)}</em>` : ""}${edited}${BAT_HELP[key] ? " " + helpBtn(BAT_HELP[key]) : ""}</span>
-    <input type="text" data-arch-param="${key}" value="${esc(v)}" ${["G_cool_W_per_K_cell", "C_coolant_kJ_per_K"].includes(key) ? 'placeholder="from the model"' : ""}></label>`;
+    <input type="text" data-arch-param="${key}" value="${esc(v)}" ${["G_cool_W_per_K_cell", "C_coolant_kJ_per_K", "T_cell_max_C"].includes(key) ? 'placeholder="from the model"' : key === "T_coolant_max_C" ? 'placeholder="no limit"' : ""}></label>`;
 }
 
 function batFormHtml(n, t) {

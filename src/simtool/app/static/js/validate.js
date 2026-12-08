@@ -23,7 +23,7 @@ function fvRule(key, ctx = {}) {
   if (!key) return null;
   const k = String(key);
   const r = (o) => ({ num: true, ...o });
-  if (/^(efficiency|eta|eta_\w+|\w+_efficiency)$/.test(k)) return r({ what: "Efficiency", unit: "p.u.", min: 0, minOpen: true, max: 1, perUnit: true, warn: (v) => v < 0.5 ? "Unusually low efficiency" : "" });
+  if (/^(efficiency|eta|eta_\w+|\w+_efficiency)$/.test(k) && !/_pct$/.test(k)) return r({ what: "Efficiency", unit: "p.u.", min: 0, minOpen: true, max: 1, perUnit: true, warn: (v) => v < 0.5 ? "Unusually low efficiency" : "" });
   if (/^(cos_phi|power_factor)$/.test(k)) return r({ what: "Power factor", min: 0, max: 1, perUnit: true });
   if (/(^|_)fraction$|^share$/.test(k)) return r({ what: "A fraction", min: 0, max: 1, perUnit: true });
   if (/^adhesion(_traction|_brake)?$/.test(k) || (ctx.adhesion && /^(traction|brake)$/.test(k))) {

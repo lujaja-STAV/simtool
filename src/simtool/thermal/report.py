@@ -156,7 +156,7 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
         rep.figure(fig_losses(r), f"{r['name']}: losses of one motor by type")
 
 
-def excel(project: dict, runs: list[dict], theme: dict | None = None) -> bytes:
+def excel(project: dict, runs: list[dict], theme: dict | None = None, battery_runs: list[dict] | None = None) -> bytes:
     from ..core import xlsx
     book = xlsx.Book("Thermal validation", project, theme)
     from .run import limits as _limits, motor_node, settings
@@ -164,8 +164,9 @@ def excel(project: dict, runs: list[dict], theme: dict | None = None) -> bytes:
         lim = _limits(motor_node(project, settings(project).get("motor") or None))
     except ValueError:
         lim = {}
-    book.table("Maximum temperatures", MAX_HEAD, max_rows(runs, lim), kind="summary",
-               description="Maximum temperatures of the traction motor in every simulation.")
+    if runs:
+        book.table("Maximum temperatures", MAX_HEAD, max_rows(runs, lim), kind="summary",
+                   description="Maximum temperatures of the traction motor in every simulation.")
     for r in runs:
         step = max(1, len(r["time"]) // 20000)
         head = ["Time (s)"] + list(RESULTS.values()) + [LABELS[k] for k in NODES] + \
@@ -178,4 +179,7 @@ def excel(project: dict, runs: list[dict], theme: dict | None = None) -> bytes:
                         [round(float(r["speed"][j]), 1), round(float(r["torque"][j]), 1),
                          round(float(r["P_total"][j]) / 1e3, 3)])
         book.table(str(r["name"])[:28], head, rows, description=f"Temperatures of {r['motor']} along {r['name']}.")
+    if battery_runs:                                    # second family (REQ-THERM-037, REQ-THERM-042)
+        from .battery import excel_sheets
+        excel_sheets(book, battery_runs)
     return book.to_bytes()

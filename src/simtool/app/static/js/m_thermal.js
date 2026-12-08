@@ -272,3 +272,138 @@ function routeRepText(c) {
   const txt = rep === "once" ? "one time" : rep === "cycles" ? `${n || TH().cycles || 1} cycles` : rep === "duration" ? `up to ${h || TH().duration_h || 1} h` : "default";
   return `<a href="#" data-route="perf.cases" title="Set in Performance → Simulation cases" class="${rep ? "" : "muted"}">${txt}</a>`;
 }
+
+/* ---------------------------------------------------------------- traction battery (REQ-THERM-037…043)
+   Second family of the thermal validation. The battery (model, size, ESC, cooling, limits) is defined only in its form
+   in the power architecture (REQ-THERM-038); here: per-case ambient and initial cell temperature, the runs of every
+   Performance case or of an external time – power profile, and the results. */
+page("thermal.battery", {
+  layout: "wide",
+  render(el) {
+    const t = TH();
+    const c = S.cache["thermal.battery"], cp = S.cache["thermal.battery.profile"];
+    const o = S.ui.tbProf || (S.ui.tbProf = { ambient_C: "", repeat: "", cycles: "", duration_h: "" });
+    el.innerHTML = pageHead("Thermal: traction battery", "Cell and coolant temperatures of every traction battery along the Performance cases or an external power profile",
+      `<button type="button" class="btn" id="tbXlsx">Export Excel</button><button type="button" class="btn primary" id="tbRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("thermal.battery", "Run again") +
+      `<div class="th-top"><div class="card"><div class="card-head primary"><span class="card-title">Battery</span>${helpBtn("The battery is defined only in its form in the power architecture: model, ageing state, size, ESC, cooling and temperature limits (REQ-THERM-038). This page only simulates it.")}</div><div class="form" id="tbInfo"><p class="empty">Reading…</p></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient temperature of each case (the same as for the motor) and the initial cell temperature of the battery; empty: the values of the battery form. The repetition of the load cycle is set in Performance → Simulation cases.")}</div><div class="table-wrap" id="tbCases"></div></div></div>
+        <div class="stack" id="tbOut">${c ? tbRunHtml(c.data) : '<p class="empty">Run the cases to see the battery temperatures.</p>'}</div>
+        <div class="card"><div class="card-head"><span class="card-title">External profile</span>${helpBtn("Excel with time_s and power_kW (power of the whole battery at its terminals, + discharge, − charge), optional ambient_C: to compare with the software of the battery supplier (REQ-THERM-039). No ESC and no DC/DC efficiency are applied.")}<span class="grow"></span>
+          <button type="button" class="btn small" id="tbTpl">Download the template</button><button type="button" class="btn small primary" id="tbProf">Run a profile…</button></div>
+          <div class="form"><div class="row">
+            <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tbpAmb" value="${esc(o.ambient_C)}" placeholder="of the battery form"></label>
+            <label class="field"><span>Load cycle</span><select id="tbpRep">${[["", "one time"], ["cycles", "N cycles"], ["duration", "up to a duration"], ["steady", "up to steady state"]].map(([v, l]) => `<option value="${v}" ${o.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            ${o.repeat === "cycles" ? `<label class="field"><span>Cycles</span><input type="text" id="tbpN" value="${esc(o.cycles)}" placeholder="1"></label>` : ""}
+            ${o.repeat === "duration" ? `<label class="field"><span>Duration <em>h</em></span><input type="text" id="tbpH" value="${esc(o.duration_h)}" placeholder="1"></label>` : ""}</div>
+            ${cp ? `<div class="kv"><span>Last file</span><b>${esc(cp.data.id)} · ${cp.data.points} rows</b></div>` : ""}</div></div>
+        <div class="stack" id="tbPOut">${cp ? tbDetailHtml(cp.data, "p") : ""}</div>`;
+    api("/api/thermal/battery_info", { project: S.project }).then((info) => {
+      if (!$("tbInfo")) return;
+      if (!info.batteries.length) {
+        $("tbInfo").innerHTML = emptyState("No traction battery", "Put a traction battery with its ESC in the power architecture first.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>');
+        ["tbRun", "tbXlsx", "tbProf"].forEach((id) => { $(id).disabled = true; });
+        return;
+      }
+      const sel = S.ui.tbBattery && info.batteries.some((b) => b.id === S.ui.tbBattery) ? S.ui.tbBattery : info.batteries[0].id;
+      S.ui.tbBattery = sel;
+      const b = info.batteries.find((x) => x.id === sel), L = b.limits || {};
+      $("tbInfo").innerHTML = `${info.batteries.length > 1 ? `<label class="field"><span>Battery</span><select id="tbSel">${info.batteries.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
+        <div class="kv"><span>Component</span><b>${esc(b.name)}</b></div>
+        <div class="kv"><span>Model</span><b>${b.model ? esc(b.model) + (b.state ? ` · ${esc(b.state)}` : "") : '<span class="bad-text">no model</span>'}</b></div>
+        ${b.size ? `<div class="kv"><span>Size</span><b>${fmt(b.size.U_nom_V, 0)} V · ${fmt(b.size.E_total_kWh, 1)} kWh</b></div>` : ""}
+        ${b.esc ? `<div class="kv"><span>ESC</span><b>${esc(b.esc)}</b></div>` : ""}
+        ${b.cooling ? `<div class="kv"><span>Cooling</span><b>${esc(b.cooling)}</b></div>` : ""}
+        ${b.T0_C != null ? `<div class="kv"><span>Start</span><b>cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C</b></div>` : ""}
+        <div class="kv"><span>Cell limit</span><b>${L.cell != null ? `${fmt(L.cell, 1)} °C <span class="muted">(${esc(L.cell_origin || "")})</span>` : '<span class="muted">no limit</span>'}</b></div>
+        <div class="kv"><span>Coolant limit</span><b>${L.coolant != null ? `${fmt(L.coolant, 1)} °C` : '<span class="muted">no limit</span>'}</b></div>
+        ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))}</div>` : ""}
+        <div class="row"><button type="button" class="btn small" id="tbArch">Edit in the power architecture</button></div>`;
+      if ($("tbSel")) $("tbSel").onchange = (ev) => { S.ui.tbBattery = ev.target.value; delete S.cache["thermal.battery"]; refresh(); };
+      $("tbArch").onclick = () => { go("arch"); setTimeout(() => { const d = S.ui.diagram; if (d && d.node(sel)) d.select({ kind: "node", id: sel }); }, 50); };
+      $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition</th></tr></thead><tbody>${info.cases.map((x) => {
+        const oc = (t.cases || {})[x.id] || {};
+        return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td>
+          <td class="num"><input type="text" class="num" name="ambient_C" data-tbc="${esc(x.id)}|ambient_C" value="${esc(oc.ambient_C ?? "")}" placeholder="${esc(b.T_amb_C ?? "")}"></td>
+          <td class="num"><input type="text" class="num" name="bat_T0_C" data-tbc="${esc(x.id)}|bat_T0_C" value="${esc(oc.bat_T0_C ?? "")}" placeholder="${esc(b.T0_C ?? "")}"></td>
+          <td>${routeRepText(x)}</td></tr>`; }).join("")}</tbody></table>` : '<p class="hint card-body">No cases: define them in Performance → Cases.</p>';
+      $("tbCases").querySelectorAll("[data-tbc]").forEach((i) => i.onchange = () => {
+        const [id, k] = i.dataset.tbc.split("|");
+        t.cases = t.cases || {};
+        const oc = t.cases[id] = { ...(t.cases[id] || {}) };
+        if (i.value.trim() === "") delete oc[k]; else oc[k] = Number(i.value.replace(",", "."));
+        if (!Object.keys(oc).length) delete t.cases[id];
+        markDirty("thermal");
+      });
+    }).catch((e) => { if ($("tbInfo")) $("tbInfo").innerHTML = `<div class="banner error">${esc(e.message)}</div>`; });
+    const run = async (focus, ids) => {
+      const rev = S.rev, here = S.route;
+      const r = await job("Running the cases and the battery thermal model…", "/api/thermal/battery_run", { project: S.project, focus, ids, battery: S.ui.tbBattery || null }, { route: here });
+      if (!r) return;
+      if (ids && S.cache["thermal.battery"]) { S.cache["thermal.battery"].data.detail = r.detail; }
+      else S.cache["thermal.battery"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
+      if (S.route === here) refresh();
+    };
+    $("tbRun").onclick = () => run(null);
+    $("tbXlsx").onclick = async () => { const bb = await job("Writing the Excel…", "/api/thermal/export", { project: S.project }); if (bb) download(bb, "thermal_validation.xlsx"); };
+    $("tbTpl").onclick = async () => { const bb = await busy("Writing the template…", () => api("/api/thermal/battery_profile_template", { project: S.project })); if (bb) download(bb, "battery_thermal_profile.xlsx"); };
+    $("tbpAmb").onchange = (ev) => { o.ambient_C = ev.target.value; };
+    $("tbpRep").onchange = (ev) => { o.repeat = ev.target.value; refresh(); };
+    if ($("tbpN")) $("tbpN").onchange = (ev) => { o.cycles = ev.target.value; };
+    if ($("tbpH")) $("tbpH").onchange = (ev) => { o.duration_h = ev.target.value; };
+    $("tbProf").onclick = async () => {
+      const f = await pickFile(".xlsx", true);
+      if (!f) return;
+      const num = (v) => Number(String(v).replace(",", "."));
+      const opts = {};
+      if (o.ambient_C !== "") opts.ambient_C = num(o.ambient_C);
+      if (o.repeat) opts.repeat = o.repeat;
+      if (o.repeat === "cycles" && o.cycles !== "") opts.cycles = num(o.cycles);
+      if (o.repeat === "duration" && o.duration_h !== "") opts.duration_h = num(o.duration_h);
+      const r = await job("Running the battery thermal model…", "/api/thermal/battery_profile_run", { project: S.project, name: f.name, data: f.data, opts, battery: S.ui.tbBattery || null });
+      if (r) { S.cache["thermal.battery.profile"] = { data: r, stale: false }; refresh(); }
+    };
+    el.addEventListener("click", (ev) => {
+      if (ev.target.dataset.recalc === "thermal.battery") return run(null);
+      const row = ev.target.closest("[data-tbcase]");
+      if (row) run(row.dataset.tbcase, [row.dataset.tbcase]);
+    });
+    tbMountPlots();
+  },
+});
+
+function tbRunHtml(d) {
+  const cs = d.cases, sel = d.detail ? d.detail.id : null, L = d.limits || {};
+  const red = (x, k) => (x.over || []).includes(k);
+  const td = (x, k, v) => `<td class="num${red(x, k) ? " bad-text" : ""}">${red(x, k) ? "<b>" : ""}${v == null ? "—" : fmt(v, 1)}${red(x, k) ? "</b>" : ""}</td>`;
+  return `<div class="card"><div class="card-head primary"><span class="card-title">Maximum temperatures · ${esc(d.battery)}</span><span class="muted">click a case for its curves</span></div>
+    ${d.limits_check ? `<div class="card-body"><p class="${cs.some((x) => (x.over || []).length) ? "bad-text" : "good-text"}" style="margin:0">${esc(d.limits_check)}</p></div>` : ""}
+    <div class="table-wrap"><table class="table"><thead><tr><th>Case</th><th>Mode</th><th class="num">Ambient (°C)</th><th>Repetition</th><th class="num">Cell max (°C)</th><th class="num">Coolant max (°C)</th><th class="num">Cell at the end (°C)</th><th class="num">Mean losses (kW)</th><th class="num">SOC min (%)</th><th>Notes</th></tr></thead><tbody>
+    ${L.cell != null || L.coolant != null ? `<tr><td><b>Limit</b></td><td colspan="3" class="muted">${esc(L.cell_origin ? "cell: " + L.cell_origin : "battery form")}</td><td class="num muted">${L.cell != null ? fmt(L.cell, 1) : "—"}</td><td class="num muted">${L.coolant != null ? fmt(L.coolant, 1) : "—"}</td><td colspan="4"></td></tr>` : ""}
+    ${cs.map((x) => x.error ? `<tr><td><b>${esc(x.id)}</b></td><td colspan="9" class="bad-text">${esc(x.error)}</td></tr>`
+      : `<tr class="click ${x.id === sel ? "sel" : ""}" data-tbcase="${esc(x.id)}"><td><b>${esc(x.id)}</b> <span class="muted">${esc(x.name || "")}</span></td><td>${esc(x.mode || "")}</td>
+        <td class="num">${fmt(x.ambient_C, 1)}</td><td>${esc(x.repeat_label || "")}</td>${td(x, "cell", x.cell_max_C)}${td(x, "coolant", x.coolant_max_C)}
+        <td class="num">${fmt(x.cell_end_C, 1)}</td><td class="num">${fmt(x.P_mean_kW, 2)}</td><td class="num">${fmt(x.soc_min_pct, 1)}</td>
+        <td class="hint">${esc((x.notes || []).join("; "))}</td></tr>`).join("")}</tbody></table></div></div>
+    ${d.detail ? tbDetailHtml(d.detail, "c") : ""}`;
+}
+
+function tbDetailHtml(d, tag) {
+  const s = d.series, sm = d.summary, pal = plotSeries(), L = sm.limits || {};
+  const t0 = s.t_min[0], t1 = s.t_min[s.t_min.length - 1];
+  const temp = [{ name: "Cell", x: s.t_min, y: s.T, color: pal[0], width: 1.8 }];
+  if (s.T_coolant) temp.push({ name: "Coolant", x: s.t_min, y: s.T_coolant, color: pal[1], width: 1.4 });
+  if (L.cell != null) temp.push({ name: "Cell limit", x: [t0, t1], y: [L.cell, L.cell], color: pal[0], dash: "6 4", width: 1.2 });
+  if (L.coolant != null && s.T_coolant) temp.push({ name: "Coolant limit", x: [t0, t1], y: [L.coolant, L.coolant], color: pal[1], dash: "6 4", width: 1.2 });
+  const specs = [
+    { id: `tb${tag}T`, series: temp, xlabel: "Time (min)", ylabel: "Temperature (°C)", legend: true, height: 300 },
+    { id: `tb${tag}S`, series: [{ name: "SOC (%)", x: s.t_min, y: s.soc, color: pal[2], width: 1.4 }], xlabel: "Time (min)", ylabel: "SOC (%)", legend: true, height: 200 },
+    { id: `tb${tag}P`, series: [{ name: "Power at the DC bus (kW)", x: s.t_min, y: s.P_kW, color: pal[3], width: 1 }, { name: "Losses (kW)", x: s.t_min, y: s.P_loss_kW, color: pal[4 % pal.length], width: 1.2 }], xlabel: "Time (min)", ylabel: "Power (kW)", legend: true, height: 220, zeroY: true },
+  ];
+  S.ui.tbSpecs = [...(S.ui.tbSpecs || []).filter((x) => !x.id.startsWith(`tb${tag}`)), ...specs];
+  const ends = d.cycle_ends || [];
+  return `<div class="card"><div class="card-head primary"><span class="card-title">${esc(sm.id)} · ${esc(sm.battery)}</span><span class="muted">ambient ${fmt(sm.ambient_C, 1)} °C · ${esc(sm.repeat_label || "")} · ${esc(sm.initial_label || "")} · ${fmt(sm.duration_s / 60, 1)} min</span></div>
+      <div class="card-body"><p class="hint">${esc(sm.cooling || "")}${(sm.notes || []).length ? " · " + esc(sm.notes.join("; ")) : ""}</p>${specs.map(iplotHtml).join("")}</div></div>
+    ${ends.length > 1 ? `<div class="card"><div class="card-head"><span class="card-title">End of every cycle</span></div><div class="table-wrap"><table class="table compact"><thead><tr><th class="num">Cycle</th><th class="num">Cell (°C)</th><th class="num">Coolant (°C)</th><th class="num">SOC (%)</th></tr></thead><tbody>
+      ${ends.map((e) => `<tr><td class="num">${e.cycle}</td><td class="num">${fmt(e.cell_C, 1)}</td><td class="num">${e.coolant_C == null ? "—" : fmt(e.coolant_C, 1)}</td><td class="num">${fmt(e.soc_pct, 1)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+}
+function tbMountPlots() { (S.ui.tbSpecs || []).forEach((sp) => { if ($("ip_" + sp.id)) iplotMount(sp.id); }); }

@@ -101,7 +101,7 @@ def _fig(fid, group, title, fig):
 MODULES = [
     {"id": "vehicle", "name": "Vehicle and power architecture", "status": "available"},
     {"id": "performance", "name": "Performance and route simulation", "status": "available"},
-    {"id": "thermal", "name": "Thermal validation", "status": "available (traction motor)"},
+    {"id": "thermal", "name": "Thermal validation", "status": "available (traction motor, traction battery)"},
     {"id": "harmonics", "name": "Harmonics, network and EMC", "status": "available"},
     {"id": "auxiliaries", "name": "Auxiliary balance", "status": "available"},
     {"id": "battery", "name": "Battery balance", "status": "on hold"},
@@ -2103,14 +2103,95 @@ def thermal_profile_run(project: dict, name: str, data: str, opts: dict | None =
 
 
 def thermal_export(project: dict) -> bytes:
-    from ..performance import batch
+    """Excel of the thermal validation, grouped by family: traction motor and traction battery (REQ-THERM-037/042)."""
+    from ..battery.run import nodes as battery_nodes
+    from ..thermal import battery as tbat
     from ..thermal import report as trep
     from ..thermal import run as trun
     res = _all_cases(project)
-    runs, errors = _user(trun.run_results, project, res)
-    if not runs:
-        raise UserError("No thermal simulation could be run: " + ("; ".join(errors) or "no cases"))
-    return _user(trep.excel, project, runs, branding.load_theme()[0])
+    try:
+        runs, errors = trun.run_results(project, res)
+    except ValueError as exc:                                   # no traction motor
+        runs, errors = [], [str(exc)]
+    bruns, berrors = ([], [])
+    if any((n.get("params") or {}).get("model") for n in battery_nodes(project)):
+        bruns, berrors = _user(tbat.run_results, project, res)
+    if not runs and not bruns:
+        raise UserError("No thermal simulation could be run: " + ("; ".join(errors + berrors) or "no cases"))
+    return _user(trep.excel, project, runs, branding.load_theme()[0], bruns)
+
+
+# ------------------------------------------------------------- thermal validation of the traction battery (REQ-THERM-038…043)
+def _th_battery(project: dict, node_id: str | None) -> dict:
+    from ..battery.run import nodes
+    ns = nodes(project)
+    if not ns:
+        raise UserError("The power architecture has no traction battery")
+    return next((n for n in ns if n.get("id") == node_id), ns[0])
+
+
+def thermal_battery_info(project: dict) -> dict:
+    """The traction batteries of the architecture, read-only, with their limits and cooling (REQ-THERM-038)."""
+    from ..thermal import battery as tbat
+    from ..thermal import run as trun
+    cases = [{"id": c.get("id"), "name": c.get("name")} for c in (project.get("performance") or {}).get("cases") or []]
+    return {"batteries": tbat.components(project), "cases": cases, "options": trun.settings(project)["cases"]}
+
+
+def thermal_battery_run(project: dict, ids: list | None = None, focus: str | None = None, battery: str | None = None) -> dict:
+    """Battery thermal runs for the Performance cases: maxima of every case, the detail of one (REQ-THERM-039…042)."""
+    from ..core import progress
+    from ..performance import batch
+    from ..thermal import battery as tbat
+    from ..thermal import run as trun
+    node = _th_battery(project, battery)
+    res = batch.run_cases(project, ids)
+    if not res:
+        raise UserError("There are no simulation cases: define them in Performance → Cases")
+    st = trun.settings(project)
+    rows, runs, detail = [], [], None
+    for i, r in enumerate(res):
+        if progress.cancelled():
+            break
+        cid = r["case"].get("id")
+        progress.step(i, len(res), f"Battery thermal simulation {i + 1} of {len(res)} · {cid}")
+        if "error" in r:
+            rows.append({"id": cid, "name": r["case"].get("name"), "error": r["error"]})
+            continue
+        try:
+            th = tbat.run_case(project, r, node, st)
+        except ValueError as exc:
+            rows.append({"id": cid, "name": r["case"].get("name"), "error": str(exc)})
+            continue
+        runs.append(th)
+        rows.append({k: (_num(v, 2) if isinstance(v, float) else v) for k, v in tbat.summary(th).items()} | {"name": r["case"].get("name")})
+        if detail is None and focus in (None, cid):
+            detail = {"id": cid, **_round_detail(tbat.detail(th))}
+    out = {"battery": node.get("name") or node.get("id"), "cases": rows, "detail": detail,
+           "limits": tbat.limits(node), "limits_check": tbat.check_text(runs)}
+    if progress.cancelled():
+        out["cancelled"] = True
+    return out
+
+
+def _round_detail(d: dict) -> dict:
+    s = d["summary"]
+    d["summary"] = {k: (_num(v, 3) if isinstance(v, float) else v) for k, v in s.items()}
+    d["cycle_ends"] = [{k: (_num(v, 2) if isinstance(v, float) else v) for k, v in e.items()} for e in d["cycle_ends"]]
+    return d
+
+
+def thermal_battery_profile_template(project: dict) -> bytes:
+    from ..thermal import battery as tbat
+    return tbat.profile_template(project, branding.load_theme()[0])
+
+
+def thermal_battery_profile_run(project: dict, name: str, data: str, opts: dict | None = None, battery: str | None = None) -> dict:
+    """Standalone battery run from an external time – power profile (REQ-THERM-039)."""
+    from ..thermal import battery as tbat
+    prof = _user(tbat.read_profile, _b64(data), name)
+    r = _user(tbat.run_profile, project, _th_battery(project, battery), prof, opts or {})
+    return {"id": name, "points": r["points"], **_round_detail(tbat.detail(r))}
 
 
 # ------------------------------------------------------------------------------------------- traction battery

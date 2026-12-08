@@ -60,6 +60,8 @@ planning each version), `docs/PLATFORM.md`
   `defaults.py` (generic values; the company defaults live in a local file outside Git with sections `network` and
   `motor`), `library.py` (motor thermal models imported as YAML into the user folder, copied into the motor
   component), `report.py` (figures, PDF section, Excel).
+  `battery.py`: thermal validation of the traction battery (REQ-THERM-038…043), the cell node of `battery/model.py` with
+  the battery result of each case as first cycle, cycles chained with the state carried over; page `thermal.battery`.
 - `src/simtool/core/strictyaml.py` (model files: UTF-8/BOM, safe YAML, duplicated keys rejected, one clear error) and
   `core/builtin.py` (read-only built-in library inside the executable, `SIMTOOL_BUILTIN_LIBRARY` in tests; REQ-VEH-047).
   The thermal motor model file has its own complete checker, `thermal/modelfile.py` (REQ-VEH-046); the motor form is

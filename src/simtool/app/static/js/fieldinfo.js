@@ -54,6 +54,9 @@ const FI = {
   v2_kmh: { what: "Final speed of the interval (above the initial one).", unit: "km/h" },
   distance_m: { what: "Distance to cover from standstill.", unit: "m" },
   // thermal
+  T_cell_max_C: { what: "Highest cell temperature admitted in the thermal validation of the traction battery; empty: the upper bound of the validated range of the model.", unit: "°C", typical: "Li-ion traction cells, about 45…60 °C in operation", std: "IEC 62928 (on-board lithium-ion traction batteries)" },
+  T_coolant_max_C: { what: "Highest coolant temperature admitted (liquid cooling).", unit: "°C", typical: "about 30…45 °C" },
+  bat_T0_C: { what: "Cell temperature of the traction battery at the start of this case; empty: that of the battery form.", unit: "°C", typical: "the ambient, or the end of a previous duty" },
   ambient_C: { what: "Temperature of the air at the inlet of the motor cooling.", unit: "°C", typical: "design classes T1 −25…+40 °C, T2 −40…+35 °C, T3 −25…+45 °C, TX −40…+50 °C", std: "EN 50125-1 (environmental conditions of rolling stock)" },
   step_s: { what: "Integration step of the thermal network.", unit: "s", typical: "1–2 s" },
   cycles: { what: "Times the load cycle is repeated.", unit: "", typical: "until the temperatures stop rising (several hours of service)" },

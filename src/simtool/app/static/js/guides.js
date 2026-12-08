@@ -374,6 +374,18 @@ const GUIDES = {
     needs: "motor loss data",
     produces: "motor temperatures along that profile",
   },
+  "thermal.battery": {
+    intro: "Thermal validation of the traction battery: the cell thermal node and the cooling of the battery model, driven by the battery power of every Performance case (the same calculation as the battery results of the cases) or by an external power profile.",
+    steps: [
+      ["Battery", "Model, size, ESC, cooling and temperature limits come from the form of the battery in the power architecture; «Edit in the power architecture» opens it. Without a cell limit, the upper bound of the validated range of the model is used."],
+      ["Per simulation", "Ambient (shared with the motor) and initial cell temperature of each case; empty: the values of the battery form. The repetition (one time, N cycles, up to a duration, up to steady state) is set in Performance → Simulation cases."],
+      ["Run", "The table gives cell and coolant maxima, the cell temperature at the end, the mean losses and the minimum SOC, in red above the limit. SOC, cell and coolant temperatures carry over from cycle to cycle; a SOC that drifts more than 1 % per cycle is reported."],
+      ["External profile", "Excel with time_s and power_kW of the whole battery at its terminals (+ discharge), optional ambient_C: to compare with the software of the battery supplier."],
+    ],
+    more: "From the second cycle the battery repeats the power of the first one: an energy strategy is evaluated only in the first cycle. The PDF report and the Excel have a section for the battery after the motor.",
+    needs: "a traction battery with its model and cooling in the power architecture; simulation cases",
+    produces: "battery temperatures per case, pass/fail against the limits, PDF section and Excel sheets",
+  },
   "thermal.advanced": {
     intro: "Parameters of the thermal network of the motor (names of the model: C, G, ventilation W, split of the losses, overload factor KSAT, initial temperatures).",
     steps: [

@@ -131,9 +131,11 @@ class Battery:
         return max((e - R * i) * i, 0.0) * self.n_cells * self.eta
 
     # ----------------------------------------------------------------------------------------------------------
-    def simulate(self, t, P, soc0=0.5, T0=25.0, T_amb=None, dt=0.5, T_coolant0=None, control=None) -> dict:
+    def simulate(self, t, P, soc0=0.5, T0=25.0, T_amb=None, dt=0.5, T_coolant0=None, control=None, rc0=(0.0, 0.0)) -> dict:
         """``control(k, t_k, soc, T)``: when given, the power of step ``k`` (W) is asked to it with the SOC (0-1) and the
-        cell temperature at the start of the step, instead of being read from ``P`` (state machine, REQ-VEH-052)."""
+        cell temperature at the start of the step, instead of being read from ``P`` (state machine, REQ-VEH-052).
+        ``T_amb`` may be a series over ``t`` (ambient of an external profile, REQ-THERM-039); ``rc0`` are the voltages of
+        the two RC branches at the start. ``out["state_end"]`` is the state at the end (to chain load cycles, REQ-THERM-040)."""
         t, P = np.asarray(t, float), np.asarray(P, float)
         if t.ndim != 1 or t.shape != P.shape or len(t) < 2 or not (np.all(np.isfinite(t)) and np.all(np.isfinite(P))):
             raise ValueError("t and P must be two finite series of the same length (2 points or more)")
@@ -143,13 +145,20 @@ class Battery:
             raise ValueError("soc0 in 0-1 and dt > 0")
         T_amb = T0 if T_amb is None else T_amb
         c, N = self.cell, self.n_cells
+        amb_series = np.ndim(T_amb) > 0
         n = max(int(math.ceil((t[-1] - t[0]) / dt - 1e-9)), 1)
         h = (t[-1] - t[0]) / n
         tm = t[0] + (np.arange(n) + 0.5) * h
         Pm = np.interp(tm, t, P)
+        if amb_series:
+            Ta = np.asarray(T_amb, float)
+            if Ta.shape != t.shape or not np.all(np.isfinite(Ta)):
+                raise ValueError("the ambient series must be finite and as long as t")
+            Ta = np.interp(tm, t, Ta)
+            T_amb = float(Ta[0])
         a1, a2 = math.exp(-h / c.tau[0]), math.exp(-h / c.tau[1])
         Rw = self.R_conn * self.np / self.ns                      # connections, seen by one cell
-        soc, T, v1, v2 = float(soc0), float(T0), 0.0, 0.0
+        soc, T, v1, v2 = float(soc0), float(T0), float(rc0[0]), float(rc0[1])
         cl = self.cooling
         Tc = (cl["T_set_C"] if T_coolant0 is None else float(T_coolant0)) if cl else T_amb
         Gcc = cl["G_W_per_K"] if cl else self.G_amb              # None: 0 (adiabatic)
@@ -186,6 +195,8 @@ class Battery:
             out["p"][k], out["loss"][k] = (u - Rw * i) * i, q + Rw * i * i
             v1, v2 = v1 * a1 + r1 * i * (1 - a1), v2 * a2 + r2 * i * (1 - a2)
             soc -= i * h / c.Q
+            if amb_series and not cl:
+                Tc = float(Ta[k])
             out["Tc"][k] = Tc
             qc = Gcc * (T - Tc)
             T += h / c.Cth * (q - qc)
@@ -241,7 +252,8 @@ class Battery:
                             "I_rms_A": float(np.sqrt(np.mean(out["i"] ** 2)) * self.np),
                             "U_min_V": float(out["u"].min() * self.ns), "U_max_V": float(out["u"].max() * self.ns),
                             "C_peak_30s": c30, "C_rms": crms, "equivalent_full_cycles": ah / (2 * c.Q / 3600)},
-                "notes": notes}
+                "notes": notes, "state_end": {"soc": float(soc), "T": float(T), "Tc": float(Tc), "v1": float(v1),
+                                              "v2": float(v2)}}
 
     def from_run(self, r: dict, share: float = 1.0, P_limit_W: float | None = None, strategy: dict | None = None,
                  gaps=(), gensets=(), **kw) -> dict:

@@ -62,6 +62,9 @@ TRACTION_BATTERY_PARAMS = [
     _p("eta_extract_pct", "Extraction efficiency", "%", 100, section="Cooling"),
     _p("G_cool_W_per_K_cell", "Conductance cell–coolant (empty: from the model)", "W/K per cell", None, section="Cooling"),
     _p("C_coolant_kJ_per_K", "Heat capacity of the coolant (empty: from the model)", "kJ/K", None, section="Cooling"),
+    # REQ-THERM-041: limits of the thermal validation; empty cell limit = upper bound of the validated range of the model
+    _p("T_cell_max_C", "Maximum cell temperature (empty: from the model)", "°C", None, section="Temperature limits"),
+    _p("T_coolant_max_C", "Maximum coolant temperature", "°C", None, section="Temperature limits"),
 ]
 
 ARCHITECTURE = [

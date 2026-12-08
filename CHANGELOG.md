@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Thermal validation of the traction battery** (REQ-THERM-037…043, REQ-VEH-071): Thermal → «Traction battery»:
+  cell and coolant temperatures of every traction battery along the Performance cases (the battery result of each case
+  as first cycle) or along an external time – power Excel (template generated); repetition one time, N cycles, up to a
+  duration or up to steady state with SOC, cell and coolant carried over and a warning when the SOC is not
+  charge-sustaining; per-case ambient and initial cell temperature; temperature limits in the battery form (cell limit
+  from the model when empty), red values and «n of N within the limits»; PDF section and Excel sheets after the motor.
+- Live field checks: efficiencies in percent (`_pct`) are no longer flagged as per unit (REQ-GEN-062).
 - **Sweeps, field help, check before issuing, split view and tour** (REQ-GEN-065…067, REQ-PERF-074/075):
   - Performance → «Sweeps»: one parameter (masses or running resistance in %, a datum of the cases or of a component)
     between two values, up to 15 values, on the chosen cases; running time, net line energy, maximum line current and
