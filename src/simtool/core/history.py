@@ -103,6 +103,26 @@ def _labels(kind: str, item: dict | None = None) -> dict:
     return {}
 
 
+_VEHICLE = {"name": "Vehicle name", "davis.A_kN": "Running resistance A (kN)", "davis.B_kN_per_kmh": "Running resistance B (kN/(km/h))",
+            "davis.C_kN_per_kmh2": "Running resistance C (kN/(km/h)²)", "adhesion.traction": "Traction adhesion",
+            "adhesion.brake": "Braking adhesion", "towed_davis.A_N_per_kN": "Towed load: resistance A (N/kN)",
+            "towed_davis.B_N_per_kN_per_kmh": "Towed load: resistance B (N/kN per km/h)",
+            "towed_davis.C_N_per_kN_per_kmh2": "Towed load: resistance C (N/kN per (km/h)²)", "load_cases": "Load cases"}
+
+
+def _vehicle_lines(lines: list[str]) -> list[str]:
+    out = []
+    for x in _labelled(lines, _VEHICLE):
+        k, sep, rest = x.partition(": ")
+        parts = k.split(".")
+        if sep and parts[0] == "axles" and len(parts) == 4 and parts[2] == "mass_t":
+            x = f"Mass of axle {parts[1]} in {parts[3]} (t): {rest}"
+        elif sep and parts[0] == "axles" and len(parts) == 3 and parts[2] == "rotating_mass_t":
+            x = f"Dynamic mass of axle {parts[1]} (t): {rest}"
+        out.append(x)
+    return out
+
+
 def _by_item(old: list, new: list, label: str, what: str, show_id: bool = True, kind: str = "") -> list[dict]:
     """Groups for a list of named items (components, cases, requirements…): added, removed and changed ones."""
     old = [x for x in old or [] if isinstance(x, dict)]
@@ -136,7 +156,7 @@ def changes(base: dict | None, cur: dict) -> list[dict]:
     bv, cv = dict(base.get("vehicle") or {}), dict(cur.get("vehicle") or {})
     bm, cm = bv.pop("modes", None), cv.pop("modes", None)
     bs, cs = bv.pop("energy_strategies", None), cv.pop("energy_strategies", None)
-    g("Vehicle", _diff(bv, cv))
+    g("Vehicle", _vehicle_lines(_diff(bv, cv)))
     out += _by_item(bm, cm, "Modes", "Mode")
     out += _by_item(bs, cs, "Energy strategies", "Energy strategy")
     ba, ca = base.get("architecture") or {}, cur.get("architecture") or {}

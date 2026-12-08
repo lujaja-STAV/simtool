@@ -1122,7 +1122,11 @@ function confirmDiscard() { return !S.dirty || confirm("There are unsaved change
 function applyTheme(t) {
   const c = t.colors || {};
   const map = { primary: "--primary", accent: "--accent", surface: "--surface", background: "--background", ink: "--ink" };
-  for (const [k, v] of Object.entries(map)) if (c[k]) document.documentElement.style.setProperty(v, c[k]);
+  const dark = document.documentElement.dataset.theme === "dark";            // REQ-GEN-064: the dark theme keeps its own
+  for (const [k, v] of Object.entries(map)) {
+    if (dark && k !== "primary" && k !== "accent") document.documentElement.style.removeProperty(v);
+    else if (c[k]) document.documentElement.style.setProperty(v, c[k]);
+  }
   document.title = `${t.product_name || "simtool"} ${S.info.version}`;
   try { window.pywebview && window.pywebview.api && window.pywebview.api.paint_frame && window.pywebview.api.paint_frame(); }
   catch (_) { /* browser mode or old window: the frame stays as it is */ }     // REQ-GEN-050
@@ -1197,6 +1201,7 @@ const SHORTCUTS = [
   ["Ctrl+O", "Open a project"], ["Ctrl+Z", "Undo"], ["Ctrl+Y · Ctrl+Shift+Z", "Redo"],
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
+  ["Ctrl+= · Ctrl+− · Ctrl+0", "Zoom in, zoom out, actual size (also Ctrl + mouse wheel)"],
   ["Esc", "Close a window, the search or a help"],
 ];
 const RUN_BUTTONS = ["csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];

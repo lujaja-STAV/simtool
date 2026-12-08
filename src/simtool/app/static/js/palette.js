@@ -44,6 +44,9 @@ function palItems() {
     add("Action", "Arrange the power architecture", "Vehicle", () => { go("arch"); setTimeout(() => { const b = [...document.querySelectorAll("button")].find((x) => /Auto-arrange/.test(x.textContent)); if (b) b.click(); }, 80); });
   }
   add("Action", "Keyboard shortcuts", "? · Ctrl+/", shortcutsShow);
+  add("Action", viewDark() ? "Light theme" : "Dark theme", "View", () => setViewTheme(viewDark() ? "light" : "dark"), "Action:theme");
+  add("Action", "Zoom in", "View · Ctrl +", () => zoomStep(1));
+  add("Action", "Zoom out", "View · Ctrl −", () => zoomStep(-1));
   add("Action", "Settings", "company theme, logo, start screen", () => go("settings"));
   // pages
   for (const m of MODULES) {

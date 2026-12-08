@@ -1492,3 +1492,31 @@ input.fv-warn, input.fv-warn:focus { border-color: var(--warn) !important; backg
 .his-grp + .his-grp { margin-top: 6px; }
 .his-grp ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2, var(--muted)); }
 .his-empty { padding: 14px 0 0 24px; }
+
+/* ------------------------------------------------------------------ dark theme (REQ-GEN-064)
+   The whole interface is inverted in lightness with the hues kept (invert + rotate 180°), so every colour of the
+   application, also those written by the pages, gets its dark counterpart and keeps its meaning (green, amber, red,
+   the primary colour lighter). Plots, pictures, colour samples and the PDF viewer are turned back: they keep their
+   light paper, so that a copied plot looks the same as in a document. The base colours are chosen so that, once
+   inverted, the page is a dark grey and the cards a slightly lighter one. */
+html[data-theme="dark"] {
+  filter: invert(1) hue-rotate(180deg);
+  background: #E3E5E8;
+  --background: #E5E7EA; --surface: #DCDFE3; --ink: #0E1116; --ink-2: #2B313A; --muted: #4A525E;
+  --line: #C4C9D0; --line-soft: #D3D7DC;
+  color-scheme: light;   /* the native controls are inverted with the rest */
+}
+html[data-theme="dark"] body { background: var(--background); }
+html[data-theme="dark"] img,
+html[data-theme="dark"] .fig > svg,
+html[data-theme="dark"] .iplot-area,
+html[data-theme="dark"] .pdfv-frame,
+html[data-theme="dark"] input[type="color"],
+html[data-theme="dark"] .no-invert { filter: invert(1) hue-rotate(180deg); }
+html[data-theme="dark"] .fig > svg, html[data-theme="dark"] .iplot-area { border-radius: 4px; }
+/* shadows of a light page read as glows once inverted: none in the dark theme */
+html[data-theme="dark"] .card, html[data-theme="dark"] .modal, html[data-theme="dark"] .notice,
+html[data-theme="dark"] .fv-list, html[data-theme="dark"] .mb-pop { box-shadow: 0 0 0 1px var(--line) !important; }
+.his-code { font-family: var(--mono); font-size: 12px; padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); }
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), html[data-theme="dark"] select,
+html[data-theme="dark"] textarea { background-color: #D3D7DC; }

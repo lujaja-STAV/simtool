@@ -30,16 +30,17 @@ function historyHtml() {
     <div class="his-sum muted">They go into the history when the project is saved.</div></div></li>` : "";
   const item = (e) => {
     if (e.kind === "revision") {
-      return `<li class="his-item rev"><i class="his-dot" aria-hidden="true"></i><div class="his-main"><div class="his-top"><b>Revision ${esc(e.code)} of the simulation report</b><span class="muted">${esc(hisDate(e.date))}</span></div>
+      return `<li class="his-item rev"><i class="his-dot" aria-hidden="true"></i><div class="his-main"><div class="his-top"><b>Revision <span class="his-code">${esc(e.code)}</span> of the simulation report</b><span class="muted">${esc(hisDate(e.date))}</span></div>
         <div class="his-sum">${esc(e.description || e.summary || "")}</div>
         ${HIS.since === e.code ? "" : `<button type="button" class="sb-link" data-hsince="${esc(e.code)}">Changes since this revision</button>`}</div></li>`;
     }
     const open = !!HIS.open[e.id];
     const n = (e.changes || []).reduce((s, g) => s + Math.max(1, (g.items || []).length), 0);
+    const det = (e.changes || []).some((g) => (g.items || []).length) || (e.changes || []).length > 1;
     return `<li class="his-item"><i class="his-dot" aria-hidden="true"></i><div class="his-main">
       <div class="his-top"><b>${esc(e.author || "Unknown user")}</b><span class="muted">${esc(hisDate(e.date))}</span></div>
       <div class="his-sum">${esc(e.summary || "")}</div>
-      <div class="his-actions"><button type="button" class="sb-link" data-hopen="${esc(e.id)}" aria-expanded="${open}">${open ? "Hide the details" : `Details (${n})`}</button>
+      <div class="his-actions">${det ? `<button type="button" class="sb-link" data-hopen="${esc(e.id)}" aria-expanded="${open}">${open ? "Hide the details" : `Details (${n})`}</button>` : ""}
         <label class="his-note"><span class="sr-only">Note</span><input type="text" class="ui" data-hnote="${e.i}" value="${esc(e.note || "")}" placeholder="Add a note…" maxlength="200"></label></div>
       ${open ? `<div class="his-det">${(e.changes || []).map((g) => `<div class="his-grp"><b>${esc(g.group)}</b>${(g.items || []).length ? `<ul>${g.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`).join("")}</div>` : ""}
     </div></li>`;

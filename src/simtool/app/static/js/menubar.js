@@ -49,6 +49,16 @@ function mbItems(name) {
         mbItem(m.long, () => go(m.pages[0][0]), { disabled: !P, on: moduleOf(S.route) === m })),
       MB_SEP,
       mbItem(g && guideOpen() ? "Hide the guide" : "Show the guide", () => { setGuide(!guideOpen()); renderGuide(); renderHeader(); }, { disabled: !P || !g }),
+      MB_SEP,
+      { header: "Theme" },
+      mbItem("Light", () => setViewTheme("light"), { on: viewPrefs().theme === "light" }),
+      mbItem("Dark", () => setViewTheme("dark"), { on: viewPrefs().theme === "dark" }),
+      mbItem("As Windows", () => setViewTheme("system"), { on: viewPrefs().theme === "system", hint: "follows the system setting" }),
+      MB_SEP,
+      { header: `Zoom · ${Math.round((viewPrefs().zoom || 1) * 100)} %` },
+      mbItem("Zoom in", () => zoomStep(1), { key: "Ctrl +", disabled: (viewPrefs().zoom || 1) >= 2 }),
+      mbItem("Zoom out", () => zoomStep(-1), { key: "Ctrl −", disabled: (viewPrefs().zoom || 1) <= 0.8 }),
+      mbItem("Actual size", () => zoomStep(0), { key: "Ctrl 0", disabled: (viewPrefs().zoom || 1) === 1 }),
     ];
   }
   if (name === "run") {

@@ -33,7 +33,7 @@ def test_changes_are_grouped_with_the_labels_of_the_fields():
     assert ch["Component Inverter 1"] == ["Maximum power (DC side) (kW): 400 → 450"]
     assert ch["Case C-01 · All-out"] == ["Load case: AW2 → AW3"]
     assert ch["Simulation cases: added"] == ["C-02 · Degraded"]
-    assert ch["Vehicle"] == ["davis.A_kN: 1.2 → 2"]
+    assert ch["Vehicle"] == ["Running resistance A (kN): 1.2 → 2"]
     moved = copy.deepcopy(a)
     moved["architecture"]["nodes"][0]["y"] = 999
     assert h.changes(a, moved) == []
