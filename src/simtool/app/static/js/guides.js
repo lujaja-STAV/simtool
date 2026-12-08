@@ -78,7 +78,8 @@ const GUIDES = {
   },
   "perf.static": {
     intro: "Static requirements: acceleration, times and distances (to a speed, or to cover a distance), braking, gradient start or residual acceleration at a given speed.",
-    steps: [["Add a requirement", "«Add requirement» opens its editor: choose the type, the required value, the load and the mode. Each line of the table shows the requirement, its conditions, the value reached, the margin and pass or fail; click a line to edit it."],
+    steps: [
+      ["Stopping distances", "Type «Stopping distance» (EN 14531-1): emergency brake (friction only) or service brake (electric + friction, at the service deceleration), with the delay and build-up times of the brake. The card «Stopping distances by mode» gives the table of every mode of the vehicle at each speed, with limits in red; it goes into the PDF report."],["Add a requirement", "«Add requirement» opens its editor: choose the type, the required value, the load and the mode. Each line of the table shows the requirement, its conditions, the value reached, the margin and pass or fail; click a line to edit it."],
       ["Power source", "«Power source condition»: the sources that feed the train in the check — Electric (line only, the default), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link (F ≤ P·η/v), e.g. the maximum acceleration in ESS only; the kW used is shown next to the result."],
       ["Traction and vehicles", "Traction (p.u.) is the share of the motors that pull (0–1). Vehicles is the number of vehicles coupled in multiple traction: effort, mass and the whole running resistance are n times, so the accelerations are those of one vehicle. Towed static / dynamic mass (t): wagons without traction hauled by all the vehicles; the static mass acts on gradients and curves, the dynamic mass (static plus rotating inertia, empty = static) on the acceleration; 0 = no towed load."],
       ["Effort curves", "Below the table: effort and power at the wheel and acceleration for a load case and mode, with the acceleration requirements of that load and mode marked as crosses, one plot per gradient and traction available."],
@@ -100,6 +101,7 @@ const GUIDES = {
   "perf.cases": {
     intro: "A simulation case combines a route, a load, a mode and the driving settings (all-out or scheduled).",
     steps: [
+      ["Energy-efficient driving", "Driving «Running-time supplement»: the case takes the all-out time plus the supplement (%, UIC 451-1, typical 3–7 %) and spends it where it saves most energy: per section a cruising speed and a coasting point. Scheduled strategy «Energy-optimal» meets the timetable in the same way. In the results, «Energy against supplement…» opens a sweep of the supplement."],
       ["Add cases", "One row per combination you need to check."],
       ["Scheduled running", "With customer times, the run uses less effort or coasting to arrive on time at each stop."],
       ["Stops at traffic lights and crossings", "Two check boxes per case: when unchecked, the vehicle runs through the stops of that type with no braking and no standstill. All of one type or none; both are checked by default."],
@@ -116,6 +118,8 @@ const GUIDES = {
   "perf.results": {
     intro: "Results of the simulation cases: one summary row per case, and the detail of the case you choose.",
     steps: [
+      ["Energy balance", "Each case shows where the energy of the sources goes: auxiliaries, losses of motor converters, motors and gearboxes (from their efficiencies), brake resistors, friction brake, running resistance and gradients, as a flow diagram and a table; the residual should be close to 0. Also in the PDF and the Excel."],
+      ["Service profile", "Give each case a weight (share of the yearly km) and, if you want, the stabling hours and power and the yearly km: «Calculate» gives the weighted kWh/km, Wh/(t·km) and the yearly energy (approach of EN 50591)."],
       ["Choose a case", "Click a row of the summary or use «Case to analyse». Nothing is run again unless the data changed."],
       ["Interactive plot", "Pick the quantity of each axis. Speed shows the speed limit too. Drag a box to zoom, Shift+drag to pan, the wheel zooms the X axis, double click resets; hover to read the values. SVG and PNG download what is on screen."],
       ["Timetables", "Only stations are listed. Scheduled arrival (timetable from the start of the route), actual arrival and departure at each station, and the running time from station to station (standstill at traffic lights included) against its target, always taken from the timetable (negative difference: early). Times are written as hh:mm:ss."],

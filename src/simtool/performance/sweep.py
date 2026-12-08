@@ -19,7 +19,7 @@ CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Brak
                "towed_static_t": "Towed mass (t)", "aux_P_kW": "Auxiliary power per vehicle (kW)", "U_traction_V": "Line voltage in traction (V)",
                "U_regen_V": "Line voltage limit of regeneration (V)", "regen_fraction": "Share of regeneration accepted",
                "a_max_mps2": "Maximum acceleration (m/s²)", "decel_mps2": "Service deceleration (m/s²)",
-               "I_catenary_max_A": "Line current limit (A)"}
+               "I_catenary_max_A": "Line current limit (A)", "time_supplement_pct": "Running-time supplement (%)"}
 
 
 #: parameters of components that change the results of a run

@@ -39,7 +39,7 @@ from ..performance import batch
 from ..performance import plots as pplots
 from ..performance.run import CASE_FIELDS, CHOICES, DEFAULT_CASE
 from ..performance import curves as pcurves
-from ..performance.static import FIELD_LABELS, REQUIREMENT_TYPES, evaluate
+from ..performance.static import BRAKES, FIELD_LABELS, REQUIREMENT_TYPES, evaluate
 from ..performance.track import read_xlsx as read_track_xlsx
 from ..performance.track import template_xlsx
 from ..vehicle import axles_of, bogies_of, capability, car_names, component_choices, drives, masses, sync_axles
@@ -118,7 +118,7 @@ def info() -> dict:
 def library() -> dict:
     from ..vehicle.cables import library as cable_library
     return {**_library(), "cables": cable_library(),
-            "perf_requirement_types": REQUIREMENT_TYPES, "perf_field_labels": FIELD_LABELS,
+            "perf_requirement_types": REQUIREMENT_TYPES, "perf_field_labels": FIELD_LABELS, "perf_brakes": BRAKES,
             "perf_curves_default": pcurves.DEFAULTS, "perf_curves_labels": pcurves.LABELS,
             "case_fields": CASE_FIELDS, "case_choices": CHOICES, "case_default": DEFAULT_CASE,
             "emc_quantities": emc_mod.QUANTITIES, "emc_units": list(emc_mod.UNITS), "emc_filters": emc_mod.FILTERS}
@@ -260,6 +260,24 @@ def perf_curves(project: dict, load: str, mode: str | None) -> dict:
 
 
 # =================================================================== performance
+def perf_stopping(project: dict, cfg: dict | None = None) -> dict:
+    """Stopping distances of every mode at each speed (REQ-PERF-077, EN 14531-1)."""
+    from ..performance import batch
+    from ..performance.static import stopping_table
+    cfg = cfg if cfg is not None else ((project.get("performance") or {}).get("stopping") or {})
+    try:
+        args = batch.stopping_args(project, cfg)
+    except (TypeError, ValueError) as exc:
+        raise UserError(f"Stopping distances: a value is not a number ({exc})") from None
+    out = _user(stopping_table, project, **args)
+    for r in out["rows"]:
+        for c in r.get("cells", []):
+            for k in ("distance_m", "time_s", "mean_decel_mps2"):
+                if k in c:
+                    c[k] = _num(c[k], 2)
+    return out
+
+
 def perf_static(project: dict) -> dict:
     from ..core import progress
     reqs = project["performance"].get("requirements") or []
@@ -300,6 +318,8 @@ def _case_row(r):
     if "error" in r:
         return {**r["case"], "error": r["error"]}
     s = _clean(r["summary"], 3)
+    if isinstance(s.get("energy_balance"), dict):                       # REQ-PERF-080
+        s["energy_balance"] = _clean(s["energy_balance"], 3)
     return {**r["case"], **s, "sections": [_clean(x, 2) for x in r["sections"]]}
 
 
@@ -342,6 +362,19 @@ def perf_run(project: dict, ids: list | None = None, focus: str | None = None, f
     if stopped:
         out["cancelled"] = True
     return out
+
+
+def perf_profile(project: dict) -> dict:
+    """Energy of the service profile (REQ-PERF-081) from the cases of the last run (or run now)."""
+    from ..performance import energy
+    res = _PERF_LAST["res"] if _PERF_LAST["key"] == _perf_key(project) else batch.run_cases(project)
+    cfg = (project.get("performance") or {}).get("service_profile") or {}
+    try:
+        out = energy.profile(res, cfg)
+    except (TypeError, ValueError) as exc:
+        raise UserError(f"Service profile: a value is not a number ({exc})") from None
+    out["cases"] = [_clean(c, 3) for c in out["cases"]]
+    return _clean(out, 3)
 
 
 def perf_case(project: dict, case_id: str) -> dict:

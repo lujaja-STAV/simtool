@@ -104,6 +104,8 @@ JSON_ROUTES = {
     "/api/thermal/library_get": lambda b: api.thermal_library_get(b.get("name", "")),
     "/api/thermal/library_delete": lambda b: api.thermal_library_delete(b.get("name", "")),
     "/api/thermal/info": lambda b: api.thermal_info(b["project"], b.get("motor")),
+    "/api/perf/profile": lambda b: api.perf_profile(b["project"]),
+    "/api/perf/stopping": lambda b: api.perf_stopping(b["project"], b.get("cfg")),
     "/api/thermal/battery_info": lambda b: api.thermal_battery_info(b["project"]),
     "/api/thermal/battery_run": lambda b: api.thermal_battery_run(b["project"], b.get("ids"), b.get("focus"), b.get("battery")),
     "/api/thermal/battery_profile_run": lambda b: api.thermal_battery_profile_run(b["project"], b.get("name", ""), b.get("data", ""),
