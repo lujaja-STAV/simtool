@@ -98,3 +98,53 @@ async function motLibrary() {         // true when the library had to be read (t
   try { S.cache["mot.library"] = { data: (await api("/api/thermal/library")).library }; } catch (_) { S.cache["mot.library"] = { data: [] }; }
   return true;
 }
+
+/* Curves of the motor in its form (REQ-VEH-070): torque against motor speed and effort at the wheel against vehicle
+   speed, from the server (same model as the calculations), drawn as small static plots. */
+function motCurvesHtml() {
+  return `<fieldset><legend>Curves ${helpBtn("Computed with the same model as the calculations from the values above: constant torque, constant power, then the breakdown region. The wheel effort uses the gearbox ratio and efficiency and the wheel diameter of the wheelset this motor drives. Redrawn after each change.")}</legend>
+    <div id="motCurves" class="mot-curves"><p class="hint">Drawing…</p></div></fieldset>`;
+}
+
+const MOT_KIND = { traction: ["Traction", 0], brake: ["Electric brake", 1], traction_boost: ["Traction boost", 2], brake_boost: ["Brake boost", 3] };
+
+function miniPlot(series, xlabel, ylabel) {
+  const W = 320, H = 170, L = 44, R = 8, T = 8, B = 30;
+  const xs = series.flatMap((s) => s.x), ys = series.flatMap((s) => s.y);
+  const x1 = Math.max(...xs, 1), y1 = Math.max(...ys, 1) * 1.08;
+  const tx = niceTicks(0, x1, 4), ty = niceTicks(0, y1, 4);
+  const X = (v) => L + (W - L - R) * v / x1, Y = (v) => H - B - (H - T - B) * v / y1;
+  let g = "";
+  for (const v of ty.ticks) if (v <= y1) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#E6E9EE"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${tickFmt(v, ty.step)}</text>`;
+  for (const v of tx.ticks) if (v <= x1) g += `<text x="${X(v)}" y="${H - B + 13}" text-anchor="middle">${tickFmt(v, tx.step)}</text>`;
+  const pal = plotSeries();
+  const lines = series.map((s, i) => `<polyline fill="none" stroke="${pal[s.c ?? i] || "#333"}" stroke-width="1.8" ${s.dash ? 'stroke-dasharray="4 3"' : ""} points="${s.x.map((x, k) => `${X(x).toFixed(1)},${Y(s.y[k]).toFixed(1)}`).join(" ")}"/>`).join("");
+  return `<svg class="mini-plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ylabel)} against ${esc(xlabel)}">
+      <g font-size="9.5" fill="#5A6270">${g}<text x="${(L + W - R) / 2}" y="${H - 3}" text-anchor="middle">${esc(xlabel)}</text>
+      <text x="10" y="${(T + H - B) / 2}" text-anchor="middle" transform="rotate(-90 10 ${(T + H - B) / 2})">${esc(ylabel)}</text></g>
+      <line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" stroke="#8A929E"/><line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#8A929E"/>${lines}</svg>
+    <div class="mini-legend">${series.map((s, i) => `<span><i style="background:${pal[s.c ?? i]}"></i>${esc(s.name)}</span>`).join("")}</div>`;
+}
+
+let motCurvesT = null;
+function motCurves(n) {
+  clearTimeout(motCurvesT);
+  motCurvesT = setTimeout(async () => {
+    const box = $("motCurves");
+    if (!box) return;
+    let r;
+    try { r = await api("/api/vehicle/motor_curves", { project: S.project, node: n.id }); }
+    catch (e) { box.innerHTML = `<p class="bad-text">${esc(e.message)}</p>`; return; }
+    if (!$("motCurves")) return;
+    const kinds = Object.keys(r.torque_Nm);
+    const tq = kinds.map((k) => ({ name: MOT_KIND[k][0], c: MOT_KIND[k][1], dash: k.endsWith("boost"), x: r.n_rpm, y: r.torque_Nm[k] }));
+    const Tmax = Math.max(...r.torque_Nm.traction), Pk = Math.max(...r.torque_Nm.traction.map((T, i) => T * r.n_rpm[i] * Math.PI / 30)) / 1e3;
+    let html = `<div class="mini-head">Torque at the shaft · max ${fmt(Tmax, 0)} N·m, ${fmt(Pk, 0)} kW</div>` + miniPlot(tq, "Motor speed (rpm)", "Torque (N·m)");
+    if (r.wheel) {
+      const w = r.wheel;
+      html += `<div class="mini-head">Effort at the wheel · ${esc(r.gearbox)}, ratio ${fmt(w.ratio, 2)}, wheel ${fmt(w.D_mm, 0)} mm · up to ${fmt(w.v_max_kmh, 0)} km/h</div>`
+        + miniPlot(kinds.map((k) => ({ name: MOT_KIND[k][0], c: MOT_KIND[k][1], dash: k.endsWith("boost"), x: w.v_kmh, y: w.effort_kN[k] })), "Vehicle speed (km/h)", "Effort (kN)");
+    } else html += '<p class="hint">Connect this motor to a gearbox and a wheelset to see its effort at the wheel.</p>';
+    box.innerHTML = html;
+  }, 150);
+}

@@ -110,3 +110,23 @@ class Drive:
     def eta_brake(self) -> float:
         """Wheel → DC link."""
         return self.eta_inv * self.eta_motor * self.eta_gear
+
+
+def curves(motor: dict, gearbox: dict | None = None, wheelset: dict | None = None, points: int = 121) -> dict:
+    """Torque–speed curves of a motor and, with its gearbox and wheelset, the effort at the wheel against vehicle
+    speed (REQ-VEH-070), with the same model as the calculations. Boost curves only when they are defined."""
+    p = motor.get("params") or {}
+    env = envelopes(p)
+    n_max = env["traction"].n_max
+    n = np.linspace(0.0, n_max, points)
+    kinds = ["traction", "brake"] + [k for k in ("traction_boost", "brake_boost") if env[k] is not env[k.split("_")[0]]]
+    out = {"n_rpm": n.tolist(), "torque_Nm": {k: env[k].torque(n).tolist() for k in kinds}, "wheel": None}
+    if gearbox and wheelset:
+        f = lambda k, d: float(k.get("params", {}).get(d[0]) if k.get("params", {}).get(d[0]) not in (None, "") else d[1])
+        d = Drive(id=motor.get("id", ""), name=motor.get("name", ""), axle="", env=env, ratio=f(gearbox, ("ratio", 6.5)),
+                  eta_gear=f(gearbox, ("efficiency", 0.975)), eta_motor=1.0, D=f(wheelset, ("D_wheel_mm", 640)) / 1e3,
+                  inverter=None, eta_inv=1.0)
+        v = np.linspace(0.0, d.v_max, points)
+        out["wheel"] = {"v_kmh": (v * 3.6).tolist(), "effort_kN": {k: (d.force(v, k) / 1e3).tolist() for k in kinds},
+                        "ratio": d.ratio, "D_mm": d.D * 1e3, "v_max_kmh": d.v_max * 3.6}
+    return out

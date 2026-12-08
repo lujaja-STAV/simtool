@@ -22,6 +22,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   - Hover on table rows, short transitions, thin scroll bars, clearer focus on fields.
 
 ### Added
+- **Quick build of the power architecture** (REQ-VEH-063): «Quick build» on the Power architecture page (prominent
+  while the diagram is empty) draws a complete, connected, typical architecture from the layout in one step: DC or AC
+  supply, motored bogies, motor converters per bogie / motor / car, one traction unit or one per motored car, brake
+  chopper, auxiliary converters and friction brakes; every component in its car, the same kinds made identical, and
+  a live summary of what will be drawn. It replaces the current architecture after a warning and can be undone.
+- **Find a component** in the palette of the Power architecture (REQ-VEH-064); families can be folded.
+- **Masses per car** (REQ-VEH-067): table car × load case; a car total is spread over its axles; the axle table shows
+  the total of each car; «Add load case» says which one it copies.
+- **Modes at a glance** (REQ-VEH-068): each mode is a compact row with what fails and what remains (motors in
+  traction, regenerative and rheostatic brake, friction brakes, «n of N» in green, amber or red); click to edit.
+- **Typical degraded modes in one click** (REQ-VEH-069): one mode per single failure of each motor converter, brake
+  chopper, line converter and pantograph, without repeating those already there.
+- **Curves in the motor form** (REQ-VEH-070): torque against motor speed and effort at the wheel against vehicle speed,
+  with the same model as the calculations, redrawn at each change; the performance data come before the model file.
+- **Duplicate a car** in the layout, with its axle masses (REQ-VEH-066).
 - **Window frame in the company colours** (REQ-GEN-050): on Windows 11 the title bar and border of the own window
   take the primary colour of the theme (navy by default, white text) and follow changes in Settings; no white flash
   before the page loads.
@@ -121,6 +136,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- The component palette of the Power architecture was blank (grey bars without icon or name) since the command
+  palette shared its style names (REQ-VEH-062).
+- Removing a car no longer leaves the components, axles and masses of the next cars pointing to the wrong car: it
+  asks first, renumbers every reference and leaves the components of the removed car without car (REQ-VEH-066).
+- Masses can be typed on the axles of a newly added car straight away (the axle table follows the layout at once).
 - Welcome screen: with many recent projects the logo or the images at the top were cut off and could not be scrolled
   to; the screen now scrolls from the top (REQ-GEN-046).
 - The library list of the traction battery (and of the traction motor) went back to «—» after choosing a model, so the
@@ -148,6 +168,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (values interpolated); about 20 times smaller files.
 
 ### Changed
+- The guide of the Power architecture page has the four steps needed to build a vehicle; the details moved to «How
+  it works» (REQ-VEH-065).
 - Thermal → Motor data no longer chooses, imports, exports or removes motor models: the model of every motor is
   defined only in its form in the power architecture; the thermal page shows it read-only with «Edit in the power
   architecture» (REQ-THERM-035).

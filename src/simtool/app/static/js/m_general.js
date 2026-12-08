@@ -191,11 +191,12 @@ page("veh.layout", {
             <td><input type="text" data-car="${i}|letter" value="${esc(c.letter || "")}" maxlength="3" style="width:52px;text-transform:uppercase" aria-label="Schematic letter of car ${i + 1}"></td>
             <td><input type="number" min="0" max="6" data-car="${i}|nb" value="${c.bogies.length}" style="width:64px" aria-label="Bogies of car ${i + 1}"></td>
             <td><input type="text" data-car="${i}|ax" value="${esc(c.bogies.join(", "))}" style="width:110px" aria-label="Axles of each bogie of car ${i + 1}"></td>
-            <td><button type="button" class="btn small danger" data-cardel="${i}" aria-label="Remove car ${i + 1}" ${cars.length < 2 ? "disabled" : ""}>×</button></td></tr>`).join("")}
+            <td class="nowrap"><button type="button" class="btn small" data-cardup="${i}" title="Add a copy of this car at the end" aria-label="Duplicate car ${i + 1}">Duplicate</button>
+              <button type="button" class="btn small danger" data-cardel="${i}" aria-label="Remove car ${i + 1}" ${cars.length < 2 ? "disabled" : ""}>×</button></td></tr>`).join("")}
           </tbody></table></div></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Masses per load case</span></div><div class="card-body" id="massBox"><p class="empty">…</p></div></div>
       </div>`;
-    const changed = () => { markDirty(""); refresh(); };
+    const changed = () => { syncAxles(v); markDirty(""); refresh(); };
     el.querySelectorAll("[data-car]").forEach((inp) => inp.addEventListener("change", () => {
       const [i, k] = inp.dataset.car.split("|");
       const c = cars[Number(i)];
@@ -214,11 +215,22 @@ page("veh.layout", {
       if (k === "ax") c.bogies = inp.value.split(/[,;\s]+/).filter(Boolean).map((x) => Math.max(1, Math.min(6, Number(x) || 2)));
       changed();
     }));
-    el.querySelectorAll("[data-cardel]").forEach((b) => b.onclick = () => { cars.splice(Number(b.dataset.cardel), 1); changed(); });
+    el.querySelectorAll("[data-cardel]").forEach((b) => b.onclick = () => carRemove(Number(b.dataset.cardel)));
+    el.querySelectorAll("[data-cardup]").forEach((b) => b.onclick = () => {
+      const i = Number(b.dataset.cardup), c = cars[i], L = nextCarLetter(cars);
+      histNext(`duplicate ${c.name}`);
+      cars.push({ ...clone(c), name: `${c.name} (copy)`, letter: L });
+      const k = cars.length;
+      syncAxles(v);
+      for (const [id, a] of Object.entries(clone(v.axles))) {        // the copy takes the masses of the original
+        const [ci, bi, ai] = id.split(".");
+        if (Number(ci) === i + 1 && v.axles[`${k}.${bi}.${ai}`]) v.axles[`${k}.${bi}.${ai}`] = a;
+      }
+      changed();
+      toast(`${c.name} duplicated as car ${k} (${L})`);
+    });
     $("carAdd").onclick = () => {
-      const used = new Set(cars.map((x) => (x.letter || "").toUpperCase()));
-      let L = "A";
-      for (let k = 0; k < 26 && used.has(L); k++) L = String.fromCharCode(66 + k);
+      const L = nextCarLetter(cars);
       cars.push({ name: `Car ${L}`, letter: L, bogies: [2, 2] }); changed();
     };
     vehicleInfo(true).then((info) => {
@@ -232,6 +244,69 @@ page("veh.layout", {
   },
 });
 
+function nextCarLetter(cars) {
+  const used = new Set(cars.map((x) => (x.letter || "").toUpperCase()));
+  let L = "A";
+  for (let k = 0; k < 26 && used.has(L); k++) L = String.fromCharCode(66 + k);
+  return L;
+}
+
+/* Axle table in step with the layout and the load cases (same rules as vehicle/layout.py sync_axles): new axles
+   take the average of the others, removed ones are dropped. */
+function syncAxles(v) {
+  const axles = v.axles = v.axles || {};
+  const loads = (v.load_cases && v.load_cases.length) ? v.load_cases : ["AW0"];
+  const ids = [];
+  (v.layout.cars || []).forEach((c, ci) => (c.bogies || []).forEach((n, bi) => { for (let a = 1; a <= Number(n); a++) ids.push(`${ci + 1}.${bi + 1}.${a}`); }));
+  const known = ids.filter((i) => axles[i]).map((i) => axles[i]);
+  const avg = (f) => known.length ? Math.round(known.reduce((s, k) => s + Number(f(k) || 0), 0) / known.length * 1000) / 1000 : null;
+  for (const i of ids) {
+    if (!axles[i]) axles[i] = { mass_t: Object.fromEntries(loads.map((L) => [L, avg((k) => (k.mass_t || {})[L]) ?? 5])), rotating_mass_t: avg((k) => k.rotating_mass_t) ?? 0.3 };
+    const m = axles[i].mass_t = axles[i].mass_t || {};
+    for (const L of loads) if (m[L] === undefined) m[L] = 0;
+    for (const L of Object.keys(m)) if (!loads.includes(L)) delete m[L];
+    if (axles[i].rotating_mass_t === undefined) axles[i].rotating_mass_t = 0;
+  }
+  for (const k of Object.keys(axles)) if (!ids.includes(k)) delete axles[k];
+}
+
+/* Remove a car without breaking the vehicle (REQ-VEH-066): references to later cars are renumbered, the components
+   of the removed car are left without car, and the masses stay with their axles. */
+async function carRemove(i) {
+  const P = S.project, v = P.vehicle, cars = v.layout.cars, c = cars[i], k = i + 1;
+  const types = Object.fromEntries(S.lib.architecture.map((t) => [t.type, t]));
+  const refKeys = (n) => ((types[n.type] || {}).params || []).filter((p) => ["car", "axle", "bogie"].includes(p.kind));
+  const carOfRef = (p, val) => val === "" || val == null ? null : Number(String(val).split(".")[0]);
+  const inCar = P.architecture.nodes.filter((n) => refKeys(n).some((p) => carOfRef(p, (n.params || {})[p.key]) === k));
+  const nAx = (c.bogies || []).reduce((s, x) => s + Number(x), 0);
+  const ans = await modal(`Remove ${c.name}?`, `<p><b>${esc(c.name)}</b> has ${c.bogies.length} bogie${c.bogies.length === 1 ? "" : "s"} and ${nAx} axle${nAx === 1 ? "" : "s"}${inCar.length ? `, and ${inCar.length} component${inCar.length === 1 ? " is" : "s are"} installed in it: ${inCar.slice(0, 8).map((n) => `<b>${esc(n.name)}</b>`).join(", ")}${inCar.length > 8 ? "…" : ""}` : ""}.</p>
+    ${inCar.length ? "<p>Those components stay in the power architecture without car (column «No car»), so you can move them to another car.</p>" : ""}
+    <p class="hint">The cars after it are renumbered and every reference to them follows. Ctrl+Z undoes it.</p>`, [["cancel", "Cancel", "ghost"], ["ok", "Remove the car", "danger"]]);
+  if (ans !== "ok") return;
+  histNext(`remove ${c.name}`);
+  for (const n of P.architecture.nodes) for (const p of refKeys(n)) {
+    const val = (n.params || {})[p.key], ci = carOfRef(p, val);
+    if (ci === null || !Number.isFinite(ci)) continue;
+    let nv = null;
+    if (ci === k) nv = "";
+    else if (ci > k) nv = p.kind === "car" ? ci - 1 : [ci - 1, ...String(val).split(".").slice(1)].join(".");
+    if (nv === null) continue;
+    n.params[p.key] = nv;
+    if (p.kind !== "car" && nv !== "" && n.name.endsWith(" " + val)) n.name = n.name.slice(0, -String(val).length) + nv;   // «Axle 3.1.1» → «Axle 2.1.1»
+  }
+  const ax = {};
+  for (const [id, a] of Object.entries(v.axles || {})) {
+    const [ci, ...rest] = id.split(".");
+    if (Number(ci) < k) ax[id] = a; else if (Number(ci) > k) ax[[Number(ci) - 1, ...rest].join(".")] = a;
+  }
+  v.axles = ax;
+  cars.splice(i, 1);
+  syncAxles(v);
+  markDirty("");
+  refresh();
+  toast(`${c.name} removed${inCar.length ? `; ${inCar.length} component${inCar.length === 1 ? "" : "s"} left without car` : ""}`);
+}
+
 /* ================================================================== power architecture */
 page("arch", {
   layout: "full",
@@ -240,27 +315,33 @@ page("arch", {
     const cats = [...new Set(S.lib.architecture.map((t) => t.category))];
     const arch = S.project.architecture;
     el.innerHTML = `<div class="editor">
-      <aside class="panel left"><h2 class="label">Components</h2><p class="hint">Drag onto the diagram or click to add.</p>
-        ${cats.map((c) => `<div class="group">${esc(c)}</div>` + S.lib.architecture.filter((t) => t.category === c).map((t) =>
-          `<button type="button" class="pal" draggable="true" data-type="${t.type}"><span class="pal-ic" style="background:${t.color}1F">${archIconSvg(t.type, t.color, 18)}</span>${esc(t.label)}</button>`).join("")).join("")}
+      <aside class="panel left"><h2 class="label">Components</h2>
+        <input type="search" id="palFind" class="pal-find" placeholder="Find a component" aria-label="Find a component" autocomplete="off">
+        <p class="hint" id="palHint">Drag onto the diagram or click to add.</p>
+        ${cats.map((c) => `<details class="pal-fam" open><summary class="group">${esc(c)}</summary>` + S.lib.architecture.filter((t) => t.category === c).map((t) =>
+          `<button type="button" class="comp-pal" draggable="true" data-type="${t.type}" data-find="${esc((t.label + " " + c + " " + t.type.replace(/_/g, " ")).toLowerCase())}"><span class="pal-ic" style="background:${t.color}1F">${archIconSvg(t.type, t.color, 18)}</span>${esc(t.label)}</button>`).join("") + "</details>").join("")}
       </aside>
       <div class="editor-main">
         <div class="toolbar"><span class="muted" id="archCount"></span><span class="grow"></span>
+          <button type="button" class="btn small ${arch.nodes.length ? "" : "primary"}" id="qbOpen" title="Draw a complete, typical architecture from the layout">Quick build</button>
           <button type="button" class="btn small" id="dzArrange" title="Draw top to bottom, one column per car">Auto-arrange</button>
           <button type="button" class="btn small" id="dzOut" aria-label="Zoom out">−</button><button type="button" class="btn small" id="dzIn" aria-label="Zoom in">+</button>
           <button type="button" class="btn small" id="dzFit">Fit</button><button type="button" class="btn small danger" id="dzDel">Delete selection</button></div>
-        <div id="diagramHost" class="diagram-host"></div>
+        <div class="diagram-wrap"><div id="diagramHost" class="diagram-host"></div>
+          <div class="arch-empty" id="archEmpty" ${arch.nodes.length ? "hidden" : ""}><b>Start the power architecture</b>
+            <p>Draw a complete, connected traction chain from the layout in one step, then adjust it. Or drag components from the left and connect their ports.</p>
+            <button type="button" class="btn primary" id="qbOpen2">Quick build from the layout</button></div></div>
         <div class="legend">${["hv", "dc", "ac", "ac3", "mech", "lv"].map((k) => `<span><i class="k-${k}"></i>${{ hv: "Line", dc: "DC link", ac: "Single-phase AC", ac3: "Three-phase AC", mech: "Mechanical", lv: "Low voltage" }[k]}</span>`).join("")}
           <span class="muted">Drag from one port to another to connect · Del to delete · wheel to zoom</span></div>
       </div>
       <aside class="panel right" id="archProps"></aside></div>`;
     const d = new Diagram($("diagramHost"), {
       types, model: arch, compatible: S.lib.compatible, vertical: true,
-      onChange: () => { markDirty(""); archProps(d, types); },
+      onChange: () => { markDirty(""); archProps(d, types); if ($("archEmpty")) $("archEmpty").hidden = arch.nodes.length > 0; },
       onSelect: () => archProps(d, types),
     });
     S.ui.diagram = d;
-    el.querySelectorAll(".pal").forEach((b) => {
+    el.querySelectorAll(".comp-pal").forEach((b) => {
       b.addEventListener("dragstart", (ev) => { ev.dataTransfer.setData("text/plain", b.dataset.type); ev.dataTransfer.effectAllowed = "copy"; });
       b.addEventListener("click", () => d.addAtCenter(b.dataset.type));
     });
@@ -277,6 +358,8 @@ page("arch", {
       if (quiet) toast("Diagram drawn in one column per car (the cars of the layout changed)");
     };
     $("dzArrange").onclick = () => arrangeNow();
+    $("qbOpen").onclick = $("qbOpen2").onclick = () => quickBuild(d);
+    palFind(el, d);
     // Car columns always follow the layout (REQ-VEH-037): new or changed cars → arranged again; renamed → new names
     const layCars = S.project.vehicle.layout.cars, cols = (arch.cars || []).filter((c) => c.car);
     if (arch.nodes.length && cols.length !== layCars.length) arrangeNow(true);
@@ -291,6 +374,101 @@ page("arch", {
     archProps(d, types);
   },
 });
+
+/* Palette search (REQ-VEH-064): filters by name and family as you type; Enter adds the first match. */
+function palFind(el, d) {
+  const box = $("palFind");
+  if (!box) return;
+  const apply = () => {
+    const q = box.value.trim().toLowerCase();
+    let shown = 0;
+    el.querySelectorAll(".pal-fam").forEach((f) => {
+      let k = 0;
+      f.querySelectorAll(".comp-pal").forEach((b) => { const ok = !q || q.split(/\s+/).every((w) => b.dataset.find.includes(w)); b.hidden = !ok; if (ok) k++; });
+      f.hidden = !k;
+      if (q && k) f.open = true;
+      shown += k;
+    });
+    $("palHint").textContent = q ? (shown ? `${shown} found · Enter adds the first` : "Nothing found") : "Drag onto the diagram or click to add.";
+  };
+  box.addEventListener("input", apply);
+  box.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { const b = el.querySelector(".comp-pal:not([hidden])"); if (b && box.value.trim()) { d.addAtCenter(b.dataset.type); box.value = ""; apply(); } }
+    if (ev.key === "Escape") { box.value = ""; apply(); }
+  });
+}
+
+/* Quick build (REQ-VEH-063): a typical, connected architecture from the layout in one step. */
+async function quickBuild(d) {
+  const info = await vehicleInfo();
+  if (!info) return;
+  if (!info.bogies.length) { toast("Describe the cars, bogies and axles in Layout first", true); go("veh.layout"); return; }
+  const P = S.project, cars = P.vehicle.layout.cars, n = cars.length;
+  const ends = new Set([1, n]);
+  const prev = S.ui.qb || {};
+  const motored = new Set(prev.motored || info.bogies.filter((b) => ends.has(Number(b.split(".")[0]))));
+  const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const had = P.architecture.nodes.length;
+  const body = `<div class="qb">
+    <p class="hint">Draws a complete, connected architecture with the generic values of each component, every component in its car, and the motors, gearboxes, wheelsets and converters made identical so that their data are entered once.</p>
+    <div class="qb-grid">
+      <label class="field"><span>Supply</span>${sel("qbSupply", [["dc", "DC line: pantograph → line filter → DC link"], ["ac", "AC line: pantograph → transformer → line converter → DC link"]], prev.supply || "dc")}</label>
+      <label class="field"><span>Line voltage <em>V</em></span><input type="text" id="qbU" value="${esc(prev.U_line_V ?? 750)}"></label>
+      <label class="field"><span>Motor converters</span>${sel("qbConv", [["per_bogie", "One per motored bogie"], ["per_motor", "One per motor"], ["per_car", "One per motored car"]], prev.converters || "per_bogie")}</label>
+      <label class="field"><span>Traction units ${helpBtn("A traction unit is the line filter (or the transformer and line converter) with its DC link. One for the whole vehicle, or one in each motored car. The pantograph is one for the vehicle.")}</span>${sel("qbUnits", [["vehicle", "One for the vehicle"], ["per_car", "One per motored car"]], prev.units || "vehicle")}</label>
+      <label class="field"><span>Auxiliary converters</span>${sel("qbAux", [["vehicle", "One for the vehicle"], ["per_unit", "One per traction unit"], ["none", "None"]], prev.aux || "vehicle")}</label>
+      <div class="field"><span>Brakes</span><span class="col-checks"><label class="qb-check"><input type="checkbox" id="qbChop" ${prev.brake_chopper === false ? "" : "checked"}> Brake chopper and resistor in each traction unit</label>
+        <label class="qb-check"><input type="checkbox" id="qbFric" ${prev.friction === false ? "" : "checked"}> Friction brake on every bogie</label></span></div>
+    </div>
+    <div class="label" style="margin-top:10px">Motored bogies</div>
+    <div class="qb-cars">${info.cars.map((c) => `<div class="qb-car"><b>${esc(c.name)}</b>${c.bogies.map((b) => `<label class="chip-check${motored.has(b.id) ? " on" : ""}"><input type="checkbox" id="qbB_${b.id.replace(".", "_")}" data-bogie="${b.id}" ${motored.has(b.id) ? "checked" : ""}>Bogie ${esc(b.id)} · ${b.axles.length} axles</label>`).join("") || '<span class="muted">no bogies</span>'}</div>`).join("")}</div>
+    <p class="qb-sum" id="qbSum" aria-live="polite">…</p>
+    ${had ? `<div class="banner">The current architecture (${had} components) will be replaced. Ctrl+Z brings it back.</div>` : ""}</div>`;
+  const opts = () => ({
+    supply: $("qbSupply").value, U_line_V: scalar($("qbU").value, null), converters: $("qbConv").value, units: $("qbUnits").value,
+    aux: $("qbAux").value, brake_chopper: $("qbChop").checked, friction: $("qbFric").checked,
+    motored_bogies: [...document.querySelectorAll("[data-bogie]")].filter((x) => x.checked).map((x) => x.dataset.bogie),
+  });
+  const wait = modal("Quick build of the power architecture", body, [["cancel", "Cancel", "ghost"], ["ok", had ? "Replace the architecture" : "Build", "primary"]]);
+  const dlg = document.querySelector(".modal-back:last-child .modal");
+  if (dlg) dlg.classList.add("wide");
+  let t = null;
+  const preview = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      if (!$("qbSum")) return;
+      const o = opts();
+      try {
+        const r = await api("/api/arch/quick_preview", { project: S.project, options: o });
+        if (!$("qbSum")) return;
+        $("qbSum").innerHTML = r.error ? `<span class="err">${esc(r.error)}</span>` : `Will draw: <b>${esc(r.summary)}</b>`;
+        const ok = document.querySelector('.modal [data-v="ok"]');
+        if (ok) ok.disabled = !!r.error;
+      } catch (e) { $("qbSum").textContent = e.message; }
+    }, 120);
+  };
+  document.querySelectorAll(".qb select, .qb input").forEach((x) => x.addEventListener(x.type === "text" ? "input" : "change", () => {
+    if (x.dataset.bogie) x.closest(".chip-check").classList.toggle("on", x.checked);
+    if (x.id === "qbSupply") $("qbU").value = x.value === "ac" ? 25000 : 750;
+    o = opts();
+    preview();
+  }));
+  let o = opts();
+  preview();
+  const v = await wait;
+  if (v !== "ok") return;
+  S.ui.qb = { ...o, motored: o.motored_bogies };
+  const r = await busy("Drawing the architecture…", () => api("/api/arch/quick_build", { project: S.project, options: o }));
+  if (!r) return;
+  histNext("quick build of the power architecture");
+  const arch = S.project.architecture;
+  for (const k of Object.keys(arch)) delete arch[k];
+  Object.assign(arch, r.architecture);
+  S.project.vehicle.modes = r.modes;
+  markDirty("");
+  refresh();
+  toast(`Drawn: ${r.summary}. Now enter the data of one motor, one gearbox and one converter: the identical ones follow.`);
+}
 
 /* A parameter with «show_if» (e.g. the data of an ESC chopper) is shown only while the others have that value. */
 function archShown(p, n) {
@@ -478,10 +656,11 @@ function archProps(d, types) {
           <span class="row"><b>${d.rot(n)}°</b> <span class="muted">${{ 0: "top to bottom", 90: "right to left", 180: "bottom to top", 270: "left to right" }[d.rot(n)]}</span><button type="button" class="btn small" id="archRot">Rotate 90°</button></span></div>
         <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label></fieldset>
       ${sameField(n, t)}
-      ${n.type === "traction_motor" ? motFormHtml(n) : ""}
       ${n.type === "traction_battery" ? batFormHtml(n, t)
         + `<fieldset><legend>Installation</legend>${t.params.filter((p) => p.kind === "car").map((p) => archParamField(p, n)).join("")}</fieldset>`
-        : secs.map((s) => `<fieldset><legend>${esc(s)}</legend>${t.params.filter((p) => (p.section || "Parameters") === s && archShown(p, n)).map((p) => archParamField(p, n)).join("")}</fieldset>`).join("")}
+        : secs.map((s) => `<fieldset><legend>${esc(s)}</legend>${t.params.filter((p) => (p.section || "Parameters") === s && archShown(p, n)).map((p) => archParamField(p, n)).join("")}</fieldset>`
+          + (n.type === "traction_motor" && s === "General" ? motCurvesHtml() : "")).join("")}
+      ${n.type === "traction_motor" ? motFormHtml(n) : ""}
       ${n.type === "traction_motor" ? '<p class="hint">Envelope: constant torque up to the base speed, constant power up to the start of the breakdown region, then power ∝ 1/n. A datasheet curve replaces it. The effort at the wheel comes from the gearbox and wheelset connected to the shaft.</p>' : ""}
       ${n.type === "wheelset" ? '<p class="hint">The axle chosen here becomes a motored axle when a motor drives this wheelset.</p>' : ""}
       ${t.effect === "ideal" ? '<p class="hint">In the calculations it is an ideal connection (zero impedance): drawn as in the schematic, no electrical effect.</p>' : ""}
@@ -510,6 +689,7 @@ function archProps(d, types) {
       d.changed();
     }));
     bindSame(d, types, n, t);
+    if (n.type === "traction_motor") motCurves(n);
     if (n.type === "traction_motor") { motLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); motBind(box, n, t, d, types); }
     if (n.type === "traction_battery") { batLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); batBind(box, n, t, d, types); }
     box.querySelectorAll("[data-modadd]").forEach((b) => b.onclick = () => {

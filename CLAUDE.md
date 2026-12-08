@@ -31,7 +31,8 @@ planning each version), `docs/PLATFORM.md`
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,
   load case and power source condition, REQ-PERF-065/066), `genset.py` (diesel gensets: notch table, power at the DC
-  link, fuel, REQ-VEH-055…058).
+  link, fuel, REQ-VEH-055…058). `quickbuild.py` (typical architecture drawn from the layout, REQ-VEH-063), `modes.py` (what
+  remains in each mode and typical single-failure modes, REQ-VEH-068/069).
 - `src/simtool/performance/`: static requirements, track Excel (one sheet per route), `run.py` (simulation of one
   case by sections), `batch.py` (all cases, PDF and summary).
 - Project file format: `core/project.py` (`FORMAT_VERSION`, `MIGRATIONS`). Every change of the file format adds a

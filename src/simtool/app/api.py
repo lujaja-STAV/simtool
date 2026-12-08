@@ -955,6 +955,55 @@ def arch_arrange(project: dict) -> dict:
     return {"architecture": arrange(json_copy(project))}
 
 
+def arch_quick_build(project: dict, options: dict | None = None) -> dict:
+    """Typical architecture drawn from the layout (REQ-VEH-063): the new architecture, its summary and the modes
+    with the failed components that no longer exist removed."""
+    from ..vehicle import quickbuild
+    arch = quickbuild.build(project, options)
+    vehicle = json_copy(project["vehicle"])
+    p = {"vehicle": vehicle}
+    removed = quickbuild.clean_modes(p, arch) if (project.get("architecture") or {}).get("nodes") else 0
+    return {"architecture": arch, "summary": quickbuild.summary(arch), "modes": vehicle.get("modes") or [],
+            "modes_cleaned": removed, "default_motored": quickbuild.default_motored(project["vehicle"]["layout"])}
+
+
+def arch_quick_preview(project: dict, options: dict | None = None) -> dict:
+    """Summary line of the quick build for these options, or the reason it cannot be built."""
+    from ..vehicle import quickbuild
+    try:
+        return {"summary": quickbuild.summary(quickbuild.build(project, options)), "error": None}
+    except ValueError as exc:
+        return {"summary": "", "error": str(exc)}
+
+
+def vehicle_modes(project: dict) -> dict:
+    """What remains in every mode (REQ-VEH-068)."""
+    from ..vehicle import modes as vmodes
+    return {"modes": vmodes.overview(project)}
+
+
+def vehicle_typical_modes(project: dict) -> dict:
+    """Typical single-failure degraded modes not yet in the project (REQ-VEH-069)."""
+    from ..vehicle import modes as vmodes
+    return {"modes": vmodes.typical(project)}
+
+
+def motor_curves(project: dict, node: str) -> dict:
+    """Torque–speed curve and wheel effort of one traction motor of the architecture (REQ-VEH-070)."""
+    from ..vehicle.motor import curves
+    g = Graph.from_architecture(project.get("architecture"))
+    m = g.nodes.get(node)
+    if not m or m["type"] != "traction_motor":
+        raise ValueError(f"No traction motor «{node}» in the architecture")
+    mech = g.reach(node, set(), g.mech)
+    gb = next((g.nodes[i] for i in mech if g.nodes[i]["type"] == "gearbox"), None)
+    ws = next((g.nodes[i] for i in mech if g.nodes[i]["type"] == "wheelset"), None)
+    r = curves(m, gb, ws)
+    r["gearbox"] = gb["name"] if gb else None
+    r["wheelset"] = ws["name"] if ws else None
+    return r
+
+
 def json_copy(d):
     import json
     return json.loads(json.dumps(d))

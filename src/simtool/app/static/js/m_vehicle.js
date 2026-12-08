@@ -15,15 +15,29 @@ page("veh.masses", {
       const motored = Object.fromEntries(info.cars.flatMap((c) => c.bogies.flatMap((b) => b.axles.map((a) => [a.id, a.motor]))));
       const carOf = (id) => info.car_names[Number(id.split(".")[0]) - 1] || "";
       const L = vehLoads();
+      syncAxles(v);
       const tot = Object.fromEntries(L.map((l) => [l, info.axles.reduce((s, a) => s + Number(((v.axles[a] || {}).mass_t || {})[l] || 0), 0)]));
-      $("vmBody").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Masses per axle (t)</span><span class="grow"></span>
-          <input type="text" id="newLoad" placeholder="e.g. AW4" aria-label="New load case" style="width:110px"><button type="button" class="btn small" id="addLoad">Add load case</button></div>
+      const axOfCar = (ci) => info.axles.filter((a) => Number(a.split(".")[0]) === ci);
+      const carSum = (ci, f) => axOfCar(ci).reduce((s, a) => s + Number(f(v.axles[a] || {}) || 0), 0);
+      const lastOfCar = new Set(info.cars.map((c) => axOfCar(c.index).slice(-1)[0]).filter(Boolean));
+      const subtotal = (a) => {
+        const ci = Number(a.split(".")[0]);
+        return `<tr class="subtotal"><td colspan="3" class="muted">${esc(info.car_names[ci - 1] || "")} total</td>${L.map((l) => `<td class="num">${fmt(carSum(ci, (x) => (x.mass_t || {})[l]), 2)}</td>`).join("")}<td class="num">${fmt(carSum(ci, (x) => x.rotating_mass_t), 2)}</td><td class="fill"></td></tr>`;
+      };
+      $("vmBody").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Masses per car (t)</span>${helpBtn("The total mass of each car for each load case. Typing a total spreads it equally over the axles of that car; the axle table below stays editable and this total follows it.")}</div>
+        <div class="table-wrap"><table class="table edit"><thead><tr><th>Car</th><th class="num">Axles</th>${L.map((l) => `<th class="num">${esc(l)}</th>`).join("")}<th class="fill"></th></tr></thead><tbody>
+          ${info.cars.map((c) => `<tr><td class="nowrap"><b>${esc(c.name)}</b></td><td class="num">${axOfCar(c.index).length}</td>
+            ${L.map((l) => `<td class="num"><input type="text" data-carm="${c.index}|${esc(l)}" value="${Number(carSum(c.index, (x) => (x.mass_t || {})[l]).toFixed(3))}" aria-label="Mass of ${esc(c.name)} in ${esc(l)}" ${axOfCar(c.index).length ? "" : "disabled"}></td>`).join("")}<td class="fill"></td></tr>`).join("")}
+          <tr class="total"><td colspan="2"><b>Vehicle</b></td>${L.map((l) => `<td class="num"><b>${fmt(tot[l], 2)}</b></td>`).join("")}<td class="fill"></td></tr>
+        </tbody></table></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Masses per axle (t)</span><span class="grow"></span>
+          <input type="text" id="newLoad" placeholder="e.g. AW4" aria-label="New load case" style="width:110px"><button type="button" class="btn small" id="addLoad" title="The new load case starts with the masses of ${esc(L[L.length - 1] || "")}">Add load case${L.length ? ` <span class="muted">(copies ${esc(L[L.length - 1])})</span>` : ""}</button></div>
         <div class="table-wrap"><table class="table edit"><thead><tr><th>Axle</th><th>Car</th><th>Type</th>
           ${L.map((l) => `<th class="num"><span class="th-num">${esc(l)} <button type="button" class="btn small danger icon" data-lddel="${esc(l)}" aria-label="Remove ${esc(l)}" ${L.length < 2 ? "disabled" : ""}>×</button></span></th>`).join("")}
           <th class="num">Dynamic mass (t)</th><th class="fill"></th></tr></thead><tbody>
           ${info.axles.map((a) => `<tr><td class="mono"><b>${esc(a)}</b></td><td class="nowrap">${esc(carOf(a))}</td><td>${motored[a] ? `<span class="tag ok">motored · ${esc(motored[a])}</span>` : '<span class="tag">trailer</span>'}</td>
             ${L.map((l) => `<td class="num"><input type="text" data-am="${a}|${esc(l)}" value="${esc(((v.axles[a] || {}).mass_t || {})[l] ?? "")}" aria-label="Mass of axle ${esc(a)} in ${esc(l)}"></td>`).join("")}
-            <td class="num"><input type="text" data-ar="${a}" value="${esc((v.axles[a] || {}).rotating_mass_t ?? 0)}" aria-label="Dynamic mass of axle ${esc(a)}"></td><td class="fill"></td></tr>`).join("")}
+            <td class="num"><input type="text" data-ar="${a}" value="${esc((v.axles[a] || {}).rotating_mass_t ?? 0)}" aria-label="Dynamic mass of axle ${esc(a)}"></td><td class="fill"></td></tr>${lastOfCar.has(a) && info.cars.length > 1 ? subtotal(a) : ""}`).join("")}
           <tr class="total"><td colspan="3"><b>Total</b></td>${L.map((l) => `<td class="num"><b>${fmt(tot[l], 2)}</b></td>`).join("")}<td class="num"><b>${fmt(info.axles.reduce((s, a) => s + Number((v.axles[a] || {}).rotating_mass_t || 0), 0), 2)}</b></td><td class="fill"></td></tr>
           <tr><td colspan="3" class="muted">Spread a total mass equally over all axles</td>${L.map((l) => `<td class="num"><input type="text" data-spread="${esc(l)}" placeholder="total t" aria-label="Total mass to spread in ${esc(l)}"></td>`).join("")}<td></td><td class="fill"></td></tr>
         </tbody></table></div>
@@ -44,6 +58,15 @@ page("veh.masses", {
       }));
       body.querySelectorAll("[data-ar]").forEach((inp) => inp.addEventListener("change", () => {
         v.axles[inp.dataset.ar].rotating_mass_t = scalar(inp.value, 0) ?? 0;
+        markDirty("");
+        refresh();
+      }));
+      body.querySelectorAll("[data-carm]").forEach((inp) => inp.addEventListener("change", () => {
+        const [ci, l] = inp.dataset.carm.split("|");
+        const t = Number(inp.value.trim().replace(",", ".")), ax = axOfCar(Number(ci));
+        if (inp.value.trim() === "" || !(t >= 0) || !ax.length) { toast("Type the total mass of the car in tonnes", true); refresh(); return; }
+        histNext(`mass of ${info.car_names[Number(ci) - 1]} in ${l}`);
+        for (const a of ax) v.axles[a].mass_t[l] = Math.round(t / ax.length * 1000) / 1000;
         markDirty("");
         refresh();
       }));
@@ -74,38 +97,76 @@ page("veh.masses", {
   },
 });
 
-/* ================================================================== modes */
+/* ================================================================== modes (REQ-VEH-068, REQ-VEH-069) */
+function refreshKeep() { const sc = ($("page") || {}).scrollTop || 0; refresh(); if ($("page")) $("page").scrollTop = sc; }
+
+function modeStat(label, n, of, help) {
+  const cls = of === 0 ? "" : n === of ? "ok" : n === 0 ? "bad" : "warn";
+  return `<span class="mstat ${cls}" title="${esc(help)}"><span>${esc(label)}</span><b>${of === 0 ? "—" : `${n} of ${of}`}</b></span>`;
+}
+
 page("veh.modes", {
   render(el) {
     el.innerHTML = pageHead("Modes", "Normal, degraded (failed components) and boost modes; each simulation case and static requirement uses one",
-      `<button type="button" class="btn primary" id="modeAdd">Add mode</button>`) + `<div id="mdBody"><p class="empty">Loading…</p></div>`;
+      `<button type="button" class="btn" id="modeTypical" title="One mode per single failure of each motor converter, brake chopper, line converter and pantograph">Add typical degraded modes</button>
+       <button type="button" class="btn primary" id="modeAdd">Add mode</button>`) + `<div id="mdBody"><p class="empty">Loading…</p></div>`;
     $("modeAdd").onclick = () => {
       const ms = vehModes();
       let i = ms.length + 1;
       while (ms.some((m) => m.id === `mode${i}`)) i++;
+      histNext("add mode");
       ms.push({ id: `mode${i}`, name: `Mode ${i}`, failed: [], traction_boost: false, brake_boost: false, v_max_kmh: null });
+      S.ui.modeOpen = `mode${i}`;
       markDirty("");
       refresh();
+      requestAnimationFrame(() => { const r = document.querySelector(".mode-row.open"); if (r) r.scrollIntoView({ block: "center" }); });
     };
-    vehicleInfo().then((info) => {
+    $("modeTypical").onclick = async () => {
+      const r = await busy("Looking for typical failures…", () => api("/api/vehicle/typical_modes", { project: S.project }));
+      if (!r) return;
+      if (!r.modes.length) { toast("Every typical single failure already has its mode"); return; }
+      histNext(`add ${r.modes.length} typical degraded modes`);
+      vehModes().push(...r.modes);
+      markDirty("");
+      refresh();
+      toast(`${r.modes.length} degraded mode${r.modes.length === 1 ? "" : "s"} added: ${r.modes.map((m) => m.name).join(", ")}`);
+    };
+    Promise.all([vehicleInfo(), api("/api/vehicle/modes", { project: S.project }).catch(() => ({ modes: [] }))]).then(([info, ov]) => {
       if (!info || !$("mdBody")) return;
+      const stat = Object.fromEntries(ov.modes.map((x) => [x.id, x]));
       const comps = info.components;
       const byType = {};
       for (const c of comps) (byType[c.type] = byType[c.type] || []).push(c);
       const tlabel = Object.fromEntries(S.lib.architecture.map((t) => [t.type, t.label]));
-      $("mdBody").innerHTML = vehModes().map((m, i) => `<div class="card"><div class="card-head">
-          <input type="text" data-md="${i}|name" value="${esc(m.name)}" class="title-input" aria-label="Mode name">
-          <span class="muted mono">id</span><input type="text" data-md="${i}|id" value="${esc(m.id)}" style="width:130px" aria-label="Mode id" ${i === 0 ? "disabled" : ""}>
-          <span class="grow"></span><button type="button" class="btn small" data-mddup="${i}">Duplicate</button>
-          <button type="button" class="btn small danger" data-mddel="${i}" ${i === 0 ? "disabled" : ""}>Delete</button></div>
-        <div class="card-body mode-body"><div class="form">
-          <label class="check"><input type="checkbox" data-mdc="${i}|traction_boost" ${m.traction_boost ? "checked" : ""}> Traction boost</label>
-          <label class="check"><input type="checkbox" data-mdc="${i}|brake_boost" ${m.brake_boost ? "checked" : ""}> Brake boost</label>
-          <label class="field"><span>Maximum speed of the mode <em>km/h</em></span><input type="text" data-md="${i}|v_max_kmh" value="${esc(m.v_max_kmh ?? "")}" placeholder="no limit"></label></div>
-          <div><div class="label">Failed components</div><div>${Object.entries(byType).map(([t, cs]) => `<div class="cc-row"><span class="group label">${esc(tlabel[t] || t)}</span><span class="cc-chips">` +
-            cs.map((c) => `<label class="chip-check${(m.failed || []).includes(c.id) ? " on" : ""}"><input type="checkbox" data-mdf="${i}|${esc(c.id)}" ${(m.failed || []).includes(c.id) ? "checked" : ""}>${esc(c.name)}</label>`).join("") + "</span></div>").join("")}</div></div>
-        </div></div>`).join("") + '<p class="hint">What still works in a degraded mode is derived from the architecture: a motor pulls if a working pantograph reaches it, brakes regeneratively if it reaches the line and rheostatically if it reaches a working brake chopper.</p>';
+      const cname = Object.fromEntries(comps.map((c) => [c.id, c.name]));
+      const open = S.ui.modeOpen;
+      $("mdBody").innerHTML = `<div class="mode-list">${vehModes().map((m, i) => {
+        const st = stat[m.id] || {};
+        const failed = (m.failed || []).map((id) => cname[id] || id);
+        const isOpen = open === m.id;
+        return `<div class="mode-row${isOpen ? " open" : ""}">
+          <button type="button" class="mode-sum" data-mdopen="${esc(m.id)}" aria-expanded="${isOpen}">
+            <span class="mode-name"><b>${esc(m.name)}</b><span class="mono muted">${esc(m.id)}</span></span>
+            <span class="mode-what">${failed.length ? `<span class="muted">Fails:</span> ${failed.map((x) => `<span class="tag">${esc(x)}</span>`).join(" ")}` : '<span class="muted">Nothing fails</span>'}
+              ${m.traction_boost ? '<span class="tag">Traction boost</span>' : ""}${m.brake_boost ? '<span class="tag">Brake boost</span>' : ""}${m.v_max_kmh ? `<span class="tag">≤ ${esc(m.v_max_kmh)} km/h</span>` : ""}</span>
+            <span class="mode-stats">${st.motors !== undefined ? modeStat("Traction", st.traction, st.motors, "Motors that can pull in this mode") + modeStat("Regen.", st.regen, st.motors, "Motors that can brake regeneratively (to the line or a battery)")
+              + modeStat("Rheost.", st.rheostatic, st.motors, "Motors that can brake to a brake resistor") + modeStat("Friction", st.friction, st.friction_total, "Friction brakes in service") : ""}</span>
+            <span class="chev" aria-hidden="true"></span></button>
+          ${isOpen ? `<div class="mode-edit"><div class="mode-edit-head">
+              <label class="field"><span>Name</span><input type="text" data-md="${i}|name" value="${esc(m.name)}" aria-label="Mode name"></label>
+              <label class="field"><span>Id ${helpBtn("Short name used by the simulation cases and static requirements. Renaming it updates them.")}</span><input type="text" data-md="${i}|id" value="${esc(m.id)}" aria-label="Mode id" ${i === 0 ? "disabled" : ""}></label>
+              <label class="field"><span>Maximum speed <em>km/h</em></span><input type="text" data-md="${i}|v_max_kmh" value="${esc(m.v_max_kmh ?? "")}" placeholder="no limit"></label>
+              <span class="col-checks"><label class="qb-check"><input type="checkbox" data-mdc="${i}|traction_boost" ${m.traction_boost ? "checked" : ""}> Traction boost</label>
+                <label class="qb-check"><input type="checkbox" data-mdc="${i}|brake_boost" ${m.brake_boost ? "checked" : ""}> Brake boost</label></span>
+              <span class="grow"></span><span class="row"><button type="button" class="btn small" data-mddup="${i}">Duplicate</button>
+              <button type="button" class="btn small danger" data-mddel="${i}" ${i === 0 ? "disabled title=\"The first mode is the normal mode\"" : ""}>Delete</button></span></div>
+            <div class="label">Failed components</div><div>${Object.entries(byType).map(([t, cs]) => `<div class="cc-row"><span class="group label">${esc(tlabel[t] || t)}</span><span class="cc-chips">` +
+              cs.map((c) => `<label class="chip-check${(m.failed || []).includes(c.id) ? " on" : ""}"><input type="checkbox" data-mdf="${i}|${esc(c.id)}" ${(m.failed || []).includes(c.id) ? "checked" : ""}>${esc(c.name)}</label>`).join("") + "</span></div>").join("") || '<p class="hint">The power architecture has no component that can fail yet.</p>'}</div>
+          </div>` : ""}</div>`;
+      }).join("")}</div>
+        <p class="hint">What still works in each mode is derived from the architecture, with the same rules as the calculations: a motor pulls if a working source reaches it, brakes regeneratively if it reaches the line or a battery and rheostatically if it reaches a working brake chopper. Click a mode to edit it.</p>`;
       const body = $("mdBody");
+      body.querySelectorAll("[data-mdopen]").forEach((b) => b.onclick = () => { S.ui.modeOpen = S.ui.modeOpen === b.dataset.mdopen ? null : b.dataset.mdopen; refreshKeep(); });
       body.querySelectorAll("[data-md]").forEach((inp) => inp.addEventListener("change", () => {
         const [i, k] = inp.dataset.md.split("|");
         const m = vehModes()[Number(i)];
@@ -115,14 +176,17 @@ page("veh.modes", {
           for (const c of S.project.performance.cases || []) if (c.mode === m.id) c.mode = nv;
           for (const r of S.project.performance.requirements || []) if (r.mode === m.id) r.mode = nv;
           m.id = nv;
-        } else if (k === "v_max_kmh") m.v_max_kmh = inp.value.trim() === "" ? null : Number(inp.value);
+          S.ui.modeOpen = nv;
+        } else if (k === "v_max_kmh") m.v_max_kmh = inp.value.trim() === "" ? null : Number(inp.value.replace(",", "."));
         else m[k] = inp.value;
         markDirty("perf");
+        refreshKeep();
       }));
       body.querySelectorAll("[data-mdc]").forEach((inp) => inp.addEventListener("change", () => {
         const [i, k] = inp.dataset.mdc.split("|");
         vehModes()[Number(i)][k] = inp.checked;
         markDirty("perf");
+        refreshKeep();
       }));
       body.querySelectorAll("[data-mdf]").forEach((inp) => inp.addEventListener("change", () => {
         const [i, id] = inp.dataset.mdf.split("|");
@@ -130,18 +194,27 @@ page("veh.modes", {
         const f = new Set(m.failed || []);
         if (inp.checked) f.add(id); else f.delete(id);
         m.failed = [...f];
-        inp.closest(".chip-check").classList.toggle("on", inp.checked);
         markDirty("perf");
+        refreshKeep();
       }));
       body.querySelectorAll("[data-mddup]").forEach((b) => b.onclick = () => {
         const m = clone(vehModes()[Number(b.dataset.mddup)]);
-        m.id += "_copy"; m.name += " (copy)";
+        const ids = new Set(vehModes().map((x) => x.id));
+        let id = m.id + "_copy", k = 2;
+        while (ids.has(id)) id = `${m.id}_copy${k++}`;
+        m.id = id; m.name += " (copy)";
+        histNext(`duplicate mode ${m.name}`);
         vehModes().splice(Number(b.dataset.mddup) + 1, 0, m);
+        S.ui.modeOpen = m.id;
         markDirty("");
-        refresh();
+        refreshKeep();
       });
-      body.querySelectorAll("[data-mddel]").forEach((b) => b.onclick = () => { vehModes().splice(Number(b.dataset.mddel), 1); markDirty(""); refresh(); });
+      body.querySelectorAll("[data-mddel]").forEach((b) => b.onclick = () => {
+        const m = vehModes()[Number(b.dataset.mddel)];
+        histNext(`delete mode ${m.name}`);
+        vehModes().splice(Number(b.dataset.mddel), 1);
+        markDirty(""); refreshKeep(); toast(`Mode «${m.name}» deleted · Ctrl+Z brings it back`);
+      });
     });
   },
 });
-
