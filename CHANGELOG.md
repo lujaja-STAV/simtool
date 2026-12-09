@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- The key-figure strips (route, case, battery and schematics summaries) have their padding again, the value with its
+  unit on one line and the same font as the rest (REQ-GEN-073).
 - **Wider blue band and simtool icon** (REQ-GEN-073): the menu bar takes the primary colour under the blue title bar;
   the window shows the train icon of simtool, also when started with `python -m simtool`.
 - A page that cannot be drawn now says what failed instead of leaving the window blank; errors of the page are shown
