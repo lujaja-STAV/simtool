@@ -318,8 +318,8 @@ def test_repeat_cycles_heat_up_and_given_start():
     want = net.results(net.initial(25.0, st["initial_C"])[None, :], 25.0)
     assert rg["results"]["winding"][0] == pytest.approx(want["winding"][0])
     assert rg["results"]["rotor_avg"][0] == pytest.approx(want["rotor_avg"][0])
-    with pytest.raises(ValueError, match="Pulse pattern"):
-        run.simulate(_node(), prof, st, {"pulse_pattern": "nope"})
+    with pytest.raises(ValueError, match="Pulse pattern"):          # REQ-VEH-076: a datum of the motor
+        run.simulate({**_node(), "params": {"pulse_pattern": "nope"}}, prof, st)
 
 
 def test_ambient_shifts_the_temperatures_almost_one_for_one():
@@ -556,3 +556,27 @@ def test_pdf_table_of_maximum_temperatures_has_five_columns():
     rows, red = trep.pdf_max_rows([r], run.limits(node))
     assert trep.PDF_MAX_HEAD == ["Simulation", "Repetition", "Ambient (°C)", "Winding (average) max (°C)", "Rotor max (°C)"]
     assert rows[0] == ["Limit", "", "", 30.0, "—"] and len(rows[1]) == 5 and red == {(1, 3)}
+
+
+# ---------------------------------------------------------------- REQ-THERM-047, REQ-VEH-076
+def test_pulse_pattern_and_braking_voltage_are_data_of_the_motor():
+    node = {**_node(), "params": {"u_brake_V": 640}}
+    motor = run.model_of(node)[0]
+    pat, ub = run.operation(node, motor)
+    assert pat == motor.patterns[0] and ub == 640.0
+    assert run.operation(_node(), motor)[1] is None                       # empty: U_TRAC of the model
+    assert "pulse_pattern" not in run.DEFAULT_SETTINGS and "u_brake_V" not in run.DEFAULT_SETTINGS
+
+
+def test_format_10_project_moves_them_into_the_motors():
+    import yaml
+    from pathlib import Path
+    from simtool.core.project import FORMAT_VERSION, migrate
+    old = yaml.safe_load((Path(__file__).parent / "data" / "project_format10.yaml").read_text(encoding="utf-8"))
+    p, notes = migrate(old)
+    assert p["format_version"] == FORMAT_VERSION >= 11
+    t = p["thermal"]
+    assert "pulse_pattern" not in t and "u_brake_V" not in t and t["cases"] == {"C-01": {"ambient_C": 35.0}}
+    mots = [n for n in p["architecture"]["nodes"] if n.get("type") == "traction_motor"]
+    assert mots and all(n["params"]["pulse_pattern"] == "PAT-B" and n["params"]["u_brake_V"] == 640.0 for n in mots)
+    assert any("form of the motor" in x for x in notes) and any("C-01" in x for x in notes)

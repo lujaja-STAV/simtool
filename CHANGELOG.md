@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **The motor is defined only in the power architecture** (REQ-THERM-047, REQ-VEH-076): the pulse pattern and the
+  braking voltage are set in the form of the traction motor (section «Converter and braking»), no longer in Thermal;
+  the Thermal tab «Component data» is gone and Simulations keeps only the conditions of the simulation (ambient,
+  start, load cycle, step; per case ambient and initial state), with the data of the motor read-only. Older projects
+  move their Thermal values into the motors when opened (project format 11).
 - Recent projects show the folder of each file under its name, and «×» takes a project off the list (with «Undo»;
   the file itself is not deleted) (REQ-GEN-076).
 - The datasheet torque curves of the traction motor are removed: the envelope of three regions is the only torque

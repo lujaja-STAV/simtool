@@ -1979,6 +1979,7 @@ def thermal_info(project: dict, motor_id: str | None = None) -> dict:
                     "own_data": bool((p.get("loss_data") or {}).get("motor")), "params": data.get("motor") or {},
                     "patterns": list((data.get("harmonic") or {}).keys()), "overrides": p.get("thermal_network") or {},
                     "n_max_rpm": float(p.get("n_max_rpm") or 6000), "temp_limits": p.get("temp_limits") or {},
+                    "pulse_pattern": p.get("pulse_pattern") or "", "u_brake_V": p.get("u_brake_V") or None,   # REQ-VEH-076
                     "same": [n["id"] for n in (project.get("architecture") or {}).get("nodes") or []
                              if n.get("type") == "traction_motor" and n["id"] != node["id"] and
                              {k: v for k, v in (n.get("params") or {}).items() if k not in ("loss_data", "thermal_network", "temp_limits")}
@@ -2085,7 +2086,8 @@ def thermal_motor_check(project: dict, motor_id: str | None = None, pattern: str
     motor, _, par = _user(trun.model_of, node)
     p = node.get("params") or {}
     env = envelopes(p)
-    ub = trun.settings(project).get("u_brake_V") or None
+    pat0, ub = _user(trun.operation, node, motor)                   # REQ-VEH-076: the data of the motor
+    pattern = pattern or pat0
     n_max = env["traction"].n_max
     fig = trep.fig_efficiency(motor, n_max, env["traction"].T_max, -env["brake"].T_max, ub, pattern, par["KSAT"])
     n = np.linspace(n_max / 20, n_max, 12)

@@ -12,9 +12,6 @@ const TH_PARAMS = [
   ["Split of the losses (p.u.)", [["PHI", "Stator copper: in the slots"], ["KB", "Rotor copper: in the bars"], ["K_HR", "Harmonic losses: in the rotor bars"], ["K_FT", "Iron losses: in the teeth"], ["K_FI", "Friction: to the inner air"], ["KSAT", "Overload factor of the harmonic losses"]]],
   ["Initial temperatures (p.u.)", [["L_T", "Teeth between yoke and slot copper"], ["L_F", "Frame below the yoke"], ["L_C", "Rotor core between yoke and rotor"], ["L_E", "End windings between yoke and slot copper"], ["L_R", "Rings between rotor core and bars"]]],
 ];
-const TH_MOTOR = [["ZP", "Pole pairs", ""], ["RS_150", "Stator resistance at 150 °C", "Ω"], ["RR_150", "Rotor resistance at 150 °C", "Ω"], ["TC_CU", "Copper coefficient", "1/K"], ["LH", "Magnetising inductance", "H"], ["LSIG_R", "Rotor leakage inductance", "H"],
-  ["PSIH_REF", "Reference flux", "V·s"], ["PSIH_WP", "Flux at the working point", "V·s"], ["F_REF", "Base frequency", "Hz"], ["I_WP", "Current of the working point", "A"], ["U_TRAC", "Voltage of traction", "V"],
-  ["P_FEC", "Iron losses, constant part", "W"], ["P_FEE", "Iron losses, flux part", "W"], ["P_FRIC0", "Friction and windage", "W"], ["N_REF", "Reference speed", "rpm"], ["P_ADD", "Additional losses", "W/W"]];
 
 async function thInfo(motor) {
   try { return await api("/api/thermal/info", { project: S.project, motor: motor || S.ui.thMotor || null }); } catch (e) { toast(e.message, true); return null; }
@@ -24,61 +21,19 @@ function thNoMotor(box) {
   box.innerHTML = emptyState("No traction motor", "Draw the power architecture with its traction motors first.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>');
 }
 
-/* ---------------------------------------------------------------- motor data (REQ-THERM-004, 017, VEH-035) */
-page("thermal.motor", {
-  render(el) {
-    if (thFam() === "battery") return tbDataRender(el);       // REQ-THERM-044: same tabs for every family
-    el.innerHTML = pageHead("Thermal: component data", "The model of every traction motor as defined in the power architecture (read-only) and the check of its loss data",
-      `<button type="button" class="btn" id="tmArchTop">Edit in the power architecture</button>`) + thFamilyBar() + '<div id="tmBox"><p class="empty">Reading…</p></div>';
-    thInfo().then((info) => {
-      const box = $("tmBox");
-      if (!box || !info) return;
-      if (!info.motors.length) { thNoMotor(box); $("tmArchTop").disabled = true; return; }
-      const m = info.motor;
-      S.ui.thMotor = m.id;
-      const ok = !m.problems.length;
-      const c = m.params;
-      box.innerHTML = `<div class="grid-side"><div class="stack">
-          <div class="card"><div class="card-head primary"><span class="card-title">Motor thermal model</span>${helpBtn("The model of every traction motor (thermal network, motor data and harmonic curves) is chosen, loaded and exported in its component form in the power architecture, never here (REQ-THERM-035). This page uses it to run the thermal simulations.")}</div><div class="form">
-            <div class="kv"><span>Model of this motor</span><b>${m.model ? esc(m.model) : '<span class="muted">no model: generic data</span>'}</b></div>
-            <div class="row"><button type="button" class="btn small" id="tmArch">Edit in the power architecture</button></div>
-            <p class="hint">The model is defined in the form of the motor in Vehicle → Power architecture («Load .simmot model» or the library of this computer).</p></div></div>
-          <div class="card"><div class="card-head"><span class="card-title">Motor</span></div><div class="form">
-            <label class="field"><span>Component</span><select id="tmSel">${info.motors.map((x) => `<option value="${esc(x.id)}" ${x.id === m.id ? "selected" : ""}>${esc(x.name)}${x.has_data ? " · data" : ""}</option>`).join("")}</select></label>
-            <div class="kv"><span>Loss data</span><b>${ok ? (m.own_data ? "of the motor component" : "defaults") : '<span class="bad-text">incomplete</span>'}</b></div>
-            ${m.source ? `<div class="kv"><span>From</span><b>${esc(m.source)}</b></div>` : ""}
-            ${m.problems.length ? `<div class="banner error">${esc(m.problems.join("; "))}</div>` : ""}
-            <div class="kv"><span>Pulse patterns</span><b>${esc(m.patterns.join(", ") || "—")}</b></div>
-            ${m.same.length ? `<div class="kv"><span>Other motors with the same data</span><b>${m.same.length}</b></div>` : ""}</div></div>
-          <div class="card"><div class="card-head"><span class="card-title">Temperature limits</span>${helpBtn("Maximum admissible temperatures of this motor, entered in its form in the power architecture (REQ-THERM-036). Every maximum of the simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots.")}</div>
-            <div class="form">${[["winding", "Winding"], ["rotor_avg", "Rotor"], ["yoke_avg", "Stator yoke"], ["outlet_air", "Outlet air"]].map(([k, l]) =>
-              `<div class="kv"><span>${esc(l)}</span><b>${(m.temp_limits || {})[k] != null ? `${esc(String(m.temp_limits[k]))} °C` : '<span class="muted">no limit</span>'}</b></div>`).join("")}</div></div>
-          ${ok ? `<div class="card"><div class="card-head"><span class="card-title">Motor data</span>${helpBtn("Parameters of the loss model of the motor (field-oriented induction motor); the whole set is in the template.")}</div>
-            <div class="table-wrap"><table class="table compact"><tbody>${TH_MOTOR.map(([k, l, u]) => `<tr><td>${esc(l)} <span class="muted mono">${esc(k)}</span></td><td class="num mono">${c[k] ?? "—"}</td><td class="muted">${esc(u)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
-          <p class="hint"><button type="button" class="linkish" id="tmAdv">Advanced thermal-network settings…</button></p></div>
-        <div class="stack">${ok ? `<div class="card"><div class="card-head"><span class="card-title">Efficiency map</span></div><div class="card-body">
-            <p class="hint">The efficiency map and the losses along the torque envelope are in the form of the motor (power architecture, section «Efficiency map»), next to the model they check.</p>
-            <div class="row"><button type="button" class="btn small" id="tmEff">Open the efficiency map</button></div></div></div>`
-          : emptyState("Incomplete loss data", "Load the model of the motor (.simmot) in its form in the power architecture.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>')}</div></div>`;
-      $("tmSel").onchange = (ev) => { S.ui.thMotor = ev.target.value; refresh(); };
-      $("tmAdv").onclick = async () => {
-        const v = await modal("Advanced thermal-network settings", `<p>The parameters of the thermal network come preconfigured for the motor and are normally not changed.
-          Changing them changes every thermal result of this motor.</p><p class="hint">Defaults: ${esc(info.defaults_origin)}.</p>`, [["cancel", "Cancel", "ghost"], ["go", "Open the advanced settings", "primary"]]);
-        if (v === "go") go("thermal.advanced");
-      };
-      $("tmArch").onclick = $("tmArchTop").onclick = () => {   // REQ-THERM-035/036: the motor is defined in the architecture
-        go("arch");
-        setTimeout(() => { const d = S.ui.diagram; if (d && d.node(m.id)) d.select({ kind: "node", id: m.id }); }, 50);
-      };
-      if ($("tmEff")) $("tmEff").onclick = () => {          // REQ-THERM-045: the map lives in the motor form
-        (S.ui.motSec = S.ui.motSec || { ...MOT_SECS }).effmap = true;
-        go("arch");
-        setTimeout(() => { const d = S.ui.diagram; if (d && d.node(m.id)) { d.select({ kind: "node", id: m.id }); const b = document.querySelector(".ro-panel .btn.primary"); if (b) b.click(); } }, 60);
-      };
-    });
-  },
-});
-
+/* ---------------------------------------------------------------- no Component data tab (REQ-THERM-047)
+   The motor and the battery are defined only in the power architecture; their data are shown read-only in the
+   Settings card of Simulations. Older links open Simulations. */
+page("thermal.motor", { render() { setTimeout(() => go("thermal.run"), 0); } });
+function thEditInArch(id) {
+  go("arch");
+  setTimeout(() => { const d = S.ui.diagram; if (d && d.node(id)) d.select({ kind: "node", id }); }, 50);
+}
+async function thAdvanced(info) {
+  const v = await modal("Advanced thermal-network settings", `<p>The parameters of the thermal network come preconfigured for the motor and are normally not changed.
+    Changing them changes every thermal result of this motor.</p><p class="hint">Defaults: ${esc(info.defaults_origin)}.</p>`, [["cancel", "Cancel", "ghost"], ["go", "Open the advanced settings", "primary"]]);
+  if (v === "go") go("thermal.advanced");
+}
 
 /* ---------------------------------------------------------------- simulations (REQ-THERM-010, 011, 015, 020) */
 page("thermal.run", {
@@ -90,7 +45,7 @@ page("thermal.run", {
     el.innerHTML = pageHead("Thermal: simulations", "Every Performance case drives the thermal network of the traction motor",
       `<button type="button" class="btn" id="trXlsx">Export Excel</button><button type="button" class="btn primary" id="trRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + thFamilyBar() + staleBanner("thermal.run", "Run again") +
       `<div class="th-top"><div class="card"><div class="card-head"><span class="card-title">Settings</span></div><div class="form" id="trForm"></div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient (inlet air) temperature, braking voltage and pulse pattern of the motor converter for each case; empty: the defaults above.")}</div><div class="table-wrap" id="trCases"></div></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient (inlet air) temperature and initial state of each case; empty: the defaults of Settings. The pulse pattern and the braking voltage are data of the motor, set in its form in the power architecture.")}</div><div class="table-wrap" id="trCases"></div></div></div>
         <div class="stack" id="trOut">${c ? thRunHtml(c.data) : '<p class="empty">Run the cases to see the motor temperatures.</p>'}</div>`;
     thInfo().then((info) => {
       if (!info || !$("trForm")) return;
@@ -98,30 +53,34 @@ page("thermal.run", {
       const pats = m.patterns || [];
       $("trForm").innerHTML = `${info.motors.length ? `<label class="field"><span>Motor</span><select data-bind="thermal|motor"><option value="">first motor</option>${info.motors.map((x) => `<option value="${esc(x.id)}" ${x.id === t.motor ? "selected" : ""}>${esc(x.name)}${x.has_data ? "" : " (no data)"}</option>`).join("")}</select></label>` : ""}
         ${bound("thermal", "ambient_C", "Ambient temperature", "°C", { help: "Temperature of the inlet air; a case can have its own." })}
-        ${bound("thermal", "pulse_pattern", "Pulse pattern", "", { options: [["", pats[0] ? `${pats[0]} (first)` : "—"], ...pats.map((p) => [p, p])], help: "Pulse pattern of the motor converter: the harmonic losses depend on it. A case can have its own." })}
         ${bound("thermal", "initial", "Start", "", { options: [["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "the eight nodes given"]] })}
         ${t.initial === "given" ? `${bound("thermal", "initial_C.winding", "Winding at the start", "°C")}${bound("thermal", "initial_C.yoke", "Yoke at the start", "°C")}${bound("thermal", "initial_C.rotor", "Rotor at the start", "°C", { help: "The other nodes are derived from these three." })}` : ""}
         ${t.initial === "nodes" ? ["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => bound("thermal", "initial_nodes." + k, (info.nodes.labels[k] || k) + " at the start", "°C")).join("") : ""}
-        ${bound("thermal", "u_brake_V", "Braking voltage", "V", { help: "AC voltage of the motor in braking (field weakening in braking). 0: the voltage of traction of the motor data (U_TRAC). A case can have its own." })}
         ${bound("thermal", "repeat", "Load cycle", "", { options: [["cycles", "repeated N times"], ["duration", "repeated for a duration"]] })}
         ${t.repeat === "duration" ? bound("thermal", "duration_h", "Duration", "h", { help: "Continuous operation: the cycle is repeated until this duration." }) : bound("thermal", "cycles", "Number of cycles", "")}
         ${bound("thermal", "step_s", "Integration step", "s", { help: "Integration step dt (default 2 s). The losses are computed every 0.25 s and averaged over the step; implicit Euler, stable for any step." })}
-        ${m.problems && m.problems.length ? `<div class="banner error">${esc(m.problems.join("; "))} <button type="button" class="btn small" data-route="thermal.motor">Motor data</button></div>` : ""}`;
+        ${m.id ? `<div class="th-motor">
+          <div class="kv"><span>Model</span><b>${m.model ? esc(m.model) : '<span class="muted">no model: generic data</span>'}</b></div>
+          <div class="kv"><span>Pulse pattern</span><b>${esc(m.pulse_pattern || (pats[0] ? `${pats[0]} (first)` : "—"))}</b></div>
+          <div class="kv"><span>Braking voltage</span><b>${m.u_brake_V ? `${esc(String(m.u_brake_V))} V` : "U_TRAC of the model"}</b></div>
+          <div class="kv"><span>Limits</span><b>${[["winding", "winding"], ["rotor_avg", "rotor"], ["yoke_avg", "yoke"], ["outlet_air", "outlet air"]].filter(([k]) => (m.temp_limits || {})[k] != null).map(([k, l]) => `${l} ${esc(String(m.temp_limits[k]))} °C`).join(" · ") || '<span class="muted">no limit</span>'}</b></div>
+          <div class="row"><button type="button" class="btn small" id="trArch" title="The model, the pulse pattern, the braking voltage and the limits are data of the motor (REQ-THERM-047)">Edit in the power architecture</button><span class="grow"></span><button type="button" class="linkish" id="trAdv">Advanced thermal-network settings…</button></div></div>` : ""}
+        ${m.problems && m.problems.length ? `<div class="banner error">${esc(m.problems.join("; "))}</div>` : ""}`;
+      if ($("trArch")) $("trArch").onclick = () => thEditInArch(m.id);
+      if ($("trAdv")) $("trAdv").onclick = () => thAdvanced(info);
       const cs = info.cases;
       const iniSel = (id, o) => `<select data-thc="${esc(id)}|initial"><option value="">default</option>${[["ambient", "cold"], ["given", "given W·Y·R"], ["nodes", "8 nodes"]].map(([v, l]) => `<option value="${v}" ${o.initial === v ? "selected" : ""}>${l}</option>`).join("")}</select>
           ${o.initial === "given" ? ["winding", "yoke", "rotor"].map((k) => `<input type="text" class="num" style="width:46px" data-thci="${esc(id)}|initial_C|${k}" value="${esc((o.initial_C || {})[k] ?? "")}" placeholder="${k[0].toUpperCase()}" title="${k} at the start (°C)">`).join("") : ""}
           ${o.initial === "nodes" ? `<input type="text" style="width:170px" data-thcn="${esc(id)}" value="${esc(["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => (o.initial_nodes || {})[k] ?? "").join(", ").replace(/^(, )+$/, ""))}" placeholder="WS, WE, TT, TY, TF, RB, RR, RC" title="Start temperatures of the 8 nodes (°C), in this order">` : ""}`;
-      $("trCases").innerHTML = cs.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Braking V</th><th>Pulse pattern</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the setting above.")}</th><th>Initial state ${helpBtn("Start temperatures of this case: cold (every node at the ambient of the case), given winding, yoke and rotor (the other nodes derived), or the 8 nodes given. Default: the setting above.")}</th></tr></thead><tbody>${cs.map((x) => {
+      $("trCases").innerHTML = cs.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the setting above.")}</th><th>Initial state ${helpBtn("Start temperatures of this case: cold (every node at the ambient of the case), given winding, yoke and rotor (the other nodes derived), or the 8 nodes given. Default: the setting above.")}</th></tr></thead><tbody>${cs.map((x) => {
         const o = (t.cases || {})[x.id] || {};
         return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td><td class="num"><input type="text" class="num" data-thc="${esc(x.id)}|ambient_C" value="${esc(o.ambient_C ?? "")}" placeholder="${esc(t.ambient_C ?? 25)}"></td>
-          <td class="num"><input type="text" class="num" data-thc="${esc(x.id)}|u_brake_V" value="${esc(o.u_brake_V ?? "")}" placeholder="${esc(t.u_brake_V || "U_TRAC")}"></td>
-          <td><select data-thc="${esc(x.id)}|pulse_pattern"><option value="">default</option>${pats.map((p) => `<option ${p === o.pulse_pattern ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></td>
           <td>${routeRepText(x)}</td><td class="nowrap">${iniSel(x.id, o)}</td></tr>`; }).join("")}</tbody></table>` : '<p class="hint card-body">No cases: define them in Performance → Cases.</p>';
       $("trCases").querySelectorAll("[data-thc]").forEach((i) => i.onchange = () => {
         const [id, k] = i.dataset.thc.split("|");
         t.cases = t.cases || {};
         const o = t.cases[id] = { ...(t.cases[id] || {}) };
-        if (i.value === "") delete o[k]; else o[k] = !["pulse_pattern", "repeat", "initial"].includes(k) ? Number(i.value.replace(",", ".")) : i.value;
+        if (i.value === "") delete o[k]; else o[k] = !["repeat", "initial"].includes(k) ? Number(i.value.replace(",", ".")) : i.value;
         if (!Object.keys(o).length) delete t.cases[id];
         markDirty("thermal");
         if (k === "repeat" || k === "initial") refresh();
@@ -203,25 +162,22 @@ page("thermal.profile", {
   layout: "wide",
   render(el) {
     if (thFam() === "battery") return tbProfileRender(el);       // REQ-THERM-044: same tabs for every family
-    const o = S.ui.thProf || (S.ui.thProf = { ambient_C: "", pulse_pattern: "" });
+    const o = S.ui.thProf || (S.ui.thProf = { ambient_C: "" });
     const c = S.cache["thermal.profile"];
     el.innerHTML = pageHead("Thermal: external profile", "Time, speed and torque of one motor from another program",
       `<button type="button" class="btn" id="tpTpl">Download the template</button><button type="button" class="btn primary" id="tpRun">Run a profile…</button>`) + thFamilyBar() +
       `<div class="grid-side"><div class="card"><div class="card-head"><span class="card-title">Profile</span></div><div class="form">
-        <p class="hint">Excel with the columns <b>time_s</b>, <b>speed_rpm</b> and <b>torque_Nm</b> (+ traction, − braking) of one motor; optional <b>ambient_C</b>. The settings of Simulations (start, cycles, step) apply.</p>
+        <p class="hint">Excel with the columns <b>time_s</b>, <b>speed_rpm</b> and <b>torque_Nm</b> (+ traction, − braking) of one motor; optional <b>ambient_C</b>. The settings of Simulations (start, cycles, step) and the pulse pattern and braking voltage of the motor apply.</p>
         <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tpAmb" value="${esc(o.ambient_C)}" placeholder="${esc(TH().ambient_C ?? 25)}"></label>
-        <label class="field"><span>Pulse pattern</span><input type="text" id="tpPat" value="${esc(o.pulse_pattern)}" placeholder="default"></label>
         ${c ? `<div class="kv"><span>Last file</span><b>${esc(c.data.id)} · ${c.data.points} rows</b></div>` : ""}</div></div>
       <div class="stack" id="tpOut">${c ? thDetailHtml(c.data) : '<p class="empty">Run a profile to see the motor temperatures.</p>'}</div></div>`;
     $("tpAmb").onchange = (ev) => { o.ambient_C = ev.target.value; };
-    $("tpPat").onchange = (ev) => { o.pulse_pattern = ev.target.value; };
     $("tpTpl").onclick = async () => { const b = await busy("Writing the template…", () => api("/api/thermal/profile_template", { project: S.project })); if (b) download(b, "thermal_load_profile.xlsx"); };
     $("tpRun").onclick = async () => {
       const f = await pickFile(".xlsx", true);
       if (!f) return;
       const opts = {};
       if (o.ambient_C !== "") opts.ambient_C = Number(String(o.ambient_C).replace(",", "."));
-      if (o.pulse_pattern) opts.pulse_pattern = o.pulse_pattern;
       const r = await job("Running the motor thermal network…", "/api/thermal/profile_run", { project: S.project, name: f.name, data: f.data, opts });
       if (r) { S.cache["thermal.profile"] = { data: r, stale: false }; refresh(); }
     };
@@ -304,46 +260,6 @@ function tbBindCommon(box, b) {
   box.querySelectorAll("[data-tbarch]").forEach((x) => x.onclick = () => { go("arch"); setTimeout(() => { const d = S.ui.diagram; if (d && d.node(b.id)) d.select({ kind: "node", id: b.id }); }, 50); });
 }
 
-/* ---------------------------------------------------------------- battery: component data */
-function tbDataRender(el) {
-  el.innerHTML = pageHead("Thermal: component data", "The model of every traction battery as defined in the power architecture (read-only) and its thermal data",
-    `<button type="button" class="btn" data-tbarch>Edit in the power architecture</button>`) + thFamilyBar() + '<div id="tbBox"><p class="empty">Reading…</p></div>';
-  tbInfo().then((info) => {
-    const box = $("tbBox");
-    if (!box || !info) return;
-    if (!info.batteries.length) return tbNoBattery(box);
-    const b = tbPick(info), L = b.limits || {}, th = b.thermal || {};
-    const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;
-    box.innerHTML = `<div class="grid-side"><div class="stack">
-        <div class="card"><div class="card-head primary"><span class="card-title">Battery thermal model</span>${helpBtn("The model of every traction battery (cell, thermal node, cooling data of the file) is loaded and chosen in its component form in the power architecture, never here (REQ-THERM-038). This page uses it to run the thermal simulations.")}</div><div class="form">
-          ${kv("Model of this battery", b.model ? esc(b.model) + (b.state ? ` · ${esc(b.state)}` : "") : '<span class="bad-text">no model</span>')}
-          <div class="row"><button type="button" class="btn small" data-tbarch>Edit in the power architecture</button></div>
-          <p class="hint">The model is defined in the form of the battery in Vehicle → Power architecture («Load .simbat model» or the library of this computer).</p></div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Battery</span></div><div class="form">
-          ${tbSelect(info, b)}
-          ${b.size ? kv("Size", `${fmt(b.size.U_nom_V, 0)} V · ${fmt(b.size.E_total_kWh, 1)} kWh`) : ""}
-          ${b.esc ? kv("ESC", esc(b.esc)) : ""}
-          ${b.cooling ? kv("Cooling", esc(b.cooling)) : ""}
-          ${b.T0_C != null ? kv("Start", `cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C`) : ""}
-          ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))}</div>` : ""}</div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Temperature limits</span>${helpBtn("Maximum admissible temperatures of this battery, entered in its form in the power architecture, section «Temperature limits» (REQ-THERM-041). Without a cell limit, the upper bound of the validated range of the model is used.")}</div><div class="form">
-          ${kv("Cell", L.cell != null ? `${fmt(L.cell, 1)} °C <span class="muted">(${esc(L.cell_origin || "")})</span>` : '<span class="muted">no limit</span>')}
-          ${kv("Coolant", L.coolant != null ? `${fmt(L.coolant, 1)} °C` : '<span class="muted">no limit</span>')}</div></div></div>
-      <div class="stack"><div class="card"><div class="card-head primary"><span class="card-title">Thermal data of the model</span><span class="muted">cell node and cooling (Appendix A of the vehicle requirements)</span></div>
-        ${b.model ? `<div class="table-wrap"><table class="table compact"><tbody>
-          <tr><td>Heat capacity of one cell <span class="muted mono">C_J_per_K</span></td><td class="num mono">${th.C_J_per_K ?? "—"}</td><td class="muted">J/K</td></tr>
-          <tr><td>Conductance of the fit of the cell <span class="muted mono">G_W_per_K</span></td><td class="num mono">${th.G_W_per_K ?? "—"}</td><td class="muted">W/K</td></tr>
-          <tr><td>Cells of the battery</td><td class="num mono">${th.cells ?? "—"}</td><td></td></tr>
-          <tr><td>Validated temperature range</td><td class="num mono">${b.T_validated_C ? `${fmt(b.T_validated_C[0], 0)} to ${fmt(b.T_validated_C[1], 0)}` : "—"}</td><td class="muted">°C</td></tr>
-          <tr><td>Cooling used</td><td colspan="2">${esc(b.cooling || "—")}</td></tr>
-          ${th.G_cool_W_per_K_cell != null ? `<tr><td>Conductance cell–coolant <span class="muted mono">G_W_per_K_cell</span></td><td class="num mono">${th.G_cool_W_per_K_cell}</td><td class="muted">W/K per cell</td></tr>` : ""}
-          ${th.C_coolant_J_per_K != null ? `<tr><td>Heat capacity of the coolant</td><td class="num mono">${fmt(th.C_coolant_J_per_K / 1e3, 1)}</td><td class="muted">kJ/K</td></tr>` : ""}
-          </tbody></table></div>` : emptyState("No model", "Load the model of the battery (.simbat) in its form in the power architecture.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>')}</div></div></div>`;
-    tbBindCommon(el, b);
-  });
-  tbBindCommon(el, { id: S.ui.tbBattery });
-}
-
 /* ---------------------------------------------------------------- battery: simulations */
 function tbRunRender(el) {
   const t = TH();
@@ -362,7 +278,8 @@ function tbRunRender(el) {
       ${b.cooling ? `<div class="kv"><span>Cooling</span><b>${esc(b.cooling)}</b></div>` : ""}
       ${b.T0_C != null ? `<div class="kv"><span>Start</span><b>cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C</b></div>` : ""}
       <div class="kv"><span>Limits</span><b>${L.cell != null ? `cell ${fmt(L.cell, 1)} °C` : "no cell limit"}${L.coolant != null ? ` · coolant ${fmt(L.coolant, 1)} °C` : ""}</b></div>
-      ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))} <button type="button" class="btn small" data-route="thermal.motor">Component data</button></div>` : ""}`;
+      ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))} </div>` : ""}
+      <div class="row"><button type="button" class="btn small" data-tbarch>Edit in the power architecture</button></div>`;
     tbBindCommon(el, b);
     $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the Thermal setting.")}</th></tr></thead><tbody>${info.cases.map((x) => {
       const oc = (t.cases || {})[x.id] || {};

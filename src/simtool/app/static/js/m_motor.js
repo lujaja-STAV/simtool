@@ -23,6 +23,21 @@ function motLimitsHtml(n) {
     ${MOT_LIMITS.map(([k, l]) => `<label class="field"><span>${esc(l)} <em>°C</em></span><input type="text" class="num" data-motlim="${k}" value="${esc(((n.params || {}).temp_limits || {})[k] ?? "")}" placeholder="no limit"></label>`).join("")}`;
 }
 
+/* Pulse pattern of the motor converter and braking voltage of the motor (REQ-VEH-076, REQ-THERM-047): data of the
+   motor, used by the thermal validation and the efficiency map; shared by the identical motors. */
+function motOpHtml(n) {
+  const P = n.params || {}, pats = Object.keys((motData(n) || {}).harmonic || {});
+  return `<label class="field"><span>Pulse pattern ${helpBtn("Pulse pattern of the motor converter that feeds this motor: the harmonic losses of the thermal validation depend on it. One of the patterns of the model; empty: the first one.")}</span>
+      <select data-motop="pulse_pattern"><option value="">${pats[0] ? `${esc(pats[0])} (first)` : "the first of the generic data"}</option>${pats.map((x) => `<option ${x === P.pulse_pattern ? "selected" : ""}>${esc(x)}</option>`).join("")}
+      ${P.pulse_pattern && !pats.includes(P.pulse_pattern) ? `<option selected>${esc(P.pulse_pattern)} (not in the model)</option>` : ""}</select></label>
+    <label class="field"><span>Braking voltage <em>V</em> ${helpBtn("AC voltage of the motor in braking (field weakening in braking), V. Empty: the voltage of traction of the model (U_TRAC).")}</span>
+      <input type="text" class="num" name="u_brake_V" data-motop="u_brake_V" value="${esc(P.u_brake_V ?? "")}" placeholder="U_TRAC of the model"></label>`;
+}
+function motOpSummary(n) {
+  const P = n.params || {}, pats = Object.keys((motData(n) || {}).harmonic || {});
+  return `${esc(P.pulse_pattern || (pats[0] ? pats[0] : "no model"))} · braking ${P.u_brake_V ? `${esc(String(P.u_brake_V))} V` : "at U_TRAC"}`;
+}
+
 /* Temperature limits of the motor (REQ-THERM-026), entered in its component form (REQ-THERM-036) */
 const MOT_LIMITS = [["winding", "Winding"], ["rotor_avg", "Rotor"], ["yoke_avg", "Stator yoke (optional)"], ["outlet_air", "Outlet air (optional)"]];
 
@@ -73,6 +88,15 @@ function motBind(box, n, t, d, types) {
     if (!Object.keys(L).length) delete n.params.temp_limits;
     if (n.params.temp_limits) sameSpread(n, t, "temp_limits");      // REQ-VEH-036: the same for the identical motors
     else if (n.same) sameMembers(n).forEach((x) => { if (x.params) delete x.params.temp_limits; });
+    d.changed();
+  }));
+  box.querySelectorAll("[data-motop]").forEach((i) => i.addEventListener("change", (ev) => {   // REQ-VEH-076
+    ev.stopPropagation();
+    const k = i.dataset.motop, v = i.value.trim().replace(" (not in the model)", "");
+    if (k === "u_brake_V" && v && !(Number(v.replace(",", ".")) > 0)) { toast("A voltage in V above 0, or empty", true); return; }
+    histNext(`change ${n.name} · ${k === "u_brake_V" ? "braking voltage" : "pulse pattern"}`);
+    if (!v) delete n.params[k]; else n.params[k] = k === "u_brake_V" ? Number(v.replace(",", ".")) : v;
+    if (n.same) sameMembers(n).forEach((x) => { if (x === n) return; x.params = x.params || {}; if (v) x.params[k] = n.params[k]; else delete x.params[k]; });
     d.changed();
   }));
   box.querySelector('[data-mot="load"]').onclick = async () => { const f = await pickFile(ftAccept("motor"), true); if (f) load(f.name, f.data); };
@@ -155,7 +179,7 @@ function motCurves(n) {
 /* ================================================================== form of the traction motor (REQ-VEH-072, 073)
    Model at the top, then folding sections with a one-line summary; the envelope in two columns (traction | brake,
    traction boost | brake boost), each group lightly framed. The state of every section is kept between motors. */
-const MOT_SECS = { component: false, envelope: true, effmap: false, limits: false, circuit: false };
+const MOT_SECS = { component: false, envelope: true, operation: false, effmap: false, limits: false, circuit: false };
 function motSecOpen(k) { const o = S.ui.motSec = S.ui.motSec || { ...MOT_SECS }; return o[k] ?? MOT_SECS[k]; }
 
 function motSec(key, title, summary, body) {
@@ -205,6 +229,7 @@ function motorForm(n, t, d) {
     ${motFormHtml(n)}
     ${motSec("component", "Component", `${esc(n.name)} · ${d.rot(n)}°${n.same ? " · identical" : ""}`, archComponentFields(n, d) + sameField(n, t))}
     ${motSec("envelope", "Torque envelope", envSum, groups)}
+    ${motSec("operation", "Converter and braking", motOpSummary(n), motOpHtml(n))}
     ${motSec("effmap", "Efficiency map", m ? "check of the loss data of the model" : "needs a model", m ? `<div id="motEff"><p class="hint">Calculated when this section is opened.</p></div>`
       : '<p class="hint">Load the model of the motor above to see its efficiency map and the losses along the torque envelope.</p>')}
     ${motSec("limits", "Temperature limits", limSum, motLimitsHtml(n))}
@@ -224,7 +249,8 @@ async function motEffMap(n) {
   const b = $("motEff");
   if (!b) return;
   const pats = Object.keys((motData(n) || {}).harmonic || {});
-  b.innerHTML = (pats.length > 1 ? `<label class="field"><span>Pulse pattern</span><select data-motpat>${pats.map((p) => `<option ${p === S.ui.thPat ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : "")
+  const cur = S.ui.thPat || (n.params || {}).pulse_pattern || pats[0];
+  b.innerHTML = (pats.length > 1 ? `<label class="field"><span>Pulse pattern</span><select data-motpat>${pats.map((p) => `<option ${p === cur ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : "")
     + figHtml(r.figure) + `<div class="table-wrap"><table class="table compact"><thead><tr><th>Mode</th><th class="num">rpm</th><th class="num">N·m</th><th class="num">A</th><th class="num">kW</th><th class="num">Losses kW</th><th class="num">η</th></tr></thead><tbody>
     ${r.envelope.map((x) => `<tr><td>${esc(x.mode)}</td><td class="num">${fmt(x.n, 0)}</td><td class="num">${fmt(x.T, 0)}</td><td class="num">${fmt(x.I1, 0)}</td><td class="num">${fmt(x.P_mech_kW, 1)}</td><td class="num">${fmt(x.P_loss_kW, 2)}</td><td class="num">${x.eta == null ? "—" : fmt(x.eta, 3)}</td></tr>`).join("")}</tbody></table></div>`;
   b.dataset.done = n.id + "|" + (S.ui.thPat || "");

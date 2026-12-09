@@ -20,7 +20,7 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 10
+FORMAT_VERSION = 11
 #: identifier of a project file (REQ-GEN-044), the first key of the file
 PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
@@ -294,8 +294,50 @@ def _migrate_9(d: dict, notes: list) -> dict:
     return out
 
 
+def _migrate_10(d: dict, notes: list) -> dict:
+    """Format 10 → 11: the pulse pattern and the braking voltage are data of the traction motor, set in its form
+    (REQ-THERM-047, REQ-VEH-076). Those set in Thermal go into every traction motor that has none; the values set per
+    simulation are dropped, with a note."""
+    out = copy.deepcopy(d)
+    th = out.get("thermal") if isinstance(out.get("thermal"), dict) else None
+    if th is None:
+        return out
+    pat, ub = th.pop("pulse_pattern", None), th.pop("u_brake_V", None)
+    arch = out.get("architecture") if isinstance(out.get("architecture"), dict) else {}
+    moved = []
+    for n in arch.get("nodes") or []:
+        if not (isinstance(n, dict) and n.get("type") == "traction_motor"):
+            continue
+        p = n.setdefault("params", {}) if isinstance(n.get("params", {}), dict) else {}
+        took = False
+        if pat not in (None, "") and not p.get("pulse_pattern"):
+            p["pulse_pattern"] = pat
+            took = True
+        if ub not in (None, "", 0, 0.0) and not p.get("u_brake_V"):
+            p["u_brake_V"] = ub
+            took = True
+        if took:
+            moved.append(n.get("name") or n.get("id"))
+    if moved:
+        notes.append("The pulse pattern and the braking voltage of Thermal are now data of the traction motor: they were "
+                     "copied into " + ", ".join(map(str, moved)) + " (Vehicle → Power architecture, form of the motor).")
+    dropped = []
+    for cid, o in (th.get("cases") or {}).items():
+        if isinstance(o, dict) and any(o.get(k) not in (None, "", 0, 0.0) for k in ("pulse_pattern", "u_brake_V")):
+            dropped.append(str(cid))
+        if isinstance(o, dict):
+            o.pop("pulse_pattern", None)
+            o.pop("u_brake_V", None)
+    if isinstance(th.get("cases"), dict):
+        th["cases"] = {k: v for k, v in th["cases"].items() if v}
+    if dropped:
+        notes.append("The pulse pattern and braking voltage set per simulation in Thermal (" + ", ".join(dropped) + ") were "
+                     "removed: they are set once in the form of the motor.")
+    return out
+
+
 MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
-              8: _migrate_8, 9: _migrate_9}
+              8: _migrate_8, 9: _migrate_9, 10: _migrate_10}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:

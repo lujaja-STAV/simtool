@@ -350,24 +350,12 @@ const GUIDES = {
     needs: "sources, loads and a scenario",
     produces: "voltage at every device and current in every wire",
   },
-  "thermal.motor": {
-    intro: "The traction motor as defined in the power architecture, read-only: its model, its temperature limits and the check of its loss data.",
-    steps: [
-      ["Family", "The switch Traction motor · Traction battery at the top of Component data, Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
-      ["Motor thermal model", "The model of each motor (.simmot: thermal network, motor data and harmonic losses) is loaded, chosen from the library, exported and removed only in its component form in Vehicle → Power architecture. «Edit in the power architecture» opens the motor there."],
-      ["Check", "The efficiency map and the losses along the torque envelope are in the form of the motor (power architecture, section «Efficiency map»): they show whether the model and the envelope agree."],
-      ["Temperature limits", "Maximum admissible winding and rotor temperatures (optional: yoke, outlet air), entered in the form of the motor in the power architecture; the results above them are shown in red and the limits as dashed lines."],
-    ],
-    needs: "the traction motors of the power architecture",
-    produces: "the losses of the motor at every point of a run",
-    more: "The parameters of the thermal network come preconfigured (a local defaults file, outside the repository) and are changed only in the advanced settings, under the link at the bottom.",
-  },
   "thermal.run": {
     intro: "Each Performance case is a load profile: its efforts shared out over the motors that pull or brake in that mode give the torque and speed of one motor, and its losses heat the thermal network.",
     steps: [
-      ["Family", "The switch Traction motor · Traction battery at the top of Component data, Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
-      ["Settings", "Ambient temperature, pulse pattern, braking voltage, cold or given start, number of cycles or a duration, step (default 2 s)."],
-      ["Per simulation", "Each case can have its own ambient, braking voltage, pulse pattern and initial state (cold, given winding·yoke·rotor, or the 8 nodes). The repetition (one time, N cycles, up to a duration) is set per case in Performance → Simulation cases."],
+      ["Family", "The switch Traction motor · Traction battery at the top of Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
+      ["Settings", "The defaults of the simulation: motor, ambient temperature, cold or given start, number of cycles or a duration, step (default 2 s). Below, read-only, the data of the motor (model, pulse pattern, braking voltage, limits): they are set only in its form in the power architecture («Edit in the power architecture»). The link «Advanced thermal-network settings…» opens the parameters of the network."],
+      ["Per simulation", "Each case can have its own ambient and initial state (cold, given winding·yoke·rotor, or the 8 nodes). The repetition (one time, N cycles, up to a duration) is set per case in Performance → Simulation cases."],
       ["Run", "Maximum temperatures of the winding, rotor, yoke and outlet air of every case; click a case for the curves of every node, the losses and the load."],
       ["Report", "The PDF report of Performance includes a section with these results; Export Excel gives the curves."],
     ],
@@ -377,7 +365,7 @@ const GUIDES = {
   "thermal.profile": {
     intro: "A run from the time, speed and torque of one motor computed by another program, to compare with it.",
     steps: [
-      ["Family", "The switch Traction motor · Traction battery at the top of Component data, Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
+      ["Family", "The switch Traction motor · Traction battery at the top of Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
       ["Template", "Columns time_s, speed_rpm and torque_Nm (+ traction, − braking); optional ambient temperature."],
       ["Run", "The settings of Simulations apply (start, cycles, step)."],
     ],
@@ -385,7 +373,7 @@ const GUIDES = {
     produces: "motor temperatures along that profile",
   },
   "thermal.battery": {
-    intro: "Traction battery (switch at the top of Component data, Simulations and External profile): the cell thermal node and the cooling of the battery model, driven by the battery power of every Performance case (the same calculation as the battery results of the cases) or by an external power profile.",
+    intro: "Traction battery (switch at the top of Simulations and External profile): the cell thermal node and the cooling of the battery model, driven by the battery power of every Performance case (the same calculation as the battery results of the cases) or by an external power profile.",
     steps: [
       ["Battery", "Model, size, ESC, cooling and temperature limits come from the form of the battery in the power architecture; «Edit in the power architecture» opens it. Without a cell limit, the upper bound of the validated range of the model is used."],
       ["Per simulation", "Ambient (shared with the motor) and initial cell temperature of each case; empty: the values of the battery form. The repetition (one time, N cycles, up to a duration, up to steady state) is set in Performance → Simulation cases."],

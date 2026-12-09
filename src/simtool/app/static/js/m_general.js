@@ -87,7 +87,7 @@ function gettingStarted() {
     ["Enter the axle masses", axles.some((a) => Object.values(a.mass_t || {}).some((m) => Number(m) > 0)), "veh.masses"],
     ["Load the routes (track data Excel)", (P.performance.tracks || []).length > 0, "perf.lines"],
     ["Define and run simulation cases", (P.performance.cases || []).length > 0, "perf.cases"],
-    ["Enter the motor loss data and check its temperatures", nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor), "thermal.motor"],
+    ["Enter the motor loss data and check its temperatures", nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor), "thermal.run"],
     ...(devModules() ? [["Fill in the auxiliary loads", ((P.auxiliaries || {}).loads || []).length > 0, "aux.table"]] : []),
     ["Add your company logo and colours", !!S.hasLogo, "settings"],
     ["Connect simtool to Claude (optional)", !!(S.claude && S.claude.connected), "claude"],

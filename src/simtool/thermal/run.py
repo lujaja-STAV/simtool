@@ -16,10 +16,11 @@ Project section ``thermal``::
     cycles: 1
     duration_h: 2
     step_s: 2.0                       # integration step dt (A.2)
-    pulse_pattern: ""                 # default pulse pattern (first one of the motor data)
-    u_brake_V: 0                      # braking AC voltage (0: U_TRAC of the motor)
     motor: ""                         # traction motor component modelled (default: the first one)
-    cases: {<case id>: {ambient_C, pulse_pattern, u_brake_V}}   # per simulation (REQ-THERM-006, REQ-THERM-011)
+    cases: {<case id>: {ambient_C, initial, ...}}   # per simulation (REQ-THERM-011)
+
+The pulse pattern and the braking voltage are data of the motor, in its component (``params.pulse_pattern``,
+``params.u_brake_V``; REQ-THERM-047, REQ-VEH-076), never settings of Thermal.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ H_FINE = 0.25                         # s: grid of the losses (A.2)
 DEFAULT_SETTINGS = {"ambient_C": 25.0, "initial": "ambient",
                     "initial_C": {"winding": 80.0, "yoke": 60.0, "rotor": 90.0},
                     "initial_nodes": {}, "repeat": "cycles", "cycles": 1, "duration_h": 2.0, "step_s": 2.0,
-                    "pulse_pattern": "", "u_brake_V": 0.0, "motor": "", "cases": {},
+                    "motor": "", "cases": {},
                     "steady_tol_K": 0.1, "steady_max_cycles": 60}
 RESULTS = {"winding": "Winding (average)", "rotor_avg": "Rotor (bars and rings)", "yoke_avg": "Stator yoke",
            "outlet_air": "Outlet air"}
@@ -101,10 +102,30 @@ def motors(project: dict) -> list[dict]:
         if n.get("type") != "traction_motor":
             continue
         data, src = loss_data(n)
+        p = n.get("params") or {}
         out.append({"id": n["id"], "name": n.get("name") or n["id"], "has_data": not check(data),
+                    "pulse_pattern": p.get("pulse_pattern") or "", "u_brake_V": p.get("u_brake_V") or None,
                     "patterns": list((data.get("harmonic") or {}).keys()), "source": src,
                     "own_data": bool((n.get("params") or {}).get("loss_data", {}).get("motor"))})
     return out
+
+
+def operation(node: dict, motor: Motor | None = None) -> tuple[str | None, float | None]:
+    """Pulse pattern and braking voltage of a motor component (REQ-THERM-047, REQ-VEH-076): those of its form; empty
+    pattern = the first of its model, empty braking voltage = U_TRAC of the model (``None``)."""
+    p = node.get("params") or {}
+    if motor is None:
+        motor = model_of(node)[0]
+    pattern = str(p.get("pulse_pattern") or "") or (motor.patterns[0] if motor.patterns else None)
+    if pattern and motor.patterns and pattern not in motor.patterns:
+        raise ValueError(f"Pulse pattern «{pattern}» of {node.get('name') or node.get('id')} is not in its model "
+                         f"({', '.join(motor.patterns)}): choose one in the form of the motor")
+    ub = p.get("u_brake_V")
+    try:
+        ub = float(ub) if ub not in (None, "", 0, 0.0) else None
+    except (TypeError, ValueError):
+        raise ValueError(f"Braking voltage of {node.get('name') or node.get('id')}: «{ub}» is not a number") from None
+    return pattern, ub
 
 
 def motor_node(project: dict, motor_id: str | None = None) -> dict:
@@ -370,11 +391,7 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
     if st["repeat"] == "steady":
         return simulate_steady(node, prof, st, opts)
     T_amb0 = float(opts.get("ambient_C") if opts.get("ambient_C") not in (None, "") else st["ambient_C"])
-    pattern = opts.get("pulse_pattern") or st.get("pulse_pattern") or (motor.patterns[0] if motor.patterns else None)
-    if pattern and motor.patterns and pattern not in motor.patterns:
-        raise ValueError(f"Pulse pattern «{pattern}» is not in the motor data ({', '.join(motor.patterns)})")
-    ub = opts.get("u_brake_V") if opts.get("u_brake_V") not in (None, "", 0, 0.0) else st.get("u_brake_V")
-    ub = float(ub) if ub not in (None, "", 0, 0.0) else None
+    pattern, ub = operation(node, motor)
     dt = float(st.get("step_s") or 2.0)
     if not H_FINE <= dt <= 60:
         raise ValueError(f"The integration step must be between {H_FINE:g} s and 60 s")

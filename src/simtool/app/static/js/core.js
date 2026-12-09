@@ -283,7 +283,7 @@ const MODULES = [
   { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, PDF report",
     pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"], ["perf.sweep", "Sweeps"]] },
   { id: "thermal", name: "Thermal", long: "Thermal validation", text: "Traction motor and traction battery temperatures along the runs",
-    pages: [["thermal.motor", "Component data"], ["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
+    pages: [["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
   { id: "aux", later: true, name: "Auxiliaries", long: "Auxiliary balance", text: "Loads per converter, modes × cases",
     pages: [["aux.diagram", "Diagram"], ["aux.table", "Load table"], ["aux.modes", "Modes and cases"], ["aux.results", "Results"]] },
   { id: "harm", later: true, name: "Harmonics & EMC", long: "Harmonics, network and EMC", text: "DC network, spectra, requirement sets, FFT",
@@ -320,7 +320,7 @@ function setGuide(open, route = S.route) {
 }
 
 function renderGuide() {
-  const g = (typeof GUIDES !== "undefined" && GUIDES[S.ui.thFam === "battery" && /^thermal\.(motor|run|profile)$/.test(S.route) && GUIDES["thermal.battery"] ? "thermal.battery" : S.route]) || null;
+  const g = (typeof GUIDES !== "undefined" && GUIDES[S.ui.thFam === "battery" && /^thermal\.(run|profile)$/.test(S.route) && GUIDES["thermal.battery"] ? "thermal.battery" : S.route]) || null;
   const box = $("guide");
   const split = typeof splitPrefs === "function" && splitPrefs().open && S.project && S.route !== "welcome";   // REQ-GEN-066
   document.body.classList.toggle("has-guide", !!g && guideOpen() && !split);

@@ -111,5 +111,5 @@ def test_project_of_format_9_gets_an_empty_history():
     old = yaml.safe_load((DATA / "project_format9.yaml").read_text(encoding="utf-8"))
     assert old["format_version"] == 9 and "history" not in old
     p = normalize(old)
-    assert p["format_version"] == FORMAT_VERSION == 10 and p["history"] == []
+    assert p["format_version"] == FORMAT_VERSION >= 10 and p["history"] == []
     assert p["architecture"]["nodes"][0]["name"] == "Motor 1"

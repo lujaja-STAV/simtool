@@ -1731,3 +1731,4 @@ details.msec > summary:hover .msec-t { color: var(--primary); }
 .recent li:hover .r-x, .recent .r-x:focus-visible { opacity: 1; }
 .recent .r-x:hover { background: var(--bad-soft, #FDE8E6); color: var(--bad); }
 .toast .note-act { margin-left: 4px; }
+.th-motor { border-top: 1px solid var(--line, #E3E7ED); margin-top: 6px; padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
