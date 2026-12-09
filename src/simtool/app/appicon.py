@@ -1,6 +1,6 @@
 """The icon of simtool: a generic train (REQ-GEN-035), never a company logo.
 
-``packaging/make_icon.py`` saves it as the icon of simtool.exe; the application window uses it too (REQ-GEN-073), also
+``packaging/make_icon.py`` saves it as the icon of simtool.exe; the application window uses it too (REQ-GEN-074), also
 when started with ``python -m simtool``, where the program is python.exe and Windows would show the Python icon.
 """
 from __future__ import annotations

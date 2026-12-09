@@ -1386,7 +1386,7 @@ body.alt-keys .mb-btn u { text-decoration: underline; text-underline-offset: 2px
 .mb-search kbd { margin: 0; }
 .mb-prod { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .mb-prod .mono { font-size: 11px; }
-/* REQ-GEN-073: the menu bar in the primary colour, under the coloured title bar of REQ-GEN-050, reads as one wider
+/* REQ-GEN-074: the menu bar in the primary colour, under the coloured title bar of REQ-GEN-050, reads as one wider
    blue band. Its menus (.mb-pop) keep the colours of the page. */
 .menubar { height: 40px; background: var(--primary); border-bottom: 0; box-shadow: 0 1px 0 rgba(0, 0, 0, .12); }
 .menubar .mb-mark { background: #fff; color: var(--primary); }
@@ -1664,7 +1664,7 @@ html[data-theme="dark"] textarea { background-color: #D3D7DC; }
 .hm-next span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 @media (max-width: 1100px) { .hm-hero { grid-template-columns: 1fr; } .hm-bottom { grid-template-columns: 1fr; } }
 html[data-theme="dark"] .hm-hero { filter: invert(1) hue-rotate(180deg); }
-/* REQ-GEN-073: the blue band stays blue in the dark theme; its open menus are turned back to the dark page colours */
+/* REQ-GEN-074: the blue band stays blue in the dark theme; its open menus are turned back to the dark page colours */
 html[data-theme="dark"] .menubar, html[data-theme="dark"] .menubar .mb-pop { filter: invert(1) hue-rotate(180deg); }
 /* thumbnails of the recent projects (REQ-GEN-070) */
 .recent button.has-thumb { grid-template-columns: 96px minmax(0, 1fr) auto; column-gap: 12px; }

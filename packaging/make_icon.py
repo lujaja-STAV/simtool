@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "packaging" / "simtool.ico"
 sys.path.insert(0, str(ROOT / "src"))
-from simtool.app.appicon import save_icon, train_image  # noqa: E402,F401  (the drawing lives in the package: REQ-GEN-073)
+from simtool.app.appicon import save_icon, train_image  # noqa: E402,F401  (the drawing lives in the package: REQ-GEN-074)
 
 
 def make_icon(out: Path = OUT) -> Path:

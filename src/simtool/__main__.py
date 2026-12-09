@@ -103,7 +103,7 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                 win.events.shown += shown
                 from .app.appicon import window_icon
                 kw = {"debug": os.environ.get("SIMTOOL_DEBUG") == "1"}           # REQ-GEN-072: developer tools
-                icon = window_icon()                                             # REQ-GEN-073: the train, not Python's
+                icon = window_icon()                                             # REQ-GEN-074: the train, not Python's
                 try:
                     webview.start(**kw, **({"icon": icon} if icon else {}))
                 except TypeError:                                                # older pywebview without «icon»

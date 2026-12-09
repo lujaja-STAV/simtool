@@ -198,7 +198,7 @@ def test_no_font_name_in_the_splash_options():
 
 
 def test_window_gets_the_train_icon(monkeypatch, tmp_path):
-    """REQ-GEN-073: the window shows the simtool icon, also from python -m simtool (drawn into the user folder)."""
+    """REQ-GEN-074: the window shows the simtool icon, also from python -m simtool (drawn into the user folder)."""
     monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
     monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
     win = fake_webview(monkeypatch, lambda w: None)
