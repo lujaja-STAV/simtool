@@ -43,6 +43,8 @@ planning each version), `docs/PLATFORM.md`
 - Start screen (REQ-GEN-068): `page("home")` in `m_general.js`; a module's state and key figures come from
   `homeState`/`homeFigures` (add a case there for each new module). Page animation (REQ-GEN-069) is `pg-enter` in
   `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`.
+- Loading screen of the executable (REQ-GEN-071): `packaging/make_splash.py` draws it (the spec builds it, Splash
+  target; skipped where Tcl/Tk is missing); `app/splash.py` writes the progress and closes it when the page has loaded.
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,

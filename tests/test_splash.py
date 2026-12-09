@@ -1,0 +1,151 @@
+"""Loading screen of the executable (REQ-GEN-071)."""
+import importlib.util
+import os
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from simtool import __main__ as launcher
+from simtool.app import splash
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FakeSplash(types.ModuleType):
+    """Stands for the ``pyi_splash`` module the bootloader provides inside the executable."""
+
+    def __init__(self):
+        super().__init__("pyi_splash")
+        self.texts, self.closed = [], 0
+
+    def is_alive(self):
+        return not self.closed
+
+    def update_text(self, text):
+        self.texts.append(text)
+
+    def close(self):
+        self.closed += 1
+
+
+@pytest.fixture
+def fake_splash(monkeypatch):
+    m = FakeSplash()
+    monkeypatch.setitem(sys.modules, "pyi_splash", m)
+    monkeypatch.setenv("_PYI_SPLASH_IPC", "1234")
+    monkeypatch.setattr(splash, "_closed", False)
+    return m
+
+
+class Event(list):
+    def __iadd__(self, fn):
+        self.append(fn)
+        return self
+
+    def fire(self):
+        for fn in self:
+            fn()
+
+
+def fake_webview(monkeypatch, on_start):
+    wv = types.ModuleType("webview")
+    wv.settings = {}
+    win = types.SimpleNamespace(events=types.SimpleNamespace(shown=Event(), loaded=Event()), native=None)
+    wv.create_window = lambda *a, **k: win
+    wv.start = lambda: on_start(win)
+    wv.windows = [win]
+    monkeypatch.setitem(sys.modules, "webview", wv)
+    return win
+
+
+def test_does_nothing_outside_the_executable(monkeypatch):
+    monkeypatch.delenv("_PYI_SPLASH_IPC", raising=False)
+    monkeypatch.setattr(splash, "_closed", False)
+    splash.update("Loading")       # no pyi_splash module, no error
+    splash.close()
+
+
+def test_not_imported_when_the_bootloader_shows_no_screen(monkeypatch):
+    """Without the bootloader's variable the module is never imported (it would print an error)."""
+    monkeypatch.delenv("_PYI_SPLASH_IPC", raising=False)
+    monkeypatch.setattr(splash, "_closed", False)
+    m = FakeSplash()
+    monkeypatch.setitem(sys.modules, "pyi_splash", m)
+    splash.update("Loading")
+    assert m.texts == []
+
+
+def test_worker_processes_never_show_it(monkeypatch):
+    monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)
+    splash.start()
+    assert os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
+
+
+def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch):
+    seen = {}
+
+    def run(win):
+        win.events.shown.fire()
+        seen["before"] = fake_splash.closed
+        win.events.loaded.fire()
+        seen["after"] = fake_splash.closed
+    monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
+    monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", s))
+    fake_webview(monkeypatch, run)
+    launcher._app(False, 0)
+    assert fake_splash.texts == ["Loading the calculation libraries…", "Starting the local server…",
+                                 "Opening the window…"]
+    assert seen["before"] == 0 and seen["after"] == 1
+    assert 0 < seen["later"] <= 10           # closed anyway soon after the window shows
+    splash.close()
+    assert fake_splash.closed == 1           # closing twice does nothing more
+
+
+def test_closed_before_the_browser_opens(fake_splash, monkeypatch):
+    monkeypatch.setitem(sys.modules, "webview", None)          # no pywebview: browser
+    monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
+    state = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda u: state.append(fake_splash.closed))
+
+    def stop(_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(launcher.time, "sleep", stop)
+    launcher._app(False, 0)
+    assert state == [1]
+
+
+def test_closed_when_the_start_fails(fake_splash, monkeypatch):
+    def boom(port):
+        raise OSError("port in use")
+    monkeypatch.setattr("simtool.app.server.start", boom)
+    with pytest.raises(OSError):
+        launcher._app(False, 0)
+    assert fake_splash.closed == 1
+
+
+def test_closed_at_once_for_command_line_use(fake_splash, capsys):
+    launcher.main(["instances", "--json"])
+    assert fake_splash.closed == 1
+
+
+def _make_splash_module():
+    spec = importlib.util.spec_from_file_location("make_splash", ROOT / "packaging" / "make_splash.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_loading_screen_image(tmp_path):
+    ms = _make_splash_module()
+    out = ms.make_splash(tmp_path / "splash.png", version="9.8.7")
+    from PIL import Image
+    im = Image.open(out).convert("RGB")
+    assert im.size == ms.SIZE
+    colours = {c for _, c in im.getcolors(im.size[0] * im.size[1])}
+    assert (255, 0, 255) not in colours                       # magenta is the transparent colour on Windows
+    assert (255, 255, 255) in colours                         # the white train and name
+    assert im.getpixel((20, 20))[2] > im.getpixel((20, 20))[0]   # blue background (primary colour)
+    x, y = ms.TEXT_POS
+    assert 0 < x < im.size[0] and 0 < y < im.size[1]

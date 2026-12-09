@@ -71,8 +71,29 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
+
+
+def loading_screen():
+    """Loading screen shown by the bootloader as soon as simtool.exe opens (REQ-GEN-071). The build goes on without it
+    where it cannot be made (no Pillow, no Tcl/Tk): the application then simply opens without it."""
+    try:
+        sys.path.insert(0, os.path.join(ROOT, "packaging"))
+        import make_splash
+        png = make_splash.make_splash(version=__version__)
+        return Splash(
+            str(png), binaries=a.binaries, datas=a.datas,
+            text_pos=make_splash.TEXT_POS, text_size=10, text_font=make_splash.TEXT_FONT,
+            text_color=make_splash.TEXT_COLOR, text_default="Starting simtool\u2026",
+            center="active" if sys.platform == "win32" else "default",   # on the screen where the mouse is
+        )
+    except (Exception, SystemExit) as exc:  # noqa: BLE001
+        print("simtool.spec: NO loading screen:", exc)
+        return None
+
+
+splash = loading_screen()
 exe = EXE(
-    pyz, a.scripts, [],
+    pyz, a.scripts, *([splash] if splash else []), [],
     exclude_binaries=True,
     name="simtool",
     console=False,
@@ -105,4 +126,4 @@ mexe = EXE(
     icon=icon if os.path.isfile(icon) else None,
     version=version_info("simtool - Claude bridge", "simtool-mcp"),
 )
-coll = COLLECT(exe, a.binaries, a.datas, mexe, m.binaries, m.datas, name="simtool")
+coll = COLLECT(exe, a.binaries, a.datas, *([splash.binaries] if splash else []), mexe, m.binaries, m.datas, name="simtool")

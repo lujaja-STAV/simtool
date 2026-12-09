@@ -29,3 +29,5 @@ thermal_defaults.yaml
 Thumbs.db
 desktop.ini
 .DS_Store
+# Loading screen of the executable, generated at build time (REQ-GEN-071)
+packaging/splash.png

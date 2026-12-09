@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Loading screen** (REQ-GEN-071): opening simtool.exe shows a loading screen at once (banner style with the train,
+  the version and what is loading) until the application page has loaded in its window.
 - **Stopping distances (EN 14531-1)** (REQ-PERF-076/077): static requirement «Stopping distance» (emergency: friction
   brake only; service: electric + friction at the service deceleration) with delay and build-up times; card «Stopping
   distances by mode» in Static requirements: every mode × each speed, limits in red, also in the PDF.

@@ -59,6 +59,16 @@ class _DesktopApi:
 
 
 def _app(browser: bool, port: int, project: str | None = None) -> None:
+    from .app import splash
+    try:
+        _app_window(browser, port, project)
+    finally:
+        splash.close()                      # whatever happens, the loading screen never stays (REQ-GEN-071)
+
+
+def _app_window(browser: bool, port: int, project: str | None = None) -> None:
+    from .app import splash
+    splash.update("Loading the calculation libraries\u2026")
     from .app import live
     from .app.branding import load_theme
     from .app.server import start
@@ -67,6 +77,7 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
         from .app import headless
         headless.open_project(project)
         live.LIVE.headless = False
+    splash.update("Starting the local server\u2026")
     srv, url = start(port)
     _claude_link(url)
     theme, _ = load_theme()
@@ -83,7 +94,13 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
                 bg = (theme.get("colors") or {}).get("background") or "#F4F5F7"
                 win = webview.create_window(title, url, width=1440, height=900, min_size=(1100, 700), js_api=_DesktopApi(),
                                             background_color=bg if window_frame.HEX.match(bg) else "#F4F5F7")
-                win.events.shown += lambda: window_frame.paint(win, theme)      # REQ-GEN-050
+                splash.update("Opening the window\u2026")
+
+                def shown():
+                    window_frame.paint(win, theme)                               # REQ-GEN-050
+                    splash.close_later(8)                                        # REQ-GEN-071, if «loaded» never comes
+                win.events.shown += shown
+                win.events.loaded += splash.close                                # the page is there: REQ-GEN-071
                 webview.start()
             except Exception as exc:  # no usable window backend (e.g. .NET runtime blocked or missing): use the browser
                 print(f"Own window not available ({type(exc).__name__}); opening in the browser instead.")
@@ -92,6 +109,7 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
                 srv.shutdown()
                 return
     print(f"{title} at {url}  (Ctrl+C to quit)")
+    splash.close()
     webbrowser.open(url)
     try:
         while True:
@@ -160,6 +178,8 @@ def _run(case: str, out: str | None, plots: bool) -> None:
 
 
 def main(argv=None) -> None:
+    from .app import splash
+    splash.start()
     ap = argparse.ArgumentParser(prog="simtool", description="Electrical modelling of railway vehicles")
     ap.add_argument("--version", action="version", version=f"simtool {__version__}")
     sub = ap.add_subparsers(dest="cmd")
@@ -179,7 +199,13 @@ def main(argv=None) -> None:
     r.add_argument("--no-plots", action="store_true")
     m = sub.add_parser("mcp", help="Claude bridge (MCP server on stdin/stdout)")
     m.add_argument("--instance", help="instance to talk to (or SIMTOOL_INSTANCE); default instance otherwise")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        splash.close()
+        raise
+    if args.cmd not in (None, "app") or getattr(args, "headless", False):
+        splash.close()                       # the loading screen is only for the window (REQ-GEN-071)
     if args.cmd == "mcp":
         from .mcp import main as mcp_main
         mcp_main(["--instance", args.instance] if args.instance else [])

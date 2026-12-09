@@ -145,3 +145,4 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 - 2026-12-08: REQ-GEN-069 (smooth change of page) and REQ-GEN-070 (thumbnails of the vehicle in the recent projects), asked by the author.
 - 2026-12-08: REQ-GEN-068…070 implemented (start screen in `m_general.js` with `homeFigures`/`homeState`, page animation in `go()`, thumbnails in `api.recent_list`); status Done.
 - 2026-12-09: REQ-GEN-071 (loading screen when the executable opens), asked by the author.
+- 2026-12-09: REQ-GEN-071 implemented (`packaging/make_splash.py`, Splash target in `simtool.spec`, `app/splash.py`); status Done, to be confirmed on the Windows executable.
