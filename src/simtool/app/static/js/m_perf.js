@@ -284,11 +284,11 @@ function routeFacts(t) {
   const sched = st.reduce((a, s) => (s[4] != null ? Math.max(a, s[4]) : a), 0);
   const fact = (k, v) => `<div><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
   return `<div class="card"><div class="card-head primary"><span class="card-title">${esc(t.name)}</span><span class="muted">${esc(t.id)}</span></div><div class="facts">
-    ${fact("Length", fmt(len / 1000, 2) + " km")}${fact("Stations", String(st.length - nLight - nCross))}${fact("Traffic lights", String(nLight))}${fact("Crossings", String(nCross))}
-    ${fact("Steepest up / down", g.length ? `${fmt(Math.max(0, ...g), 1)} / ${fmt(Math.min(0, ...g), 1)} ‰` : "—")}
-    ${fact("Speed limits", vl.length ? `${fmt(Math.min(...vl), 0)}–${fmt(Math.max(...vl), 0)} km/h` : "—")}${fact("Curves", String((t.curves || []).length))}
+    ${fact("Length", fmt(len / 1000, 2) + "\u00a0km")}${fact("Stations", String(st.length - nLight - nCross))}${fact("Traffic lights", String(nLight))}${fact("Crossings", String(nCross))}
+    ${fact("Steepest up / down", g.length ? `${fmt(Math.max(0, ...g), 1)}\u00a0/\u00a0${fmt(Math.min(0, ...g), 1).replace("-", "−")}\u00a0‰` : "—")}
+    ${fact("Speed limits", vl.length ? `${fmt(Math.min(...vl), 0)}–${fmt(Math.max(...vl), 0)}\u00a0km/h` : "—")}${fact("Curves", String((t.curves || []).length))}
     ${fact("Timetable (from start)", sched ? mmss(sched) : "—")}
-    ${fact("Without catenary", (t.no_catenary || []).length ? t.no_catenary.map(([a, b]) => `${fmt(a / 1000, 2)}–${fmt(b / 1000, 2)} km`).join(", ") : "none")}</div></div>`;
+    ${fact("Without catenary", (t.no_catenary || []).length ? t.no_catenary.map(([a, b]) => `${fmt(a / 1000, 2)}–${fmt(b / 1000, 2)}\u00a0km`).join(", ") : "none")}</div></div>`;
 }
 
 page("perf.lines", {
