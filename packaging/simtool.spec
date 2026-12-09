@@ -76,6 +76,9 @@ pyz = PYZ(a.pure)
 def loading_screen():
     """Loading screen shown by the bootloader as soon as simtool.exe opens (REQ-GEN-071). The build goes on without it
     where it cannot be made (no Pillow, no Tcl/Tk): the application then simply opens without it."""
+    if os.environ.get("SIMTOOL_NO_SPLASH") == "1":
+        print("simtool.spec: NO loading screen (SIMTOOL_NO_SPLASH=1)")
+        return None
     try:
         sys.path.insert(0, os.path.join(ROOT, "packaging"))
         import make_splash

@@ -31,3 +31,5 @@ desktop.ini
 .DS_Store
 # Loading screen of the executable, generated at build time (REQ-GEN-071)
 packaging/splash.png
+# Output of packaging/build_windows.bat
+/build.log

@@ -36,6 +36,7 @@ def fake_splash(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyi_splash", m)
     monkeypatch.setenv("_PYI_SPLASH_IPC", "1234")
     monkeypatch.setattr(splash, "_closed", False)
+    monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)   # restored after main() sets it
     return m
 
 
