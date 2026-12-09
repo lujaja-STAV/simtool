@@ -45,6 +45,7 @@ function trainSvg(info, opts = {}) {
     x += w + 8;
   });
   s += `<line x1="0" y1="${36 + 96}" x2="${W}" y2="${36 + 96}" stroke="#8A929E" stroke-width="2"/>`;
+  if (opts.legend === false) return `<svg class="train" viewBox="0 0 ${W} ${H}" role="img" aria-label="Vehicle layout">${s}</svg>`;
   return `<svg class="train" viewBox="0 0 ${W} ${H}" role="img" aria-label="Vehicle layout">${s}</svg>
     <div class="legend"><span><i style="background:var(--primary);border-radius:50%"></i>Motored axle</span><span><i style="background:#fff;border:2px solid #5A6270;border-radius:50%"></i>Trailer axle</span>
     <span class="muted">Motored axles come from the wheelsets driven by a motor in the architecture.</span></div>`;
@@ -124,12 +125,31 @@ page("welcome", {
   },
 });
 
+/* Thumbnail of a vehicle (REQ-GEN-070): per car, per bogie, 1 = motored axle. */
+function trainThumb(th) {
+  if (!Array.isArray(th) || !th.length) return `<span class="r-thumb none" aria-hidden="true">${modIcon("vehicle", 18)}</span>`;
+  const cw = (c) => Math.max(34, c.reduce((n, b) => n + b.length, 0) * 9 + (c.length + 1) * 6);
+  const W = th.reduce((w, c) => w + cw(c) + 3, 1), H = 30;
+  let x = 1, s = "";
+  th.forEach((c, i) => {
+    const w = cw(c), last = i === th.length - 1;
+    s += `<rect x="${x}" y="3" width="${w}" height="15" rx="${i === 0 || last ? 6 : 2}" class="t-car"/>`;
+    const nb = c.length, span = (b) => b.length * 9;
+    c.forEach((b, bi) => {
+      const bx = nb === 1 ? x + (w - span(b)) / 2 : x + 5 + bi * ((w - 10 - span(b)) / Math.max(1, nb - 1));
+      b.forEach((m, ai) => { s += `<circle cx="${(bx + 4.5 + ai * 9).toFixed(1)}" cy="23" r="3.6" class="${m ? "t-mot" : "t-tr"}"/>`; });
+    });
+    x += w + 3;
+  });
+  return `<svg class="r-thumb" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><line x1="0" y1="27.5" x2="${W}" y2="27.5" class="t-rail"/>${s}</svg>`;
+}
+
 /* List of recent projects: opens the one clicked (start and welcome screens). */
 function recentList() {
   api("/api/recent").then((r) => {
     const box = $("recentBox");
     if (!box) return;
-    box.innerHTML = r.recent.length ? `<ul class="recent">${r.recent.map((x) => `<li><button type="button" data-recent="${esc(x.file)}">
+    box.innerHTML = r.recent.length ? `<ul class="recent">${r.recent.map((x) => `<li><button type="button" class="has-thumb" data-recent="${esc(x.file)}">${trainThumb(x.thumb)}
         <span class="r-name">${esc(x.name)}</span><span class="r-sub">${esc(x.summary || "")}</span><span class="r-time">${relTime(x.time)}</span></button></li>`).join("")}</ul>`
       : '<p class="hint">Projects you open or save appear here.</p>';
     box.querySelectorAll("[data-recent]").forEach((b) => b.onclick = async () => {
@@ -140,39 +160,129 @@ function recentList() {
   }).catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; });
 }
 
+/* ================================================================== start screen of a project (REQ-GEN-068) */
+/* The project at a glance: a banner with the vehicle, one card per module with its state and key results, then the
+   getting-started list, the Claude assistant, the recent projects and the project data. */
+const HOME_TINT = { vehicle: "var(--primary)", perf: "var(--bond, #12866B)", thermal: "#B4531F" };
+
+function homeBars(vals, hi) {
+  const w = 240, h = 42, m = Math.max(...vals, 1e-9), bw = w / vals.length;
+  return `<svg class="hm-bars" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${vals.map((v, i) => {
+    const bh = Math.max(2, h * Math.max(0, v) / m);
+    return `<rect x="${(i * bw + 1).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" class="${i === hi ? "hi" : ""}"/>`;
+  }).join("")}</svg>`;
+}
+
+/* State of a module in words: [kind, text] with kind ok / warn / bad / na. */
+function homeState(m, steps) {
+  const st = moduleState(m);
+  if (m.id === "vehicle") {
+    const ok = steps.slice(0, 3).every((x) => x[1]);
+    return ok ? ["ok", "Complete"] : ["warn", "To complete"];
+  }
+  if (m.id === "thermal" && !S.project.architecture.nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor)) return ["warn", "Needs the motor loss data"];
+  if (!st) return ["na", "Not run yet"];
+  if (st.k === "error") return ["bad", "Results with errors"];
+  if (st.k === "stale") return ["warn", "Out of date: the data changed"];
+  return ["ok", "Results up to date"];
+}
+
+/* Key figures of a module: [[value, label]…] and an optional extra line (small chart or a note). */
+function homeFigures(id) {
+  const P = S.project, nodes = P.architecture.nodes, perf = P.performance;
+  const motors = nodes.filter((n) => n.type === "traction_motor");
+  if (id === "vehicle") {
+    return { nums: [[P.vehicle.layout.cars.length, "cars"], [nodes.length, "components"], [(P.vehicle.modes || []).length, "modes"]] };
+  }
+  if (id === "perf") {
+    const st = S.cache["perf.static"], rs = S.cache["perf.results"];
+    const req = st && st.data ? [`${st.data.n_pass}/${st.data.n_total}`, "requirements met", st.data.n_pass < st.data.n_total ? "bad" : ""] : [(perf.requirements || []).length, "static requirements"];
+    const ok = rs && rs.data ? rs.data.cases.filter((c) => !c.error) : [];
+    if (!ok.length) return { nums: [req, [(perf.cases || []).length, "cases"], [(perf.tracks || []).length, "routes"]], note: "Run the cases to see the energy and the line current here." };
+    const E = ok.map((c) => c.E_line_net_kWh || 0), I = ok.map((c) => c.I_line_max_A || 0);
+    const iE = E.indexOf(Math.max(...E)), iI = I.indexOf(Math.max(...I)), lim = ok[iI].I_limit_A;
+    const pct = lim ? Math.round(100 * I[iI] / lim) : null;
+    return { nums: [req, [fmt(E[iE], 0), `kWh highest (${ok[iE].id})`], [fmt(I[iI], 0), pct != null ? `A highest, ${pct} % of the limit` : "A highest line current", pct != null && pct > 100 ? "bad" : ""]],
+      chart: `<div class="hm-chart"><span>Net line energy per case</span>${homeBars(E, iE)}</div>` };
+  }
+  if (id === "thermal") {
+    const withData = motors.filter((n) => ((n.params || {}).loss_data || {}).motor).length;
+    const th = S.cache["thermal.run"], cs = th && th.data ? (th.data.cases || []).filter((c) => !c.error && c.winding_max_C != null) : [];
+    if (!cs.length) return { nums: [[motors.length, "traction motors"], [withData, "with loss data"], ["—", "highest winding °C"]],
+      note: withData ? "Run the thermal cases to see the temperatures here." : "Enter the loss data of the motors to check their temperatures." };
+    const w = cs.map((c) => c.winding_max_C), i = w.indexOf(Math.max(...w)), lim = (th.data.limits || {}).winding;
+    return { nums: [[motors.length, "traction motors"], [cs.filter((c) => (c.over || []).length).length, "cases above a limit", cs.some((c) => (c.over || []).length) ? "bad" : ""],
+      [fmt(w[i], 0), `°C highest winding (${cs[i].id})${lim != null ? `, limit ${fmt(lim, 0)}` : ""}`, lim != null && w[i] > lim ? "bad" : ""]] };
+  }
+  return { nums: [] };
+}
+
+function homeContinue() {
+  let r = null;
+  try { r = localStorage.getItem("simtool.last"); } catch (_) { /* no storage */ }
+  const m = r && MODULES.find((x) => !x.hidden && moduleOpen(x) && x.pages.some((p) => p[0] === r));
+  const pg = m && m.pages.find((p) => p[0] === r);
+  return pg ? { route: r, label: pg[1] } : { route: "veh.layout", label: "Vehicle layout" };
+}
+
 page("home", {
   render(el) {
     const P = S.project, t = S.theme || {};
     const steps = gettingStarted();
-    const done = steps.filter((x) => x[1]).length;
-    const nodes = P.architecture.nodes;
-    const facts = [["Cars", P.vehicle.layout.cars.length], ["Axles", Object.keys(P.vehicle.axles || {}).length],
-      ["Traction motors", nodes.filter((n) => n.type === "traction_motor").length], ["Routes", (P.performance.tracks || []).length],
-      ["Simulation cases", (P.performance.cases || []).length], ["Aux converters", nodes.filter((n) => n.type === "aux_converter").length]];
-    if (moduleOpen(MODULES.find((m) => m.id === "harm"))) facts.push(["EMC requirements", ((P.emc || {}).requirements || []).length]);
-    el.innerHTML = `<section class="proj-head" aria-label="Project">
-        <div class="top"><div class="grow"><span class="eyebrow">Project${t.company ? " · " + esc(t.company) : ""}</span>
-          <h1 id="projName">${esc(P.project.name || "Untitled project")}</h1><p class="proj-veh">${modIcon("vehicle", 15)}<span>${esc(P.vehicle.name || "Vehicle without a name")}</span></p><p class="hint" id="projDesc" style="margin-top:2px" ${P.project.description ? "" : "hidden"}>${esc(P.project.description || "")}</p></div>
-          ${S.hasLogo ? `<div class="proj-logo size-${esc(t.logo_size || "medium")}">${logoHtml()}</div>` : ""}</div>
-        <dl class="facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    const done = steps.filter((x) => x[1]).length, next = steps.find((x) => !x[1]);
+    const nodes = P.architecture.nodes, perf = P.performance;
+    const rev = (perf.revisions || []).slice(-1)[0];
+    const chips = [[P.vehicle.layout.cars.length, "cars"], [Object.keys(P.vehicle.axles || {}).length, "axles"],
+      [nodes.filter((n) => n.type === "traction_motor").length, "traction motors"], [(perf.tracks || []).length, "routes"], [(perf.cases || []).length, "simulation cases"]];
+    const cont = homeContinue();
+    const mods = MODULES.filter((m) => !m.hidden && moduleOpen(m) && !m.hold);
+    const later = MODULES.filter((m) => !m.hidden && (!moduleOpen(m) || m.hold));
+    const card = (m) => {
+      const [k, txt] = homeState(m, steps), f = homeFigures(m.id);
+      return `<article class="hm-mod" style="--tint:${HOME_TINT[m.id] || "var(--primary)"}">
+        <button type="button" class="hm-mod-top" data-route="${m.pages[0][0]}" aria-label="Open ${esc(m.long)}">
+          <span class="hm-ic">${modIcon(m.id, 28)}</span>
+          <span class="hm-mod-tt"><b>${esc(m.long)}</b><span>${esc(m.text)}</span><span class="hm-state ${k}"><i></i>${esc(txt)}</span></span></button>
+        <div class="hm-nums">${f.nums.map(([v, l, c]) => `<div class="${c || ""}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
+        ${f.chart || ""}${f.note ? `<p class="hm-note">${esc(f.note)}</p>` : ""}
+        <nav class="hm-links" aria-label="Pages of ${esc(m.name)}">${m.pages.map(([r, l]) => `<button type="button" data-route="${r}">${esc(l)}${stateDot(pageState(r))}</button>`).join("")}</nav></article>`;
+    };
+    el.innerHTML = `<section class="hm-hero" aria-label="Project">
+        <div class="hm-hero-main">
+          <span class="hm-eyebrow">Project${t.company ? " · " + esc(t.company) : ""}${rev ? ` · revision ${esc(rev.code)}` : ""}${S.dirty ? " · changes not saved" : ""}</span>
+          <h1 id="projName">${esc(P.project.name || "Untitled project")}</h1>
+          <p class="hm-veh">${modIcon("vehicle", 17)}<span>${esc(P.vehicle.name || "Vehicle without a name")}</span></p>
+          <p class="hm-desc" id="projDesc" ${P.project.description ? "" : "hidden"}>${esc(P.project.description || "")}</p>
+          <div class="hm-chips">${chips.map(([v, l]) => `<span><b>${esc(v)}</b> ${esc(l)}</span>`).join("")}</div>
+          <div class="hm-acts"><button type="button" class="hm-btn solid" data-route="${cont.route}">Continue: ${esc(cont.label)} →</button>
+            ${(perf.cases || []).length ? `<button type="button" class="hm-btn ghost" id="hmRun">Run all cases</button>` : ""}</div>
+        </div>
+        <div class="hm-train">${S.hasLogo ? `<div class="hm-logo">${logoHtml()}</div>` : ""}<div id="hmTrain"><p class="hint">Drawing…</p></div></div>
       </section>
-      <div class="hub">
-        <div><h2 class="section-title">Modules</h2><div class="mod-grid">${MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) => `<button type="button" class="mod-card${m.hold ? " on-hold" : ""}" data-route="${m.pages[0][0]}">
-            <span class="mod-ic">${modIcon(m.id)}</span><span class="mod-name">${esc(m.long)}${stateDot(moduleState(m))}${m.later ? ' <span class="pill muted">Preview</span>' : m.hold ? ` <span class="pill muted">${esc(m.hold)}</span>` : ""}</span>
-            <span class="mod-text">${esc(m.text)}</span><span class="mod-stats">${m.hold ? "" : esc(moduleStats(m.id))}</span></button>`).join("")}</div>
-          ${MODULES.some((m) => !moduleOpen(m) && !m.hidden) ? `<div class="later-line"><span class="later-k">Coming in later versions</span>${MODULES.filter((m) => !m.hidden && !moduleOpen(m)).map((m) => `<span class="later-chip" title="${esc(m.text)} · not in this version">${modIcon(m.id, 14)}${esc(m.long)}</span>`).join("")}</div>` : ""}</div>
-        <div class="hub-side">
-          ${typeof claudeCard === "function" ? claudeCard() : ""}
-          <div class="card"><div class="card-head"><span class="card-title">Getting started</span><span class="grow"></span><span class="mono muted">${done} / ${steps.length}</span></div>
-            <div class="progress"><i style="width:${(100 * done / steps.length).toFixed(0)}%"></i></div>
-            <ol class="checklist">${steps.map(([txt, ok, r]) => `<li class="${ok ? "done" : ""}"><button type="button" data-route="${r}"><span class="tick" aria-hidden="true">${ok ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>' : ""}</span>${esc(txt)}<span class="sr-only">${ok ? " (done)" : ""}</span></button></li>`).join("")}</ol></div>
-          <div class="card"><div class="card-head"><span class="card-title">Recent projects</span></div><div id="recentBox"><p class="hint">Loading…</p></div></div>
-          <div class="card"><div class="card-head"><span class="card-title">Project</span></div>
-            <div class="form">${bound("project", "name", "Name")}${bound("project", "author", "Author")}
-            <label class="field col"><span>Description</span><textarea class="ui" data-bind="project|description" rows="2">${esc(P.project.description || "")}</textarea></label>
-            <p class="hint">${S.path || S.handle ? `File: <span class="mono">${esc(S.path || S.filename)}</span>. Save (Ctrl+S) writes back to it; autosave does it a few seconds after each change.` : "Not saved to a file yet: Save (Ctrl+S) asks once where to keep it, and from then on writes back to that file. Until then a recovery copy is kept on this computer."}</p></div></div>
-        </div></div>`;
+      <div class="hm-sec"><h2>Modules</h2><span>Every module works on the same vehicle model</span></div>
+      <div class="hm-mods">${mods.map(card).join("")}</div>
+      ${later.length ? `<div class="hm-sec small"><h2>Coming in later versions</h2></div>
+        <div class="hm-later">${later.map((m) => `<div title="${esc(m.text)} · not in this version">${modIcon(m.id, 20)}<span><b>${esc(m.long)}</b><small>${esc(m.hold || m.text)}</small></span></div>`).join("")}</div>` : ""}
+      <div class="hm-bottom">
+        <div class="card"><div class="card-head"><span class="card-title">Getting started</span><span class="grow"></span><span class="mono muted">${done} / ${steps.length}</span></div>
+          <div class="progress"><i style="width:${(100 * done / steps.length).toFixed(0)}%"></i></div>
+          ${next ? `<div class="hm-next"><span>Next step</span><button type="button" class="btn primary small" data-route="${next[2]}">${esc(next[0])} →</button></div>` : ""}
+          <ol class="checklist">${steps.map(([txt, ok, r]) => `<li class="${ok ? "done" : ""}"><button type="button" data-route="${r}"><span class="tick" aria-hidden="true">${ok ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>' : ""}</span>${esc(txt)}<span class="sr-only">${ok ? " (done)" : ""}</span></button></li>`).join("")}</ol></div>
+        <div class="hm-col">${typeof claudeCard === "function" ? claudeCard() : ""}
+          <div class="card"><div class="card-head"><span class="card-title">Recent projects</span></div><div id="recentBox"><p class="hint">Loading…</p></div></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Project</span></div>
+          <div class="form">${bound("project", "name", "Name")}${bound("project", "author", "Author")}
+          <label class="field col"><span>Description</span><textarea class="ui" data-bind="project|description" rows="3">${esc(P.project.description || "")}</textarea></label>
+          <p class="hint">${S.path || S.handle ? `File: <span class="mono">${esc(S.path || S.filename)}</span>. Save (Ctrl+S) writes back to it; autosave does it a few seconds after each change.` : "Not saved to a file yet: Save (Ctrl+S) asks once where to keep it, and from then on writes back to that file. Until then a recovery copy is kept on this computer."}</p></div></div>
+      </div>`;
     recentList();
+    vehicleInfo().then((info) => { if (info && $("hmTrain")) $("hmTrain").innerHTML = trainSvg(info, { legend: false }); }).catch(() => { if ($("hmTrain")) $("hmTrain").innerHTML = ""; });
+    if ($("hmRun")) $("hmRun").onclick = async () => { await perfRun(); if (S.route === "home") refresh(); };
+    // the static requirements are quick: evaluate them once, quietly, so the card shows how many are met
+    if (S.cache["perf.static"] === undefined && (perf.requirements || []).length && !S.ui.homeStatic) {
+      S.ui.homeStatic = true;
+      perfStaticEval(false, true).then(() => { if (S.route === "home" && S.cache["perf.static"]) refresh(); });
+    }
   },
 });
 

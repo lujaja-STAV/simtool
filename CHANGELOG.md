@@ -13,6 +13,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   charge-sustaining; per-case ambient and initial cell temperature; temperature limits in the battery form (cell limit
   from the model when empty), red values and «n of N within the limits»; PDF section and Excel sheets after the motor.
 - Live field checks: efficiencies in percent (`_pct`) are no longer flagged as per unit (REQ-GEN-062).
+- **New start screen** (REQ-GEN-068…070): the project at a glance, with a banner in the theme colour showing the
+  vehicle drawing, the key figures and «Continue» to the last page used. Each module has a large card with its state,
+  its latest results (requirements met, highest energy and line current, a small chart of the energy per case,
+  winding temperature) and links to its pages. Pages fade in when you change page, and the recent projects show a
+  drawing of their vehicle.
 - **Sweeps, field help, check before issuing, split view and tour** (REQ-GEN-065…067, REQ-PERF-074/075):
   - Performance → «Sweeps»: one parameter (masses or running resistance in %, a datum of the cases or of a component)
     between two values, up to 15 values, on the chosen cases; running time, net line energy, maximum line current and

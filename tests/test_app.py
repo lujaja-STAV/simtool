@@ -216,6 +216,19 @@ def test_recent_projects(project):
     assert api.recent_open(r[0]["file"])["project"]["project"]["name"] == project["project"]["name"]
 
 
+def test_recent_projects_have_a_vehicle_thumbnail(project):
+    """REQ-GEN-070: per car, per bogie, 1 for a motored axle; an unreadable copy has none, and the list still works."""
+    api.recent_remember("broken.simtool", "not: [valid", "")
+    api.recent_remember("thumb.simtool", api.dump_yaml(project), "")
+    r = {x["name"]: x for x in api.recent_list()["recent"]}
+    th = r["thumb.simtool"]["thumb"]
+    info = api.vehicle_info(project)
+    assert len(th) == len(info["cars"])
+    assert sum(sum(sum(b) for b in c) for c in th) == len(info["motors"])
+    assert r["broken.simtool"]["thumb"] is None
+    assert api.recent_list()["recent"][0]["thumb"] == th          # kept in the index, not worked out again
+
+
 def test_arrange_endpoint(project):
     a = api.arch_arrange(project)["architecture"]
     ys = {n["type"]: n["y"] for n in a["nodes"]}
