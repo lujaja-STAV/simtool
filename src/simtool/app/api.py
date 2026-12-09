@@ -1253,6 +1253,17 @@ def recent_list() -> dict:
     return {"recent": out}
 
 
+def recent_forget(file: str) -> dict:
+    """Removes a project from the recent list; the project file itself is not deleted (REQ-GEN-076)."""
+    entry = _user(branding.forget, file)
+    return {"removed": entry.get("name") or file, **recent_list()}
+
+
+def recent_undo() -> dict:
+    _user(branding.restore_removed)
+    return recent_list()
+
+
 def recent_remember(name: str, text: str, summary: str = "", path: str | None = None) -> dict:
     return {"recent": branding.remember(name, text, summary, path=path)}
 

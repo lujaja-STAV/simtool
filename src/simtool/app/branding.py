@@ -300,6 +300,49 @@ def recent_thumbs(thumbs: dict) -> None:
     (recent_dir() / "index.json").write_text(json.dumps(idx, indent=1), encoding="utf-8")
 
 
+def _write_index(idx: list) -> None:
+    (recent_dir() / "index.json").write_text(json.dumps(idx, indent=1), encoding="utf-8")
+
+
+_REMOVED = "removed.json"
+
+
+def forget(file: str) -> dict:
+    """Removes a project from the recent list (REQ-GEN-076); its own file is never touched. Its copy kept by simtool
+    stays until the next removal, so that «Undo» can bring it back."""
+    d = recent_dir()
+    idx = _recent_index()
+    pos = next((i for i, r in enumerate(idx) if r.get("file") == Path(file).name), None)
+    if pos is None:
+        raise ValueError("That project is no longer in the recent list")
+    entry = idx.pop(pos)
+    try:                                                    # the copy of the previous removal goes for good
+        old = json.loads((d / _REMOVED).read_text(encoding="utf-8"))
+        if old.get("entry", {}).get("file") not in {r.get("file") for r in idx} | {entry["file"]}:
+            (d / old["entry"]["file"]).unlink(missing_ok=True)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    (d / _REMOVED).write_text(json.dumps({"entry": entry, "pos": pos}), encoding="utf-8")
+    _write_index(idx)
+    return entry
+
+
+def restore_removed() -> list:
+    """Undoes the last removal from the recent list."""
+    d = recent_dir()
+    try:
+        rem = json.loads((d / _REMOVED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ValueError("There is nothing to undo") from None
+    entry, pos = rem["entry"], int(rem.get("pos", 0))
+    idx = [r for r in _recent_index() if r.get("file") != entry.get("file")]
+    if (d / entry["file"]).is_file():
+        idx.insert(min(pos, len(idx)), entry)
+        _write_index(idx)
+    (d / _REMOVED).unlink(missing_ok=True)
+    return idx
+
+
 def recent() -> list:
     return [r for r in _recent_index() if (recent_dir() / r.get("file", "")).is_file()]
 

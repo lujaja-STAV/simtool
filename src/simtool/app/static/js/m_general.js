@@ -145,19 +145,42 @@ function trainThumb(th) {
 }
 
 /* List of recent projects: opens the one clicked (start and welcome screens). */
+function recentFolder(path) {
+  if (!path) return "";
+  const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return i > 0 ? path.slice(0, i) : path;
+}
 function recentList() {
-  api("/api/recent").then((r) => {
-    const box = $("recentBox");
-    if (!box) return;
-    box.innerHTML = r.recent.length ? `<ul class="recent">${r.recent.map((x) => `<li><button type="button" class="has-thumb" data-recent="${esc(x.file)}">${trainThumb(x.thumb)}
-        <span class="r-name">${esc(x.name)}</span><span class="r-sub">${esc(x.summary || "")}</span><span class="r-time">${relTime(x.time)}</span></button></li>`).join("")}</ul>`
-      : '<p class="hint">Projects you open or save appear here.</p>';
-    box.querySelectorAll("[data-recent]").forEach((b) => b.onclick = async () => {
-      if (!confirmDiscard()) return;
-      const o = await busy("Opening…", () => api("/api/recent/open", { file: b.dataset.recent }));
-      if (o) { setProject(o.project, o.filename, o.path); showNotes(o.notes, o.path ? `Opened ${o.path}` : ""); }
-    });
-  }).catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; });
+  api("/api/recent").then((r) => recentRender(r.recent)).catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; });
+}
+/* Recent projects (REQ-GEN-036/070/075): thumbnail, name, folder of the file, summary, when; «×» removes it from the
+   list (the file itself is never deleted) with «Undo». */
+function recentRender(list) {
+  const box = $("recentBox");
+  if (!box) return;
+  const short = (p) => (p.length > 64 ? "…" + p.slice(-63) : p);
+  box.innerHTML = list.length ? `<ul class="recent">${list.map((x) => {
+    const dir = recentFolder(x.path);
+    return `<li><button type="button" class="has-thumb" data-recent="${esc(x.file)}">${trainThumb(x.thumb)}
+      <span class="r-name">${esc(x.name)}</span>
+      <span class="r-path${dir ? "" : " none"}" ${dir ? `title="${esc(x.path)}"` : ""}>${dir ? esc(short(dir)) : "not saved to a file"}</span>
+      <span class="r-sub">${esc(x.summary || "")}</span><span class="r-time">${relTime(x.time)}</span></button>
+      <button type="button" class="r-x" data-recent-x="${esc(x.file)}" title="Remove from the list (the file is not deleted)" aria-label="Remove ${esc(x.name)} from the recent projects">×</button></li>`;
+  }).join("")}</ul>`
+    : '<p class="hint">Projects you open or save appear here.</p>';
+  box.querySelectorAll("[data-recent]").forEach((b) => b.onclick = async () => {
+    if (!confirmDiscard()) return;
+    const o = await busy("Opening…", () => api("/api/recent/open", { file: b.dataset.recent }));
+    if (o) { setProject(o.project, o.filename, o.path); showNotes(o.notes, o.path ? `Opened ${o.path}` : ""); }
+  });
+  box.querySelectorAll("[data-recent-x]").forEach((b) => b.onclick = async () => {
+    try {
+      const r = await api("/api/recent/forget", { file: b.dataset.recentX });
+      recentRender(r.recent);
+      toast(`«${r.removed}» removed from the recent projects (the file is not deleted)`, "info", 7000,
+        { label: "Undo", fn: async () => { try { recentRender((await api("/api/recent/undo", {})).recent); } catch (e) { toast(e.message, true); } } });
+    } catch (e) { toast(e.message, true); }
+  });
 }
 
 /* ================================================================== start screen of a project (REQ-GEN-068) */

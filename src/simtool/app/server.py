@@ -118,6 +118,8 @@ JSON_ROUTES = {
     "/api/recent": lambda b: api.recent_list(),
     "/api/recent/remember": lambda b: api.recent_remember(b.get("name", ""), b.get("text", ""), b.get("summary", ""),
                                                           b.get("path")),
+    "/api/recent/forget": lambda b: api.recent_forget(b.get("file", "")),
+    "/api/recent/undo": lambda b: api.recent_undo(),
     "/api/recent/open": lambda b: api.recent_open(b.get("file", "")),
     "/api/file/open": lambda b: api.file_open(b.get("path", "")),
     "/api/file/save": lambda b: _saved(api.file_save(b["obj"], b.get("path", ""), b.get("summary", ""), b.get("history"))),

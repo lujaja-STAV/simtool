@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- Recent projects show the folder of each file under its name, and «×» takes a project off the list (with «Undo»;
+  the file itself is not deleted) (REQ-GEN-076).
 - The datasheet torque curves of the traction motor are removed: the envelope of three regions is the only torque
   curve (a datasheet table of an older project is dropped at opening, with a note). With a motor model loaded, the
   equivalent circuit for the harmonics comes from the model and its fields are read-only (REQ-VEH-072).
