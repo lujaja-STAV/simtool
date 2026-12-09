@@ -229,6 +229,24 @@ def test_recent_projects_have_a_vehicle_thumbnail(project):
     assert api.recent_list()["recent"][0]["thumb"] == th          # kept in the index, not worked out again
 
 
+def test_recent_projects_can_be_removed_and_brought_back(project, tmp_path):
+    """REQ-GEN-075: removed from the list only (the file stays), with undo; the folder is in each entry."""
+    f = tmp_path / "tram.simtool"
+    f.write_text(api.dump_yaml(project), encoding="utf-8")
+    api.recent_remember("tram.simtool", api.dump_yaml(project), "", path=str(f))
+    api.recent_remember("other.simtool", api.dump_yaml(project), "")
+    r = {x["name"]: x for x in api.recent_list()["recent"]}
+    assert r["tram.simtool"]["path"] == str(f)
+    out = api.recent_forget(r["tram.simtool"]["file"])
+    assert out["removed"] == "tram.simtool" and [x["name"] for x in out["recent"]] == ["other.simtool"]
+    assert f.is_file()                                               # the project file is never deleted
+    assert [x["name"] for x in api.recent_undo()["recent"]] == ["other.simtool", "tram.simtool"]   # back in its place
+    with pytest.raises(api.UserError):
+        api.recent_undo()                                            # nothing left to undo
+    with pytest.raises(api.UserError):
+        api.recent_forget("not-there.simtool")
+
+
 def test_arrange_endpoint(project):
     a = api.arch_arrange(project)["architecture"]
     ys = {n["type"]: n["y"] for n in a["nodes"]}

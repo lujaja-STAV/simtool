@@ -63,13 +63,14 @@ const NOTE_ICON = {
 const noteKind = (k) => (k === true ? "error" : !k ? "info" : NOTE_ICON[k] ? k : "info");
 const noteIcon = (k) => `<svg class="note-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NOTE_ICON[k]}</svg>`;
 
-function toast(msg, kind = false, ms = 0) {
+function toast(msg, kind = false, ms = 0, action = null) {      // action: { label, fn }, e.g. «Undo»
   const t = $("toast");
   let k = noteKind(kind);
   if (kind === false && /^(Saved|Loaded|Imported|Exported|Created)\b|\b(saved|loaded|imported|exported|created)$/.test(msg)) k = "ok";
   t.className = "toast note-" + k;
-  t.innerHTML = `${noteIcon(k)}<span class="note-msg"></span><button type="button" class="note-x" aria-label="Close">×</button>`;
+  t.innerHTML = `${noteIcon(k)}<span class="note-msg"></span>${action ? '<button type="button" class="btn small note-act"></button>' : ""}<button type="button" class="note-x" aria-label="Close">×</button>`;
   t.querySelector(".note-msg").textContent = msg;
+  if (action) { const b = t.querySelector(".note-act"); b.textContent = action.label; b.onclick = () => { t.hidden = true; action.fn(); }; }
   t.querySelector(".note-x").onclick = () => { t.hidden = true; };
   t.hidden = false;
   clearTimeout(toast._t);
