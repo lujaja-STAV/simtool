@@ -85,8 +85,8 @@ def loading_screen():
         png = make_splash.make_splash(version=__version__)
         return Splash(
             str(png), binaries=a.binaries, datas=a.datas,
-            text_pos=make_splash.TEXT_POS, text_size=10, text_font=make_splash.TEXT_FONT,
-            text_color=make_splash.TEXT_COLOR, text_default="Starting simtool\u2026",
+            text_pos=make_splash.TEXT_POS, text_size=make_splash.TEXT_SIZE,
+            text_color=make_splash.TEXT_COLOR, text_default=make_splash.TEXT_DEFAULT,
             center="active" if sys.platform == "win32" else "default",   # on the screen where the mouse is
         )
     except (Exception, SystemExit) as exc:  # noqa: BLE001

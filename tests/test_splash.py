@@ -150,3 +150,40 @@ def test_loading_screen_image(tmp_path):
     assert im.getpixel((20, 20))[2] > im.getpixel((20, 20))[0]   # blue background (primary colour)
     x, y = ms.TEXT_POS
     assert 0 < x < im.size[0] and 0 < y < im.size[1]
+
+
+def test_loading_screen_script_runs_in_tcl_tk():
+    """The Tcl/Tk script PyInstaller makes with our options must run: an error in it (e.g. a font name with spaces)
+    leaves an empty «tk» window on screen instead of the loading screen. Runs where Tk and a display exist (Windows)."""
+    templates = pytest.importorskip("PyInstaller.building.splash_templates")
+    tkinter = pytest.importorskip("tkinter")
+    import base64
+    ms = _make_splash_module()
+    try:
+        tcl = tkinter.Tcl()
+        tcl.eval("package require Tk")
+    except tkinter.TclError as exc:
+        pytest.skip(f"no Tk display: {exc}")
+    png = (ROOT / "packaging" / "_test_splash.png")
+    try:
+        ms.make_splash(png, version="1.2.3")
+        tcl.eval("set _image_data [binary decode base64 {%s}]" % base64.b64encode(png.read_bytes()).decode())
+    finally:
+        png.unlink(missing_ok=True)
+    script = templates.build_script(text_options={
+        "pad_x": ms.TEXT_POS[0], "pad_y": ms.TEXT_POS[1], "color": ms.TEXT_COLOR, "font": "TkDefaultFont",
+        "font_size": ms.TEXT_SIZE, "default_text": ms.TEXT_DEFAULT}, always_on_top=True)
+    try:
+        tcl.eval(script)
+        tcl.eval("update")
+        assert tcl.eval(".root.canvas itemcget vartext -text") == ms.TEXT_DEFAULT
+        tcl.eval("set status_text {Loading the calculation libraries…}")
+        assert tcl.eval("image width splash_image") == str(ms.SIZE[0])
+    finally:
+        tcl.eval("catch {unset env(_PYI_SPLASH_IPC)}; catch {close $server_socket}; destroy .")
+
+
+def test_no_font_name_in_the_splash_options():
+    spec = (ROOT / "packaging" / "simtool.spec").read_text(encoding="utf-8")
+    assert "text_font" not in spec          # unquoted in PyInstaller's Tcl script: see the test above
+    assert _make_splash_module().TEXT_DEFAULT.isascii()

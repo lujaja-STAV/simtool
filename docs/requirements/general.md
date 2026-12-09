@@ -151,3 +151,4 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 - 2026-12-09: REQ-GEN-072 (never a blank window: errors on screen, failsafe page animation, developer tools with SIMTOOL_DEBUG), reported by the author.
 - 2026-12-09: REQ-GEN-072 implemented (`pageFailed`/`errWhere` and global error notices in `core.js`, page animation without fill, `webview.start(debug=…)`); status Done.
 - 2026-12-09: REQ-GEN-071 extended (author opened `build\simtool\simtool.exe`: «Failed to load Python DLL»): build script removes `build\` and shows `dist\simtool\simtool.exe`.
+- 2026-12-09: REQ-GEN-071 bug: the executable showed an empty «tk» window instead of the loading screen (font name with a space in PyInstaller's Tcl script); default Tk font now, and a test runs that script in Tcl/Tk.

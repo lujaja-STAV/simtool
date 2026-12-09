@@ -24,7 +24,10 @@ WHITE = (255, 255, 255)
 # Progress text written by the bootloader (Tcl/Tk) at runtime: origin = lower left corner of the text, in pixels
 TEXT_POS = (40, 322)
 TEXT_COLOR = "#C9D6E6"
-TEXT_FONT = "Segoe UI"             # IBM Plex is not installed on the computers; Windows always has Segoe UI
+# Font of the progress text: the default Tk font (Segoe UI on Windows). PyInstaller writes the name into its Tcl script
+# unquoted, so a family with spaces («Segoe UI») breaks the script and leaves an empty «tk» window instead.
+TEXT_SIZE = 10
+TEXT_DEFAULT = "Starting simtool..."   # in the Tcl script itself: plain ASCII
 
 
 def _font(name: str, px: int):
