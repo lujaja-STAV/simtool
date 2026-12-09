@@ -39,6 +39,7 @@ def fake_splash(monkeypatch):
     monkeypatch.setattr(splash, "_closed", False)
     monkeypatch.setattr(splash, "_mod", None)
     monkeypatch.setattr(splash, "SAFETY_S", 3600)
+    monkeypatch.setenv("SIMTOOL_SPLASH_LOG", "1")
     monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)   # restored after main() sets it
     return m
 
@@ -96,9 +97,8 @@ def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch)
     seen = {}
 
     def run(win):
-        win.events.shown.fire()
         seen["before"] = fake_splash.closed
-        win.events.loaded.fire()
+        win.events.shown.fire()                   # closed as soon as the window shows
         seen["after"] = fake_splash.closed
     monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
     monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", []).append(s))
@@ -107,7 +107,7 @@ def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch)
     assert fake_splash.texts == ["Loading the calculation libraries…", "Starting the local server…",
                                  "Opening the window…"]
     assert seen["before"] == 0 and seen["after"] == 1
-    assert any(0 < x <= 10 for x in seen["later"])     # closed anyway soon after the window shows
+    assert seen["later"] == [splash.SAFETY_S]           # safety close armed when the screen is first reached
     splash.close()
     assert fake_splash.closed == 1           # closing twice does nothing more
 
@@ -217,3 +217,17 @@ def test_safety_close(fake_splash, monkeypatch):
     splash.update("Loading")
     time.sleep(0.3)
     assert fake_splash.closed == 1
+
+
+def test_every_step_is_logged(fake_splash, monkeypatch, tmp_path):
+    """splash.log in the user folder tells what happened on the computer where the screen did not close."""
+    monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
+    monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
+    monkeypatch.setattr(splash, "close_later", lambda s: None)
+    fake_webview(monkeypatch, lambda w: w.events.shown.fire())
+    splash.start()
+    launcher._app(False, 0)
+    log = (tmp_path / "logs" / "splash.log").read_text(encoding="utf-8")
+    for step in ("start: simtool", "pyi_splash imported", "Loading the calculation libraries", "Starting the local server",
+                 "Opening the window", "close (window shown): done"):
+        assert step in log, (step, log)

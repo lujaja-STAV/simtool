@@ -26,6 +26,9 @@ pause
 exit /b 0
 
 :build
+set "COMMIT=unknown"
+for /f %%c in ('git rev-parse --short HEAD 2^>nul') do set "COMMIT=%%c"
+echo Building simtool from commit %COMMIT% on %DATE% %TIME%   (run "git pull" first to build the latest)
 echo [1/5] Python and dependencies
 python --version || exit /b 1
 python -m pip install --upgrade pip

@@ -64,7 +64,7 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
     try:
         _app_window(browser, port, project)
     finally:
-        splash.close()                      # whatever happens, the loading screen never stays (REQ-GEN-071)
+        splash.close("application ended")   # whatever happens, the loading screen never stays (REQ-GEN-071)
 
 
 def _app_window(browser: bool, port: int, project: str | None = None) -> None:
@@ -98,10 +98,9 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                 splash.update("Opening the window\u2026")
 
                 def shown():
+                    splash.close("window shown")                                 # REQ-GEN-071: the window is there
                     window_frame.paint(win, theme)                               # REQ-GEN-050
-                    splash.close_later(8)                                        # REQ-GEN-071, if «loaded» never comes
                 win.events.shown += shown
-                win.events.loaded += splash.close                                # the page is there: REQ-GEN-071
                 from .app.appicon import window_icon
                 kw = {"debug": os.environ.get("SIMTOOL_DEBUG") == "1"}           # REQ-GEN-072: developer tools
                 icon = window_icon()                                             # REQ-GEN-073: the train, not Python's
@@ -116,7 +115,7 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                 srv.shutdown()
                 return
     print(f"{title} at {url}  (Ctrl+C to quit)")
-    splash.close()
+    splash.close("browser")
     webbrowser.open(url)
     try:
         while True:

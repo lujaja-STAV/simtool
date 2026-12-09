@@ -1,0 +1,52 @@
+name: splash-check
+# Started by hand from the Actions tab: builds the Windows executable, opens it, takes screenshots of the screen while
+# it starts and prints the log of the loading screen (REQ-GEN-071). Nothing is published.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Dependencies
+        run: pip install . pywebview pyinstaller pillow
+      - name: Executable
+        run: |
+          python packaging/make_icon.py
+          pyinstaller --noconfirm --clean packaging/simtool.spec
+      - name: Open it and take screenshots
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png"); $g.Dispose(); $bmp.Dispose()
+          }
+          $env:SIMTOOL_USER_DIR = "$PWD\userdir"
+          $p = Start-Process dist\simtool\simtool.exe -PassThru
+          $t0 = Get-Date
+          foreach ($s in 1, 2, 4, 7, 10, 15, 20, 25) {
+            while (((Get-Date) - $t0).TotalSeconds -lt $s) { Start-Sleep -Milliseconds 100 }
+            Shot ("t{0:D2}s" -f $s)
+            $titles = (Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }) -join " | "
+            "$s s: $titles"
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          "----- splash.log -----"
+          Get-Content userdir\logs\splash.log -ErrorAction SilentlyContinue
+          Copy-Item userdir\logs\splash.log shots\ -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: splash-check
+          retention-days: 1
+          path: shots/
