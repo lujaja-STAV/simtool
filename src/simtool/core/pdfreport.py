@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import io
+import logging
 import math
 
 import matplotlib
@@ -51,6 +52,9 @@ def _fmt(v):
 
 # ------------------------------------------------------------------ figures drawn in parallel (REQ-PERF-058)
 _POOL = None
+_WORKERS = 0                # workers of the current pool
+_IN_FLIGHT_PER_WORKER = 2   # figures sent to the pool and not finished, per worker (memory bound with ~100 figures)
+_log = logging.getLogger(__name__)
 
 
 def _png(fig) -> bytes:
@@ -71,12 +75,12 @@ def _render_png(data: bytes) -> bytes:
 
 
 def _pool():
-    """Process pool for the figures: as many workers as cores minus one (at most 8); none with one core or when
-    SIMTOOL_PDF_WORKERS=1."""
-    global _POOL
+    """Process pool for the figures: as many workers as cores minus one (at most 4, so that a project with many
+    figures does not run out of memory); none with one core or when SIMTOOL_PDF_WORKERS=1."""
+    global _POOL, _WORKERS
     import os
     n = os.environ.get("SIMTOOL_PDF_WORKERS")
-    workers = int(n) if n and n.isdigit() else min(8, max(1, (os.cpu_count() or 1) - 1))
+    workers = int(n) if n and n.isdigit() else min(4, max(1, (os.cpu_count() or 1) - 1))
     if workers <= 1:
         return None
     if _POOL is None:
@@ -84,9 +88,21 @@ def _pool():
         from concurrent.futures import ProcessPoolExecutor
         try:
             _POOL = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"))
+            _WORKERS = workers
         except (OSError, ValueError):
             return None
     return _POOL
+
+
+def _drop_pool():
+    """Discards the pool (a worker died or it cannot take more work): it is rebuilt next time."""
+    global _POOL
+    pool, _POOL = _POOL, None
+    if pool is not None:
+        try:
+            pool.shutdown(wait=False, cancel_futures=True)
+        except Exception:                        # noqa: BLE001 - already broken
+            pass
 
 
 class PdfReport:
@@ -117,6 +133,7 @@ class PdfReport:
         self._sub = 0
         self._fig = 0
         self._tab = 0
+        self._in_flight: list = []                 # futures of the figures still being drawn in the pool
 
     # ------------------------------------------------------------------ content
     def section(self, title: str):
@@ -137,31 +154,61 @@ class PdfReport:
         if pool is not None:
             try:
                 import pickle
-                data = pickle.dumps(fig)
+                item["data"] = pickle.dumps(fig)  # kept to draw it here if the pool fails (see _collect)
                 plt.close(fig)
-                item["future"] = pool.submit(_render_png, data)
+                self._wait_room()
+                item["future"] = pool.submit(_render_png, item["data"])
+                item["pool"] = pool
+                self._in_flight.append(item["future"])
                 self.items.append(item)
                 return
             except Exception:                    # noqa: BLE001 - not picklable or broken pool: drawn here
-                global _POOL
-                _POOL = None
+                _drop_pool()
         from matplotlib import image as mpimg
-        item["img"] = mpimg.imread(io.BytesIO(_png(fig)), format="png")
+        png = _render_png(item.pop("data")) if "data" in item else _png(fig)
+        item["img"] = mpimg.imread(io.BytesIO(png), format="png")
         self.items.append(item)
 
+    def _wait_room(self):
+        """Limits the figures in flight (at most 2 per worker): above the limit, waits until one finishes before
+        sending the next, so that the pickled figures do not pile up in the pool."""
+        from concurrent.futures import FIRST_COMPLETED, wait
+        limit = max(1, _IN_FLIGHT_PER_WORKER * (_WORKERS or 1))
+        self._in_flight = [f for f in self._in_flight if not f.done()]
+        while len(self._in_flight) >= limit:
+            done, _ = wait(self._in_flight, return_when=FIRST_COMPLETED)
+            self._in_flight = [f for f in self._in_flight if f not in done]
+
     def _collect(self):
-        """Images of the figures drawn in parallel."""
+        """Images of the figures drawn in parallel. If the pool fails (a worker died, BrokenProcessPool or any other
+        error), the pool is discarded and that figure and the pending ones are drawn here, in the main process."""
         from matplotlib import image as mpimg
-        global _POOL
+        broken, failed, redrawn = None, set(), 0
         for it in self.items:
-            fut = it.pop("future", None)
-            if fut is not None:
+            fut, pool = it.pop("future", None), it.pop("pool", None)
+            if fut is None:
+                continue
+            png = None
+            if id(pool) not in failed:
                 try:
                     png = fut.result()
                 except Exception as exc:          # noqa: BLE001 - a worker died: the pool is rebuilt next time
-                    _POOL = None
-                    raise RuntimeError(f"A figure of the report could not be drawn: {exc}") from exc
-                it["img"] = mpimg.imread(io.BytesIO(png), format="png")
+                    broken = exc
+                    failed.add(id(pool))
+                    if pool is _POOL:
+                        _drop_pool()
+            elif fut.done() and not fut.cancelled() and fut.exception() is None:
+                png = fut.result()                # finished before the pool broke
+            if png is None:
+                fut.cancel()
+                png = _render_png(it["data"])
+                redrawn += 1
+            it.pop("data", None)
+            it["img"] = mpimg.imread(io.BytesIO(png), format="png")
+        self._in_flight = []
+        if redrawn:
+            _log.warning("PDF report «%s»: the pool of processes failed (%s); %d figure(s) redrawn in the main "
+                         "process", self.title, broken, redrawn)
 
     def image(self, png: bytes, caption: str, landscape: bool = True):
         """A raster image (e.g. a diagram drawn by the application, REQ-PERF-030) as a numbered figure on its own
