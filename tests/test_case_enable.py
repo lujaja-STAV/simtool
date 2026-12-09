@@ -43,3 +43,12 @@ def test_sweep_of_the_maximum_speed_of_a_mode():
     assert [c["id"] for c in out["cases"]] == [p["performance"]["cases"][0]["id"]]
     v = out["cases"][0]["metrics"]["v_max_kmh"]
     assert v[0] <= 30 + 0.5 and v[1] > v[0]
+
+
+def test_sweep_gives_winding_and_rotor_temperatures():
+    p = _project()
+    out = sweep.run(p, "mass_pct", 90, 110, 2, thermal=True)
+    assert {"winding_max_C", "rotor_avg_max_C"} <= set(out["metrics"])
+    m = out["cases"][0]["metrics"]
+    assert all(v is not None and v > 0 for v in m["winding_max_C"] + m["rotor_avg_max_C"])
+    assert "rotor_avg_max_C" not in sweep.run(p, "mass_pct", 90, 110, 2, thermal=False)["metrics"]

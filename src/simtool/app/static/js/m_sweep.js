@@ -15,7 +15,7 @@ function swDefaults(p, st) {
 }
 
 const SW_COLS = [["time_running_s", "Running time", (v) => v == null ? "—" : clockOf(v)], ["E_line_net_kWh", "Energy (kWh)", (v) => v == null ? "—" : fmt(v, 1)],
-  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
+  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)], ["rotor_avg_max_C", "Rotor max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
 function clockOf(s) { s = Math.round(s); return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
 
 function swTable(d) {
@@ -50,7 +50,7 @@ page("perf.sweep", {
           <label class="field col"><span>Values ${helpBtn("How many values between «From» and «To», both included (2 to 15).")}</span><input type="number" id="swN" min="2" max="15" value="${esc(st.n)}"></label>
         </div>
         <div class="sw-cases"><span class="muted">Cases</span>${cases.map((x) => `<label class="qb-check"><input type="checkbox" data-swcase="${esc(x.id)}" ${ids.includes(x.id) ? "checked" : ""}> ${esc(x.id)}</label>`).join("") || '<span class="muted">No simulation cases yet</span>'}
-          <span class="grow"></span><label class="qb-check" title="Runs the thermal model of the traction motor after every case (slower)"><input type="checkbox" id="swTh" ${st.thermal ? "checked" : ""}> Winding temperature</label>
+          <span class="grow"></span><label class="qb-check" title="Runs the thermal model of the traction motor after every case (slower): maximum winding and rotor temperatures"><input type="checkbox" id="swTh" ${st.thermal ? "checked" : ""}> Motor temperatures</label>
           <button type="button" class="btn primary" id="swRun" ${cases.length ? "" : "disabled"}>Run the sweep</button></div></div>
       <div id="swOut">${c && c.data ? `${c.stale ? '<div class="banner warn">The data changed since this sweep: run it again to update it.</div>' : ""}
         <div class="card"><div class="card-head"><span class="card-title">Results against the parameter</span><span class="muted">${c.data.values.length} values × ${c.data.cases.length} case${c.data.cases.length > 1 ? "s" : ""}${c.data.cancelled ? " · cancelled: the values finished are shown" : ""}; the dashed line is the current value</span></div>

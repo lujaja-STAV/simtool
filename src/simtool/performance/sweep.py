@@ -13,7 +13,9 @@ MAX_VALUES = 15
 #: results of a case followed against the parameter: key → (label, unit)
 METRICS = {"time_running_s": ("Running time", "s"), "E_line_net_kWh": ("Net line energy", "kWh"),
            "I_line_max_A": ("Maximum line current", "A"), "v_max_kmh": ("Maximum speed reached", "km/h"),
-           "winding_max_C": ("Maximum winding temperature", "°C")}
+           "winding_max_C": ("Maximum winding temperature", "°C"), "rotor_avg_max_C": ("Maximum rotor temperature", "°C")}
+#: the results that come from the thermal model of the motor (check box «Motor temperatures»)
+THERMAL = ("winding_max_C", "rotor_avg_max_C")
 
 #: fields of the cases that can be swept: key → label
 CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Braking adhesion", "vehicles": "Vehicles in multiple traction",
@@ -170,7 +172,8 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
                 okr = [r for r in res if "error" not in r]
                 runs, _ = run_results(q, okr)
                 for r, t in zip(okr, runs):
-                    temps[r["case"]["id"]] = summary(t).get("winding_max_C")
+                    sm = summary(t)
+                    temps[r["case"]["id"]] = {k: sm.get(k) for k in THERMAL}
             except (ValueError, KeyError, TypeError):
                 temps = {}
         for r in res:
@@ -182,12 +185,12 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
                 continue
             s = r["summary"]
             for k in METRICS:
-                x = temps.get(r["case"]["id"]) if k == "winding_max_C" else s.get(k)
+                x = (temps.get(r["case"]["id"]) or {}).get(k) if k in THERMAL else s.get(k)
                 row["metrics"][k].append(round(float(x), 4) if isinstance(x, (int, float)) and x == x else None)
     done = min(len(next(iter(out.values()))["metrics"]["time_running_s"]), len(vals))
     return {"values": vals[:done], "cases": list(out.values()), "thermal": bool(thermal),
             "metrics": {k: {"label": a, "unit": u} for k, (a, u) in METRICS.items()
-                        if k != "winding_max_C" or thermal}, "cancelled": done < len(vals)}
+                        if k not in THERMAL or thermal}, "cancelled": done < len(vals)}
 
 
 def figure(sweep: dict, label: str, base: float | None = None):
