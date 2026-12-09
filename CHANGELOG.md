@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Wider blue band and simtool icon** (REQ-GEN-073): the menu bar takes the primary colour under the blue title bar;
+  the window shows the train icon of simtool, also when started with `python -m simtool`.
 - A page that cannot be drawn now says what failed instead of leaving the window blank; errors of the page are shown
   as a notice, and `SIMTOOL_DEBUG=1` allows the developer tools in the window (REQ-GEN-072).
 - **Loading screen** (REQ-GEN-071): opening simtool.exe shows a loading screen at once (banner style with the train,

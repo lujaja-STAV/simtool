@@ -102,7 +102,13 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                     splash.close_later(8)                                        # REQ-GEN-071, if «loaded» never comes
                 win.events.shown += shown
                 win.events.loaded += splash.close                                # the page is there: REQ-GEN-071
-                webview.start(debug=os.environ.get("SIMTOOL_DEBUG") == "1")      # REQ-GEN-072: developer tools
+                from .app.appicon import window_icon
+                kw = {"debug": os.environ.get("SIMTOOL_DEBUG") == "1"}           # REQ-GEN-072: developer tools
+                icon = window_icon()                                             # REQ-GEN-073: the train, not Python's
+                try:
+                    webview.start(**kw, **({"icon": icon} if icon else {}))
+                except TypeError:                                                # older pywebview without «icon»
+                    webview.start(**kw)
             except Exception as exc:  # no usable window backend (e.g. .NET runtime blocked or missing): use the browser
                 print(f"Own window not available ({type(exc).__name__}); opening in the browser instead.")
                 browser = True

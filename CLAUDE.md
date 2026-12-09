@@ -45,6 +45,7 @@ planning each version), `docs/PLATFORM.md`
   `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`.
 - Loading screen of the executable (REQ-GEN-071): `packaging/make_splash.py` draws it (the spec builds it, Splash
   target; skipped where Tcl/Tk is missing); `app/splash.py` writes the progress and closes it when the page has loaded.
+  The train icon is drawn by `app/appicon.py` (`make_icon.py` saves it for the .exe; `window_icon()` for the window, REQ-GEN-073).
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,

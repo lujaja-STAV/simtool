@@ -55,7 +55,10 @@ def fake_webview(monkeypatch, on_start):
     wv.settings = {}
     win = types.SimpleNamespace(events=types.SimpleNamespace(shown=Event(), loaded=Event()), native=None)
     wv.create_window = lambda *a, **k: win
-    wv.start = lambda **kw: on_start(win)          # webview.start(debug=…), REQ-GEN-072
+    def start(**kw):                                # webview.start(debug=…, icon=…), REQ-GEN-072/073
+        win.start_kw = kw
+        on_start(win)
+    wv.start = start
     wv.windows = [win]
     monkeypatch.setitem(sys.modules, "webview", wv)
     return win
@@ -187,3 +190,16 @@ def test_no_font_name_in_the_splash_options():
     spec = (ROOT / "packaging" / "simtool.spec").read_text(encoding="utf-8")
     assert "text_font" not in spec          # unquoted in PyInstaller's Tcl script: see the test above
     assert _make_splash_module().TEXT_DEFAULT.isascii()
+
+
+def test_window_gets_the_train_icon(monkeypatch, tmp_path):
+    """REQ-GEN-073: the window shows the simtool icon, also from python -m simtool (drawn into the user folder)."""
+    monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
+    monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
+    win = fake_webview(monkeypatch, lambda w: None)
+    launcher._app(False, 0)
+    icon = Path(win.start_kw["icon"])
+    assert icon.parent == tmp_path and icon.is_file()
+    from PIL import Image
+    im = Image.open(icon)
+    assert im.format == "ICO" and im.size == (256, 256)
