@@ -3,6 +3,8 @@
 
 const perfTracks = () => S.project.performance.tracks || (S.project.performance.tracks = []);
 const perfCases = () => S.project.performance.cases || (S.project.performance.cases = []);
+/* the cases that are simulated (REQ-PERF-082): a case with enabled: false is kept but left out of every run */
+const perfActive = () => perfCases().filter((c) => c.enabled !== false);
 const modeOpts = () => vehModes().map((m) => [m.id, m.name]);
 const opt = (list, v) => list.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o];
   return `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${esc(l)}</option>`; }).join("");
@@ -400,15 +402,15 @@ page("perf.cases", {
     if (S.ui.csSel === undefined || S.ui.csSel >= cs.length) S.ui.csSel = cs.length ? 0 : -1;
     const F = S.lib.case_fields;
     el.innerHTML = pageHead("Simulation cases", "Each row is one simulation: route, load, mode, adhesion and driving and braking strategies. They all run in one batch.",
-      `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" title="Shortcut: Ctrl+Enter" ${cs.length ? "" : "disabled"}>Run all cases</button>`) +
+      `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" title="Shortcut: Ctrl+Enter" ${perfActive().length ? "" : "disabled"}>Run all cases</button>`) +
       (perfTracks().length ? "" : '<div class="banner">Upload the track data first (Performance → Routes).</div>') + `
-      <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
-        ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 3}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
-        ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="mono nowrap">${esc(c.id)}</td>
-          <td class="cs-name">${esc(c.name || "")}${noteMark(c.notes)}</td>
+      <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th class="ctr" title="Simulate this case (REQ-PERF-082)">Simulate</th><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
+        ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 4}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
+        ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}${c.enabled === false ? " cs-off" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="ctr"><input type="checkbox" data-csen="${i}" ${c.enabled === false ? "" : "checked"} aria-label="Simulate ${esc(c.id)}" title="Simulate this case: switched off, it is kept but left out of every run, report, sweep and thermal validation"></td><td class="mono nowrap">${esc(c.id)}</td>
+          <td class="cs-name">${esc(c.name || "")}${c.enabled === false ? ' <span class="tag">not simulated</span>' : ""}${noteMark(c.notes)}</td>
           ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : k === "mode" ? "" : "nowrap"}">${esc(caseText(c, i, k))}</td>`).join("")}
           <td class="nowrap"><button type="button" class="btn small ghost icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small ghost icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
-      </tbody></table></div><div class="card-foot muted">Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</div></div>
+      </tbody></table></div><div class="card-foot muted"><span>${cs.length ? `<b>${perfActive().length} of ${cs.length} simulated.</b> ` : ""}Untick «Simulate» to keep a case without running it. Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</span></div></div>
       <div id="csDetail"></div>`;
     const sel = cs[S.ui.csSel];
     if (sel) {
@@ -424,6 +426,13 @@ page("perf.cases", {
       r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); pick(); } });
     });
     el.querySelectorAll("[data-csadd]").forEach((b) => b.onclick = () => $("csAdd").click());
+    el.querySelectorAll("[data-csen]").forEach((b) => b.onchange = () => {   // REQ-PERF-082
+      const c = cs[Number(b.dataset.csen)];
+      histNext(`${b.checked ? "simulate" : "do not simulate"} ${c.id}`);
+      if (b.checked) delete c.enabled; else c.enabled = false;
+      markDirty("perf");
+      refresh();
+    });
     el.querySelectorAll("[data-cs]").forEach((inp) => inp.addEventListener("change", () => {
       const [i, k] = inp.dataset.cs.split("|");
       const c = cs[Number(i)];
@@ -481,7 +490,7 @@ page("perf.cases", {
 
 async function perfRun(focus, fresh = false) {
   const rev = S.rev;
-  const r = await job(`Running ${perfCases().length} cases${fresh ? " again" : ""}…`, "/api/perf/run", { project: S.project, focus, fresh }, { route: "perf.results" });
+  const r = await job(`Running ${perfActive().length} cases${fresh ? " again" : ""}…`, "/api/perf/run", { project: S.project, focus, fresh }, { route: "perf.results" });
   if (!r) return null;
   S.cache["perf.results"] = { data: r, stale: S.rev !== rev || !!r.cancelled };   // changed meanwhile: out of date
   if (S.ui.cmp) S.ui.cmp.det = {};                                              // the runs of the comparison are new
@@ -515,7 +524,7 @@ page("perf.results", {
        <button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
       ${perfRevisionsHtml()}
       <div id="prPdf" class="card" hidden><div class="card-head"><span class="card-title">Simulation report (PDF) · new revision</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
-        <div class="label">Cases in the report</div><div class="chips-check">${perfCases().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
+        <div class="label">Cases in the report</div><div class="chips-check">${perfActive().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
         <label class="check"><input type="checkbox" id="prPdfDiag" ${pdf.diagram !== false ? "checked" : ""}> Power architecture diagram ${helpBtn("The diagram of the vehicle as drawn in Vehicle → Power architecture, on its own landscape page after the overview, with the full names of the components.")}</label>
         <label class="check"><input type="checkbox" id="prPdfTherm" ${pdf.thermal !== false ? "checked" : ""}> Thermal validation of the traction motor ${helpBtn("Motor temperatures of every case (settings of Thermal → Simulations), when the motor has loss data.")}</label>
         <p class="hint">Every report is a new revision (--, A0, B0…), stored (with the motor cycles and full results if you choose them) in the folder «&lt;project&gt;_revisions» next to the project file (in the browser, in the user folder: report_revisions).</p>

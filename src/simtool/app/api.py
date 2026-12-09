@@ -1946,8 +1946,9 @@ def thermal_info(project: dict, motor_id: str | None = None) -> dict:
     from ..thermal.network import MASS_NODES
     st = trun.settings(project)
     mots = trun.motors(project)
+    from ..performance.batch import active_cases
     out = {"settings": st, "motors": mots, "cases": [{"id": c.get("id"), "name": c.get("name")}
-                                                      for c in (project.get("performance") or {}).get("cases") or []]}
+                                                      for c in active_cases(project)]}       # REQ-THERM-046
     try:
         d, _, origin = tdef.load()
     except ValueError as exc:
@@ -2186,7 +2187,8 @@ def thermal_battery_info(project: dict) -> dict:
     """The traction batteries of the architecture, read-only, with their limits and cooling (REQ-THERM-038)."""
     from ..thermal import battery as tbat
     from ..thermal import run as trun
-    cases = [{"id": c.get("id"), "name": c.get("name")} for c in (project.get("performance") or {}).get("cases") or []]
+    from ..performance.batch import active_cases
+    cases = [{"id": c.get("id"), "name": c.get("name")} for c in active_cases(project)]       # REQ-THERM-046
     return {"batteries": tbat.components(project), "cases": cases, "options": trun.settings(project)["cases"]}
 
 

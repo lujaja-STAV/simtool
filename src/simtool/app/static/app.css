@@ -1283,6 +1283,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
 .cs-row { cursor: pointer; }
 .cs-row:hover td { background: var(--row-hover); }
 .cs-row.sel td { background: var(--row-sel); }
+.cs-row.cs-off td:not(:first-child) { opacity: .6; }
 .cs-row.sel td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .cs-row:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: -2px; }
 .cases-table td { vertical-align: middle; }

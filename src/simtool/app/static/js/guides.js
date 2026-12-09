@@ -104,6 +104,7 @@ const GUIDES = {
     steps: [
       ["Energy-efficient driving", "Driving «Running-time supplement»: the case takes the all-out time plus the supplement (%, UIC 451-1, typical 3–7 %) and spends it where it saves most energy: per section a cruising speed and a coasting point. Scheduled strategy «Energy-optimal» meets the timetable in the same way. In the results, «Energy against supplement…» opens a sweep of the supplement."],
       ["Add cases", "One row per combination you need to check."],
+      ["Simulate", "Untick «Simulate» to keep a case without running it: it is left out of the runs, the results, the reports, the sweeps and the thermal validation (motor and battery) until you tick it again."],
       ["Scheduled running", "With customer times, the run uses less effort or coasting to arrive on time at each stop."],
       ["Stops at traffic lights and crossings", "Two check boxes per case: when unchecked, the vehicle runs through the stops of that type with no braking and no standstill. All of one type or none; both are checked by default."],
       ["Order", "▲ ▼ on each row move a case up or down; the order is used in the runs, the results and the report. The Id does not change."],
@@ -141,6 +142,7 @@ const GUIDES = {
     intro: "How the results change when one parameter changes (sensitivity study). The project is not changed: each value is simulated on a copy.",
     steps: [
       ["Parameter", "The masses or the running resistance of the vehicle (% of the current values), a datum of the simulation cases (line voltage, adhesion, ambient temperature…) or a datum of a component (motor converter, traction motor, gearbox…). The current value is shown below."],
+      ["Maximum speed of a mode", "Group «Modes»: the speed limit of one mode of the vehicle (km/h); a mode without its own limit starts from the limit of its motors. The table also gives the maximum speed reached."],
       ["Values", "From, To and the number of values (2 to 15), evenly spaced. Choose the cases to simulate; the fewer, the faster."],
       ["Winding temperature", "If the motor has its thermal model, each value also gives the highest winding temperature of each case."],
       ["Results", "One plot per result (running time, net line energy, maximum line current, winding temperature) with one line per case; the dashed line is the current value. The table below has every number; its row of the current value is highlighted. «Copy» pastes it into Excel."],

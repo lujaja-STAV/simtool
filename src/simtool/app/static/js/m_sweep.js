@@ -15,7 +15,7 @@ function swDefaults(p, st) {
 }
 
 const SW_COLS = [["time_running_s", "Running time", (v) => v == null ? "—" : clockOf(v)], ["E_line_net_kWh", "Energy (kWh)", (v) => v == null ? "—" : fmt(v, 1)],
-  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
+  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
 function clockOf(s) { s = Math.round(s); return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
 
 function swTable(d) {
@@ -30,7 +30,7 @@ function swTable(d) {
 page("perf.sweep", {
   async render(el) {
     const st = swState();
-    const cases = perfCases();
+    const cases = perfActive();                                   // REQ-PERF-082
     if (!S.ui.swParams || S.ui.swParamsRev !== S.rev) {
       try { S.ui.swParams = (await api("/api/perf/sweep_params", { project: S.project })).params; S.ui.swParamsRev = S.rev; } catch (e) { S.ui.swParams = []; toast(e.message, true); }
     }
@@ -38,12 +38,12 @@ page("perf.sweep", {
     const p = ps.find((x) => x.id === st.param) || ps[0];
     if (p && p.id !== st.param) { st.param = p.id; swDefaults(p, st); }
     const ids = st.ids || cases.slice(0, 3).map((c) => c.id);
-    const grp = (pre, lab) => { const xs = ps.filter((x) => pre(x.id)); return xs.length ? `<optgroup label="${esc(lab)}">${xs.map((x) => `<option value="${esc(x.id)}" ${x.id === st.param ? "selected" : ""}>${esc(x.label.replace(/^Cases: /, ""))}</option>`).join("")}</optgroup>` : ""; };
+    const grp = (pre, lab) => { const xs = ps.filter((x) => pre(x.id)); return xs.length ? `<optgroup label="${esc(lab)}">${xs.map((x) => `<option value="${esc(x.id)}" ${x.id === st.param ? "selected" : ""}>${esc(x.label.replace(/^(Cases|Modes): /, ""))}</option>`).join("")}</optgroup>` : ""; };
     const c = S.cache["perf.sweep"];
     el.innerHTML = pageHead("Parameter sweeps", "How the results change when one parameter changes: sensitivity studies. The project itself is not changed.") + `
       <div class="card sw-form"><div class="card-head"><span class="card-title">Sweep</span>${helpBtn("Each value is applied to a copy of the project and the chosen cases are run with it. Cases already run with the same data are reused, so going back to a value is quick.")}</div>
         <div class="sw-grid">
-          <label class="field col sw-param"><span>Parameter</span><select id="swParam">${grp((i) => !i.includes(":"), "Vehicle")}${grp((i) => i.startsWith("case:"), "Simulation cases (all the chosen cases)")}${grp((i) => i.startsWith("component:"), "Components (every component of the type)")}</select>
+          <label class="field col sw-param"><span>Parameter</span><select id="swParam">${grp((i) => !i.includes(":"), "Vehicle")}${grp((i) => i.startsWith("case:"), "Simulation cases (all the chosen cases)")}${grp((i) => i.startsWith("mode:"), "Modes (the limit of that mode)")}${grp((i) => i.startsWith("component:"), "Components (every component of the type)")}</select>
             <em class="muted">${p && p.base != null ? `Current value: ${+Number(p.base).toPrecision(6)}${p.unit && p.unit !== "%" ? " " + esc(p.unit) : p.unit === "%" ? " %" : ""}` : "Current value: differs between cases"}</em></label>
           <label class="field col"><span>From</span><input type="text" id="swFrom" value="${esc(st.start)}" data-check="sweep"></label>
           <label class="field col"><span>To</span><input type="text" id="swTo" value="${esc(st.stop)}" data-check="sweep"></label>

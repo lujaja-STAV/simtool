@@ -59,7 +59,7 @@ def run_case(project: dict, case: dict) -> dict:
 _KEPT: "OrderedDict[str, dict]" = OrderedDict()
 KEEP_MAX = 64
 #: fields of a case that do not change its result
-_NOT_INPUTS = ("id", "name", "notes")
+_NOT_INPUTS = ("id", "name", "notes", "enabled")
 
 
 def case_key(project: dict, case: dict) -> str:
@@ -92,6 +92,16 @@ def _kept(key: str, case: dict) -> dict | None:
     return out
 
 
+def enabled(case: dict) -> bool:
+    """A case is simulated unless the user switched it off in Simulation cases (REQ-PERF-082)."""
+    return case.get("enabled", True) is not False
+
+
+def active_cases(project: dict) -> list[dict]:
+    """The simulation cases that are simulated (REQ-PERF-082): every run of «all the cases» takes only these."""
+    return [c for c in (project.get("performance") or {}).get("cases") or [] if enabled(c)]
+
+
 def run_cases(project: dict, ids: list[str] | None = None, reuse: bool = True, stats: dict | None = None) -> list[dict]:
     """All cases (or the selected ones); a failing case returns its error instead of stopping the batch. In a job of
     the application it reports its progress and, when cancelled, returns the cases already run (REQ-GEN-049).
@@ -101,7 +111,7 @@ def run_cases(project: dict, ids: list[str] | None = None, reuse: bool = True, s
     out = []
     st = stats if stats is not None else {}
     st.update(run=0, reused=0)
-    todo = [c for c in (project.get("performance") or {}).get("cases") or [] if not ids or c.get("id") in ids]
+    todo = [c for c in active_cases(project) if not ids or c.get("id") in ids]       # REQ-PERF-082
     for i, case in enumerate(todo):
         if progress.cancelled():
             break

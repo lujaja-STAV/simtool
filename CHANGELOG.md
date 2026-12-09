@@ -94,6 +94,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   - Hover on table rows, short transitions, thin scroll bars, clearer focus on fields.
 
 ### Added
+- **Choose which cases are simulated** (REQ-PERF-082, REQ-THERM-046): a «Simulate» check box per case in Simulation
+  cases; a case switched off is kept but left out of the runs, results, reports, sweeps and thermal validation.
+- **Sweep of the maximum speed of a mode** (REQ-PERF-083): the speed limit of each mode is a sweep parameter (group
+  «Modes»), and the sweep shows the maximum speed reached.
 - **Quick build of the power architecture** (REQ-VEH-063): «Quick build» on the Power architecture page (prominent
   while the diagram is empty) draws a complete, connected, typical architecture from the layout in one step: DC or AC
   supply, motored bogies, motor converters per bogie / motor / car, one traction unit or one per motored car, brake

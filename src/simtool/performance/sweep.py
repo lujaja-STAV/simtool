@@ -12,7 +12,8 @@ MAX_VALUES = 15
 
 #: results of a case followed against the parameter: key → (label, unit)
 METRICS = {"time_running_s": ("Running time", "s"), "E_line_net_kWh": ("Net line energy", "kWh"),
-           "I_line_max_A": ("Maximum line current", "A"), "winding_max_C": ("Maximum winding temperature", "°C")}
+           "I_line_max_A": ("Maximum line current", "A"), "v_max_kmh": ("Maximum speed reached", "km/h"),
+           "winding_max_C": ("Maximum winding temperature", "°C")}
 
 #: fields of the cases that can be swept: key → label
 CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Braking adhesion", "vehicles": "Vehicles in multiple traction",
@@ -36,6 +37,7 @@ def parameters(project: dict) -> list[dict]:
     for k, lab in CASE_PARAMS.items():
         vals = [c.get(k) for c in cases if isinstance(c.get(k), (int, float)) and not isinstance(c.get(k), bool)]
         out.append({"id": f"case:{k}", "label": f"Cases: {lab}", "unit": "", "base": float(vals[0]) if vals else None})
+    out += _mode_params(project)
     nodes = (project.get("architecture") or {}).get("nodes") or []
     for t in ARCHITECTURE:
         mine = [n for n in nodes if n.get("type") == t["type"]]
@@ -49,6 +51,33 @@ def parameters(project: dict) -> list[dict]:
                 continue
             out.append({"id": f"component:{t['type']}:{p['key']}", "unit": p.get("unit") or "", "base": float(v),
                         "label": f"{t.get('label') or t['type']} ({len(mine)}): {p['label']}"})
+    return out
+
+
+def _motor_speed_limit(project: dict) -> float | None:
+    """The speed limit of the traction motors (km/h), the lowest of them; None when it cannot be worked out."""
+    try:
+        from ..vehicle.model import drives
+        from ..vehicle.powertrain import Graph
+        ds = drives(Graph.from_architecture(project.get("architecture")))
+        return round(min(d.v_max for d in ds) * 3.6, 1) if ds else None
+    except (ValueError, KeyError, TypeError, AttributeError, ImportError):
+        return None
+
+
+def _mode_params(project: dict) -> list[dict]:
+    """The maximum speed of each mode (REQ-PERF-083): the limit of that mode; without one, from the motors' limit."""
+    from ..vehicle.model import default_mode
+    modes = (project.get("vehicle") or {}).get("modes") or [default_mode()]
+    v_mot = None
+    out = []
+    for m in modes:
+        v = m.get("v_max_kmh")
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
+            v_mot = v_mot if v_mot is not None else _motor_speed_limit(project)
+            v = v_mot
+        out.append({"id": f"mode:{m.get('id')}:v_max_kmh", "unit": "km/h", "base": float(v) if v else None,
+                    "label": f"Modes: maximum speed of {m.get('name') or m.get('id')} (km/h)"})
     return out
 
 
@@ -72,6 +101,19 @@ def apply(project: dict, param: str, value: float) -> dict:
         val = int(round(value)) if key == "vehicles" else float(value)
         for c in (p.get("performance") or {}).get("cases") or []:
             c[key] = val
+    elif param.startswith("mode:"):                              # REQ-PERF-083
+        _, mid, key = param.split(":", 2)
+        if key != "v_max_kmh":
+            raise ValueError(f"Unknown mode field «{key}»")
+        from ..vehicle.model import default_mode
+        if not veh.get("modes"):
+            veh["modes"] = [default_mode()]
+        mode = next((m for m in veh["modes"] if m.get("id") == mid), None)
+        if mode is None:
+            raise ValueError(f"The vehicle has no mode «{mid}»")
+        if not float(value) > 0:
+            raise ValueError("The maximum speed must be above 0 km/h")
+        mode["v_max_kmh"] = float(value)
     elif param.startswith("component:"):
         _, typ, key = param.split(":", 2)
         nodes = [n for n in (p.get("architecture") or {}).get("nodes") or [] if n.get("type") == typ]
@@ -106,7 +148,8 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
     """Every chosen case at every value: {values, cases: [{id, name, metrics: {key: [..]}, errors: [..]}], thermal}."""
     from ..core import progress
     vals = values(start, stop, n)
-    cases = [c for c in (project.get("performance") or {}).get("cases") or [] if not ids or c.get("id") in ids]
+    from .batch import active_cases
+    cases = [c for c in active_cases(project) if not ids or c.get("id") in ids]       # REQ-PERF-082
     if not cases:
         raise ValueError("There are no simulation cases to sweep")
     if thermal is None:
