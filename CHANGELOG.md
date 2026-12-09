@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- A page that cannot be drawn now says what failed instead of leaving the window blank; errors of the page are shown
+  as a notice, and `SIMTOOL_DEBUG=1` allows the developer tools in the window (REQ-GEN-072).
 - **Loading screen** (REQ-GEN-071): opening simtool.exe shows a loading screen at once (banner style with the train,
   the version and what is loading) until the application page has loaded in its window.
 - **Stopping distances (EN 14531-1)** (REQ-PERF-076/077): static requirement «Stopping distance» (emergency: friction

@@ -55,7 +55,7 @@ def fake_webview(monkeypatch, on_start):
     wv.settings = {}
     win = types.SimpleNamespace(events=types.SimpleNamespace(shown=Event(), loaded=Event()), native=None)
     wv.create_window = lambda *a, **k: win
-    wv.start = lambda: on_start(win)
+    wv.start = lambda **kw: on_start(win)          # webview.start(debug=…), REQ-GEN-072
     wv.windows = [win]
     monkeypatch.setitem(sys.modules, "webview", wv)
     return win

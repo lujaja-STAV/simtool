@@ -1662,11 +1662,9 @@ html[data-theme="dark"] .hm-hero { filter: invert(1) hue-rotate(180deg); }
 .r-thumb .t-mot { fill: var(--primary); }
 .r-thumb .t-tr { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; }
 .r-thumb .t-rail { stroke: var(--line); stroke-width: 1.5; }
-/* page change (REQ-GEN-069): the new page fades in and rises a little; nothing moves with «reduce motion» */
-@keyframes pg-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.page.pg-enter > * { animation: pg-enter .22s cubic-bezier(.2, .7, .3, 1) both; }
-.page.pg-enter > *:nth-child(2) { animation-delay: .03s; }
-.page.pg-enter > *:nth-child(3) { animation-delay: .06s; }
-.page.pg-enter > *:nth-child(n+4) { animation-delay: .09s; }
+/* page change (REQ-GEN-069): the new page fades in and rises a little; nothing moves with «reduce motion».
+   No fill mode and no delay (REQ-GEN-072): if the animation does not run, the page is simply shown as it is. */
+@keyframes pg-enter { from { opacity: .35; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.page.pg-enter > * { animation: pg-enter .2s cubic-bezier(.2, .7, .3, 1); }
 @media (prefers-reduced-motion: reduce) { .page.pg-enter > * { animation: none; } }
 .hm-bottom .field.col, .hm-bottom .field.col > span { text-align: left; align-items: stretch; }

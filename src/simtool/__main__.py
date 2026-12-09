@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 import webbrowser
@@ -101,7 +102,7 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                     splash.close_later(8)                                        # REQ-GEN-071, if «loaded» never comes
                 win.events.shown += shown
                 win.events.loaded += splash.close                                # the page is there: REQ-GEN-071
-                webview.start()
+                webview.start(debug=os.environ.get("SIMTOOL_DEBUG") == "1")      # REQ-GEN-072: developer tools
             except Exception as exc:  # no usable window backend (e.g. .NET runtime blocked or missing): use the browser
                 print(f"Own window not available ({type(exc).__name__}); opening in the browser instead.")
                 browser = True
