@@ -338,7 +338,12 @@ function go(route) {
   el.className = "page " + (p.layout || "") + (route === "home" ? " home" : "") + (route === "welcome" ? " welcome" : "");
   el.innerHTML = "";
   hideHelp();
-  p.render(el);
+  try {
+    p.render(el);
+  } catch (e) {                                // a page that fails to draw says so (REQ-GEN-072)
+    console.error(e);
+    el.innerHTML = pageFailed(route, e);
+  }
   if (moved) { el.classList.remove("pg-enter"); void el.offsetWidth; el.classList.add("pg-enter"); }
   renderGuide();
   el.scrollTop = 0;
@@ -350,6 +355,30 @@ function go(route) {
 }
 
 function refresh() { go(S.route); }
+
+/* What failed when a page could not be drawn, or a script error happened (REQ-GEN-072): never a blank window. */
+function errWhere(e) {
+  const st = String((e && e.stack) || "").split("\n").find((l) => /\.js:\d+/.test(l)) || "";
+  const m = st.match(/([\w.-]+\.js):(\d+)/);
+  return m ? `${m[1]} line ${m[2]}` : "";
+}
+function pageFailed(route, e) {
+  const msg = (e && e.message) || String(e), where = errWhere(e);
+  return `<div class="card" style="max-width:760px;margin:40px auto"><div class="card-head"><span class="card-title">This page could not be shown</span></div>
+    <div class="card-body"><div class="banner error"><b>${esc(msg)}</b>${where ? `<br><span class="mono">${esc(where)} · page ${esc(route)}</span>` : ""}</div>
+    <p class="hint">Your project is not affected. Send this message to the developers of simtool.</p>
+    ${route !== "home" && route !== "welcome" ? '<p><button type="button" class="btn primary" data-route="home" style="width:auto">Go to the start screen</button></p>' : ""}</div></div>`;
+}
+window.addEventListener("error", (ev) => {
+  if (!ev.error && !ev.message) return;
+  const where = errWhere(ev.error) || (ev.filename ? `${ev.filename.split("/").pop()} line ${ev.lineno}` : "");
+  try { toast(`Error of the application: ${ev.message}${where ? ` (${where})` : ""}`, "error"); } catch (_) { /* before the shell exists */ }
+});
+window.addEventListener("unhandledrejection", (ev) => {
+  const e = ev.reason;
+  if (!(e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError)) return;   // programming errors only
+  try { toast(`Error of the application: ${e.message}${errWhere(e) ? ` (${errWhere(e)})` : ""}`, "error"); } catch (_) { /* before the shell exists */ }
+});
 
 /* ------------------------------------------------------------------ project */
 function setProject(p, filename, path = null, handle = null) {
