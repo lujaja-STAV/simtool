@@ -212,6 +212,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- Choosing one case in Thermal → Simulations started a run of every case, once per earlier display of the page,
+  with a stack of notices: a click now starts its action once, and the same task is never started twice at the
+  same time (REQ-GEN-075).
 - The columns of the notch table of the diesel engine are aligned with their headers (REQ-VEH-075).
 - The outputs of the auxiliary converter are optional and say what they are for (to the battery charger, or the
   battery for an APS with a built-in charger); free, they are no longer listed as unconnected ports (REQ-VEH-074).

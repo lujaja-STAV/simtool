@@ -88,7 +88,19 @@ async function busy(text, fn) {
    usable meanwhile. Cancelled: the result keeps what was finished (marked «cancelled») or, for a report or an export,
    nothing is written. At the end a short notice says what was calculated and how many items have errors. */
 const JOBS = {};
-async function job(text, path, body, opts = {}) {
+/* The same task (text, route and data other than the project) is never started twice at once (REQ-GEN-075): a second
+   call gets the result of the one already running. */
+const JOB_SAME = {};
+function job(text, path, body, opts = {}) {
+  let key;
+  try { key = text + "\u0000" + path + "\u0000" + JSON.stringify({ ...(body || {}), project: undefined, data: undefined }); } catch (_) { key = null; }
+  if (key && JOB_SAME[key]) return JOB_SAME[key];
+  const pr = jobRun(text, path, body, opts);
+  if (key) { JOB_SAME[key] = pr; pr.finally(() => { delete JOB_SAME[key]; }).catch(() => {}); }
+  return pr;
+}
+
+async function jobRun(text, path, body, opts = {}) {
   let id;
   if (!opts.quiet && typeof fvBeforeRun === "function") fvBeforeRun(path);     // REQ-GEN-062
   try { id = (await api("/api/job/start", { path, body, label: text })).id; } catch (e) { toast(e.message, true); return null; }
@@ -334,7 +346,9 @@ function go(route) {
   guideVisit(route);
   renderHeader();
   const p = PAGES[route];
-  const el = $("page");
+  /* a fresh container at each display (REQ-GEN-075): handlers a page added to it before never fire twice */
+  const old = $("page"), el = old.cloneNode(false);
+  old.replaceWith(el);
   el.className = "page " + (p.layout || "") + (route === "home" ? " home" : "") + (route === "welcome" ? " welcome" : "");
   el.innerHTML = "";
   hideHelp();
