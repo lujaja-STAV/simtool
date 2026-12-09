@@ -76,9 +76,8 @@ def splash_image(version: str):
     d.text((40 * k, 222 * k), "of railway vehicles", font=_font("Regular", 19 * k), fill=(220, 230, 242))
     d.text((40 * k, 262 * k), f"Version {version}", font=_font("SemiBold", 13 * k), fill=(150, 175, 205))
 
-    # Thin progress track under the text line (static: the text says what is happening)
-    d.rounded_rectangle([40 * k, 334 * k, 600 * k, 336 * k], radius=k, fill=(40, 82, 130))
-    d.rounded_rectangle([40 * k, 334 * k, 150 * k, 336 * k], radius=k, fill=ACCENT)
+    # Thin line under the progress text (no progress bar: the image cannot move, so it would look stuck)
+    d.rounded_rectangle([40 * k, 334 * k, 600 * k, 335 * k], radius=k, fill=(40, 82, 130))
     im = im.resize(SIZE, resample=Image.LANCZOS)
     # Magenta is the transparent colour of the splash screen on Windows: never let a pixel be exactly #FF00FF
     px = im.load()

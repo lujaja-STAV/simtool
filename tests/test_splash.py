@@ -25,6 +25,7 @@ class FakeSplash(types.ModuleType):
 
     def update_text(self, text):
         self.texts.append(text)
+        os.environ.pop("_PYI_SPLASH_IPC", None)     # the real module removes it when imported: later calls must work
 
     def close(self):
         self.closed += 1
@@ -36,6 +37,8 @@ def fake_splash(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyi_splash", m)
     monkeypatch.setenv("_PYI_SPLASH_IPC", "1234")
     monkeypatch.setattr(splash, "_closed", False)
+    monkeypatch.setattr(splash, "_mod", None)
+    monkeypatch.setattr(splash, "SAFETY_S", 3600)
     monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)   # restored after main() sets it
     return m
 
@@ -67,6 +70,7 @@ def fake_webview(monkeypatch, on_start):
 def test_does_nothing_outside_the_executable(monkeypatch):
     monkeypatch.delenv("_PYI_SPLASH_IPC", raising=False)
     monkeypatch.setattr(splash, "_closed", False)
+    monkeypatch.setattr(splash, "_mod", None)
     splash.update("Loading")       # no pyi_splash module, no error
     splash.close()
 
@@ -75,6 +79,7 @@ def test_not_imported_when_the_bootloader_shows_no_screen(monkeypatch):
     """Without the bootloader's variable the module is never imported (it would print an error)."""
     monkeypatch.delenv("_PYI_SPLASH_IPC", raising=False)
     monkeypatch.setattr(splash, "_closed", False)
+    monkeypatch.setattr(splash, "_mod", None)
     m = FakeSplash()
     monkeypatch.setitem(sys.modules, "pyi_splash", m)
     splash.update("Loading")
@@ -96,13 +101,13 @@ def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch)
         win.events.loaded.fire()
         seen["after"] = fake_splash.closed
     monkeypatch.setattr(launcher, "_claude_link", lambda url: None)
-    monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", s))
+    monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", []).append(s))
     fake_webview(monkeypatch, run)
     launcher._app(False, 0)
     assert fake_splash.texts == ["Loading the calculation libraries…", "Starting the local server…",
                                  "Opening the window…"]
     assert seen["before"] == 0 and seen["after"] == 1
-    assert 0 < seen["later"] <= 10           # closed anyway soon after the window shows
+    assert any(0 < x <= 10 for x in seen["later"])     # closed anyway soon after the window shows
     splash.close()
     assert fake_splash.closed == 1           # closing twice does nothing more
 
@@ -203,3 +208,12 @@ def test_window_gets_the_train_icon(monkeypatch, tmp_path):
     from PIL import Image
     im = Image.open(icon)
     assert im.format == "ICO" and im.size == (256, 256)
+
+
+def test_safety_close(fake_splash, monkeypatch):
+    """Whatever happens after it opens, the loading screen closes by itself after SAFETY_S."""
+    import time
+    monkeypatch.setattr(splash, "SAFETY_S", 0.05)
+    splash.update("Loading")
+    time.sleep(0.3)
+    assert fake_splash.closed == 1

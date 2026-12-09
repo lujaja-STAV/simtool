@@ -9,17 +9,26 @@ from __future__ import annotations
 import os
 import threading
 
+SAFETY_S = 60.0      # the loading screen closes after this at the latest
+
 _closed = False
+_mod = None          # pyi_splash once imported: importing it removes _PYI_SPLASH_IPC from the environment
 
 
 def _module():
-    if _closed or "_PYI_SPLASH_IPC" not in os.environ:     # set by the bootloader only when it shows the screen
+    global _mod
+    if _closed:
         return None
-    try:
-        import pyi_splash  # only exists inside an executable built with a Splash target
-    except ImportError:
-        return None
-    return pyi_splash
+    if _mod is None:
+        if "_PYI_SPLASH_IPC" not in os.environ:      # set by the bootloader only when it shows the screen
+            return None
+        try:
+            import pyi_splash  # only exists inside an executable built with a Splash target
+        except ImportError:
+            return None
+        _mod = pyi_splash
+        close_later(SAFETY_S)                        # never left on screen, whatever happens next
+    return _mod
 
 
 def start() -> None:
