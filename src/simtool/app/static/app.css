@@ -1692,3 +1692,29 @@ div.facts .v, div.facts > div > b { font-family: var(--sans); font-size: 17px; f
   font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
 div.facts .k, div.facts > div > span:first-child { white-space: nowrap; }
 .card-body > div.facts { margin: -4px 0 4px; border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
+
+/* ------------------------------------------------------------ traction motor form (REQ-VEH-072, 073) */
+details.msec { border-top: 1px solid var(--line); }
+details.msec > summary { display: flex; align-items: baseline; gap: 10px; padding: 10px 2px; cursor: pointer; list-style: none; user-select: none; }
+details.msec > summary::-webkit-details-marker { display: none; }
+details.msec > summary::before { content: ""; flex: none; align-self: center; width: 0; height: 0; border-left: 5px solid var(--muted); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform var(--ease, .12s); }
+details.msec[open] > summary::before { transform: rotate(90deg); }
+details.msec > summary:hover .msec-t { color: var(--primary); }
+.msec-t { font-weight: 600; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.msec-s { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.msec-body { padding: 2px 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.msec-help { font-size: 12px; color: var(--ink-2); }
+.mgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mgrid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mgroup { border: 1px solid var(--line); background: #FAFBFC; border-radius: 6px; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+.mgroup-t { font-size: 11.5px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .03em; }
+.mgroup-t .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.mgroup .field { grid-template-columns: minmax(0, 1fr) 110px; }
+.mgrid3 .field { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+@media (max-width: 720px) { .mgrid, .mgrid3 { grid-template-columns: 1fr; } }
+/* editable tables in the component forms (REQ-VEH-075): each header over its inputs */
+.inputs-table { table-layout: fixed; width: 100%; }
+.inputs-table th, .inputs-table td { padding-left: 4px; padding-right: 4px; }
+.inputs-table th.num { text-align: right; padding-right: 10px; }
+.inputs-table td input[type=text] { width: 100%; max-width: none; box-sizing: border-box; text-align: right; }
+.inputs-table th.del, .inputs-table td.del { width: 40px; text-align: center; }

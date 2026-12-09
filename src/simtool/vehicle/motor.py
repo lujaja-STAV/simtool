@@ -7,9 +7,10 @@ Three regions (supplier datasheet style), for traction and for braking:
     breakdown           T = P_max · n_bd / (ω · n)      n_bd < n ≤ n_max   (power ∝ 1/n, torque ∝ 1/n²)
 
 ω is the shaft speed in rad/s. A datasheet table [[rpm, N·m], ...] replaces
-the analytic envelope when it is given (linear interpolation, zero above the
-last point). Boost modes use their own maximum torque and power (zero = no
-boost, same as normal).
+the analytic envelope when it is given to ``Envelope`` (the project no longer
+has datasheet tables, REQ-VEH-072). Boost modes use their own maximum torque,
+power and start of the breakdown region (zero = no boost, same as normal;
+empty start = that of the normal curve, REQ-VEH-073).
 
 Wheel effort from the shaft torque, with gear ratio i, gearbox efficiency η_g
 and wheel diameter D:
@@ -45,7 +46,7 @@ class Envelope:
         return np.where(n <= self.n_max + 1e-9, T, 0.0)
 
 
-def _table(v):
+def _table(v):  # kept for Envelope tables given in code
     if not v:
         return None
     rows = [r for r in v if isinstance(r, (list, tuple)) and len(r) >= 2]
@@ -59,12 +60,13 @@ def envelopes(p: dict) -> dict[str, Envelope]:
     """Envelopes 'traction', 'brake', 'traction_boost', 'brake_boost' from motor parameters."""
     f = lambda k, d=0.0: float(p.get(k) if p.get(k) not in (None, "") else d)
     n_max = f("n_max_rpm", 5000)
-    tr = Envelope(f("T_max_Nm", 1000), f("P_max_kW", 150) * 1e3, f("n_bd_rpm", n_max), n_max, _table(p.get("curve_traction")))
+    tr = Envelope(f("T_max_Nm", 1000), f("P_max_kW", 150) * 1e3, f("n_bd_rpm", n_max), n_max, None)
     br = Envelope(f("T_brake_max_Nm", tr.T_max), f("P_brake_max_kW", tr.P_max / 1e3) * 1e3,
-                  f("n_bd_brake_rpm", tr.n_bd), n_max, _table(p.get("curve_brake")))
-    tb = Envelope(f("T_boost_Nm") or tr.T_max, (f("P_boost_kW") * 1e3) or tr.P_max, tr.n_bd, n_max, None) \
+                  f("n_bd_brake_rpm", tr.n_bd), n_max, None)
+    tb = Envelope(f("T_boost_Nm") or tr.T_max, (f("P_boost_kW") * 1e3) or tr.P_max, f("n_bd_boost_rpm", tr.n_bd), n_max, None) \
         if (f("T_boost_Nm") or f("P_boost_kW")) else tr
-    bb = Envelope(f("T_brake_boost_Nm") or br.T_max, (f("P_brake_boost_kW") * 1e3) or br.P_max, br.n_bd, n_max, None) \
+    bb = Envelope(f("T_brake_boost_Nm") or br.T_max, (f("P_brake_boost_kW") * 1e3) or br.P_max,
+                  f("n_bd_brake_boost_rpm", br.n_bd), n_max, None) \
         if (f("T_brake_boost_Nm") or f("P_brake_boost_kW")) else br
     return {"traction": tr, "brake": br, "traction_boost": tb, "brake_boost": bb}
 

@@ -125,3 +125,47 @@ def test_motor_curves_follow_the_model(example):
     assert loose["wheel"] is None and max(loose["torque_Nm"]["traction"]) == pytest.approx(500)
     with pytest.raises(ValueError):
         api.motor_curves(example, "gb1")
+
+
+# ------------------------------------------------------------------ motor form (REQ-VEH-072, 073, 074)
+def test_boost_has_its_own_start_of_the_breakdown_region():
+    base = {"T_max_Nm": 1000, "P_max_kW": 150, "n_bd_rpm": 3000, "n_max_rpm": 5000, "T_boost_Nm": 1200, "P_boost_kW": 180,
+            "T_brake_max_Nm": 1000, "P_brake_max_kW": 200, "n_bd_brake_rpm": 3200, "T_brake_boost_Nm": 1100,
+            "P_brake_boost_kW": 220}
+    e0 = envelopes(base)
+    assert e0["traction_boost"].n_bd == 3000 and e0["brake_boost"].n_bd == 3200           # empty: as the normal curve
+    e1 = envelopes({**base, "n_bd_boost_rpm": 2500, "n_bd_brake_boost_rpm": 2800})
+    tb = e1["traction_boost"]
+    assert tb.n_bd == 2500 and e1["brake_boost"].n_bd == 2800
+    n = 4000.0                                                   # in the 1/v² region: P = P_max · n_bd / n
+    assert float(tb.torque(n)) == pytest.approx(180e3 * 2500 / (n * RPM * n))
+
+
+def test_datasheet_curves_are_gone(example):
+    from simtool.core.library import arch_type
+    from simtool.core.project import normalize
+    keys = {p["key"] for p in arch_type("traction_motor")["params"]}
+    assert "curve_traction" not in keys and "n_bd_boost_rpm" in keys and "n_bd_brake_boost_rpm" in keys
+    p = copy.deepcopy(example)
+    m = next(n for n in p["architecture"]["nodes"] if n["type"] == "traction_motor")
+    m["params"]["curve_traction"] = [[0, 900], [3000, 400]]
+    out = normalize(p)
+    m2 = next(n for n in out["architecture"]["nodes"] if n["id"] == m["id"])
+    assert "curve_traction" not in m2["params"] and "curve_brake" not in m2["params"]
+    assert envelopes(m2["params"])["traction"].table is None
+
+
+def test_equivalent_circuit_comes_from_the_model():
+    from simtool.harmonics.converter import MotorCircuit
+    model = {"motor": {"RS_150": 0.05, "RR_150": 0.04, "LH": 0.02, "LSIG_R": 0.0005, "ZP": 3, "F_REF": 70}}
+    c = MotorCircuit.from_params({"Rs_mohm": 999, "Lm_mH": 999, "U_rated_V": 1000}, 1500, loss_data=model)
+    assert c.Rs == pytest.approx(0.05) and c.Lm == pytest.approx(0.02) and c.p == 3
+    free = MotorCircuit.from_params({"Rs_mohm": 12}, 1500)
+    assert free.Rs == pytest.approx(0.012)                    # without a model the field is used
+
+
+def test_aps_outputs_are_optional():
+    from simtool.core.library import arch_type
+    ports = {p["id"]: p for p in arch_type("aux_converter")["ports"]}
+    assert ports["ac"]["optional"] and ports["lv"]["optional"] and not ports["dc"].get("optional")
+    assert "battery charger" in ports["ac"]["title"]

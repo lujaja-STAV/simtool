@@ -15,9 +15,12 @@ function motFormHtml(n) {
       ${m ? '<button type="button" class="btn small" data-mot="export">Export…</button><button type="button" class="btn small danger" data-mot="remove">Remove</button>' : ""}</div>
     ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x, i) =>
       `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && (m.model || m.source)) ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
-    <div id="motCheck"></div></fieldset>
-  <fieldset><legend>Temperature limits ${helpBtn("Maximum admissible temperatures of this motor (e.g. from its insulation class), °C. Every maximum of the thermal simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots. Empty: no check. Shared by the identical motors.")}</legend>
-    ${MOT_LIMITS.map(([k, l]) => `<label class="field"><span>${esc(l)} <em>°C</em></span><input type="text" class="num" data-motlim="${k}" value="${esc(((n.params || {}).temp_limits || {})[k] ?? "")}" placeholder="no limit"></label>`).join("")}</fieldset>`;
+    <div id="motCheck"></div></fieldset>`;
+}
+
+function motLimitsHtml(n) {
+  return `<div class="msec-help">Temperature limits ${helpBtn("Maximum admissible temperatures of this motor (e.g. from its insulation class), °C. Every maximum of the thermal simulations is checked against them: values above in red in the tables and the report, limits as dashed lines in the plots. Empty: no check. Shared by the identical motors.")}</div>
+    ${MOT_LIMITS.map(([k, l]) => `<label class="field"><span>${esc(l)} <em>°C</em></span><input type="text" class="num" data-motlim="${k}" value="${esc(((n.params || {}).temp_limits || {})[k] ?? "")}" placeholder="no limit"></label>`).join("")}`;
 }
 
 /* Temperature limits of the motor (REQ-THERM-026), entered in its component form (REQ-THERM-036) */
@@ -148,3 +151,97 @@ function motCurves(n) {
     box.innerHTML = html;
   }, 150);
 }
+
+/* ================================================================== form of the traction motor (REQ-VEH-072, 073)
+   Model at the top, then folding sections with a one-line summary; the envelope in two columns (traction | brake,
+   traction boost | brake boost), each group lightly framed. The state of every section is kept between motors. */
+const MOT_SECS = { component: false, envelope: true, effmap: false, limits: false, circuit: false };
+function motSecOpen(k) { const o = S.ui.motSec = S.ui.motSec || { ...MOT_SECS }; return o[k] ?? MOT_SECS[k]; }
+
+function motSec(key, title, summary, body) {
+  return `<details class="msec" data-msec="${key}" ${motSecOpen(key) ? "open" : ""}><summary><span class="msec-t">${esc(title)}</span><span class="msec-s">${summary}</span></summary>
+    <div class="msec-body">${body}</div></details>`;
+}
+
+const MOT_GROUPS = [
+  ["Traction", [["T_max_Nm", "Maximum torque"], ["P_max_kW", "Maximum power"], ["n_bd_rpm", "Start of the 1/v² region"]]],
+  ["Electric brake", [["T_brake_max_Nm", "Maximum torque"], ["P_brake_max_kW", "Maximum power"], ["n_bd_brake_rpm", "Start of the 1/v² region"]]],
+  ["Traction boost", [["T_boost_Nm", "Torque"], ["P_boost_kW", "Power"], ["n_bd_boost_rpm", "Start of the 1/v² region"]], "0 = no boost; empty start = as traction"],
+  ["Brake boost", [["T_brake_boost_Nm", "Torque"], ["P_brake_boost_kW", "Power"], ["n_bd_brake_boost_rpm", "Start of the 1/v² region"]], "0 = no boost; empty start = as brake"],
+];
+const MOT_GENERAL = [["n_max_rpm", "Maximum speed"], ["I_rated_A", "Rated current"], ["efficiency", "Efficiency"]];
+const MOT_CIRCUIT_FROM_MODEL = { Rs_mohm: ["RS_150", 1e3], Rr_mohm: ["RR_150", 1e3], Lm_mH: ["LH", 1e3], Lsig_r_mH: ["LSIG_R", 1e3], Lsig_s_mH: ["LSIG_R", 1e3], pole_pairs: ["ZP", 1], f_base_Hz: ["F_REF", 1] };
+
+function motField(t, n, key, label) {
+  const p = t.params.find((x) => x.key === key);
+  return p ? archParamField({ ...p, label, help: p.help }, n) : "";
+}
+
+function motorForm(n, t, d) {
+  const P = n.params || {}, m = motData(n);
+  const v = (k) => P[k] ?? (t.params.find((x) => x.key === k) || {}).default;
+  const boostOn = (k1, k2) => Number(v(k1)) > 0 || Number(v(k2)) > 0;
+  const envSum = `${esc(fmt(v("T_max_Nm"), 0))} N·m · ${esc(fmt(v("P_max_kW"), 0))} kW · brake ${esc(fmt(v("T_brake_max_Nm"), 0))} N·m · ${esc(fmt(v("P_brake_max_kW"), 0))} kW`
+    + (boostOn("T_boost_Nm", "P_boost_kW") || boostOn("T_brake_boost_Nm", "P_brake_boost_kW") ? " · boost" : "");
+  const groups = `<div class="mgrid">${MOT_GROUPS.map(([g, fs, hint]) => `<div class="mgroup"><div class="mgroup-t">${esc(g)}${hint ? `<span class="muted"> · ${esc(hint)}</span>` : ""}</div>
+      ${fs.map(([k, l]) => motField(t, n, k, l)).join("")}</div>`).join("")}</div>
+    <div class="mgroup"><div class="mgroup-t">Motor</div><div class="mgrid3">${MOT_GENERAL.map(([k, l]) => motField(t, n, k, l)).join("")}</div></div>
+    ${motCurvesHtml()}
+    <p class="hint">Constant torque up to the base speed, constant power up to the start of the 1/v² region, then power ∝ 1/n. The effort at the wheel comes from the gearbox and the wheelset this motor drives.</p>`;
+  const lim = P.temp_limits || {};
+  const limSum = Object.keys(lim).length ? MOT_LIMITS.filter(([k]) => lim[k] != null).map(([k, l]) => `${esc(l.replace(" (optional)", ""))} ${esc(String(lim[k]))} °C`).join(" · ") : "no limit";
+  const circ = t.params.filter((p) => p.section === "Harmonics: equivalent circuit");
+  const th = m ? (m.motor || {}) : null;
+  const circBody = th
+    ? `<p class="hint">From the loaded model «${esc(m.model || m.source || "")}»: read-only. Remove the model to enter them by hand.</p><div class="kv-list">${circ.map((p) => {
+        const src = MOT_CIRCUIT_FROM_MODEL[p.key];
+        const mv = src && th[src[0]] != null && th[src[0]] !== "" ? Number(th[src[0]]) * src[1] : null;
+        const val = mv != null ? fmt(mv, mv >= 100 ? 1 : 4).replace(/\.?0+$/, "") : (P[p.key] !== "" && P[p.key] != null ? P[p.key] : "—");
+        return `<div class="kv"><span>${esc(p.label)}${p.unit ? ` <em>${esc(p.unit)}</em>` : ""}</span><b class="mono">${esc(String(val))}</b></div>`;
+      }).join("")}</div>`
+    : `<p class="hint">Empty fields take generic values. Loading a model fills them from the model.</p>${circ.map((p) => archParamField(p, n)).join("")}`;
+  return `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
+      <span class="muted">${esc(t.category)} · ac (ac3), shaft (mech)${n.same ? ` · identical group «${esc(n.same)}»` : ""}</span></div>
+    ${motFormHtml(n)}
+    ${motSec("component", "Component", `${esc(n.name)} · ${d.rot(n)}°${n.same ? " · identical" : ""}`, archComponentFields(n, d) + sameField(n, t))}
+    ${motSec("envelope", "Torque envelope", envSum, groups)}
+    ${motSec("effmap", "Efficiency map", m ? "check of the loss data of the model" : "needs a model", m ? `<div id="motEff"><p class="hint">Calculated when this section is opened.</p></div>`
+      : '<p class="hint">Load the model of the motor above to see its efficiency map and the losses along the torque envelope.</p>')}
+    ${motSec("limits", "Temperature limits", limSum, motLimitsHtml(n))}
+    ${motSec("circuit", "Equivalent circuit (harmonics)", th ? "from the model · read-only" : "editable · empty = generic", circBody)}
+    <div class="row"><button type="button" class="btn danger" id="archDel">Delete component</button></div>`;
+}
+
+/* Efficiency map in the form (REQ-THERM-045, REQ-VEH-011), calculated when its section is open. */
+async function motEffMap(n) {
+  const box = $("motEff");
+  if (!box || !motSecOpen("effmap") || box.dataset.done === n.id + "|" + (S.ui.thPat || "")) return;
+  box.dataset.done = n.id + "|" + (S.ui.thPat || "");
+  box.innerHTML = '<p class="hint">Calculating…</p>';
+  let r;
+  try { r = await api("/api/thermal/motor_check", { project: S.project, motor: n.id, pattern: S.ui.thPat || null }); }
+  catch (e) { if ($("motEff")) $("motEff").innerHTML = `<div class="banner error">${esc(e.message)}</div>`; return; }
+  const b = $("motEff");
+  if (!b) return;
+  const pats = Object.keys((motData(n) || {}).harmonic || {});
+  b.innerHTML = (pats.length > 1 ? `<label class="field"><span>Pulse pattern</span><select data-motpat>${pats.map((p) => `<option ${p === S.ui.thPat ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : "")
+    + figHtml(r.figure) + `<div class="table-wrap"><table class="table compact"><thead><tr><th>Mode</th><th class="num">rpm</th><th class="num">N·m</th><th class="num">A</th><th class="num">kW</th><th class="num">Losses kW</th><th class="num">η</th></tr></thead><tbody>
+    ${r.envelope.map((x) => `<tr><td>${esc(x.mode)}</td><td class="num">${fmt(x.n, 0)}</td><td class="num">${fmt(x.T, 0)}</td><td class="num">${fmt(x.I1, 0)}</td><td class="num">${fmt(x.P_mech_kW, 1)}</td><td class="num">${fmt(x.P_loss_kW, 2)}</td><td class="num">${x.eta == null ? "—" : fmt(x.eta, 3)}</td></tr>`).join("")}</tbody></table></div>`;
+  b.dataset.done = n.id + "|" + (S.ui.thPat || "");
+  const sel = b.querySelector("[data-motpat]");
+  if (sel) sel.addEventListener("change", (ev) => { ev.stopPropagation(); S.ui.thPat = sel.value; motEffMap(n); });
+}
+
+/* A section opened or closed, in the form or in its read-only view: remembered, and the source form follows. */
+document.addEventListener("toggle", (ev) => {
+  const el = ev.target;
+  if (!(el instanceof HTMLElement) || !el.matches("details.msec")) return;
+  const k = el.dataset.msec;
+  (S.ui.motSec = S.ui.motSec || { ...MOT_SECS })[k] = el.open;
+  const src = document.querySelector(`#archProps details.msec[data-msec="${k}"]`);
+  if (src && src !== el && src.open !== el.open) src.open = el.open;
+  if (k === "effmap" && el.open) {
+    const d = S.ui.diagram, n = d && d.sel && d.sel.kind === "node" ? d.node(d.sel.id) : null;
+    if (n && n.type === "traction_motor") motEffMap(n);
+  }
+}, true);

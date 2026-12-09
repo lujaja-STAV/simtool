@@ -136,8 +136,6 @@ architecture:
       n_max_rpm: 5200
       I_rated_A: 160
       efficiency: 0.94
-      curve_traction: &id001 []
-      curve_brake: &id002 []
       loss_data: {}
       thermal_network: {}
   - id: gb1
@@ -171,8 +169,6 @@ architecture:
       n_max_rpm: 5200
       I_rated_A: 160
       efficiency: 0.94
-      curve_traction: *id001
-      curve_brake: *id002
       loss_data: {}
       thermal_network: {}
   - id: gb2
@@ -206,8 +202,6 @@ architecture:
       n_max_rpm: 5200
       I_rated_A: 160
       efficiency: 0.94
-      curve_traction: *id001
-      curve_brake: *id002
       loss_data: {}
       thermal_network: {}
   - id: gb3
@@ -241,8 +235,6 @@ architecture:
       n_max_rpm: 5200
       I_rated_A: 160
       efficiency: 0.94
-      curve_traction: *id001
-      curve_brake: *id002
       loss_data: {}
       thermal_network: {}
   - id: gb4

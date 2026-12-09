@@ -6,6 +6,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- The datasheet torque curves of the traction motor are removed: the envelope of three regions is the only torque
+  curve (a datasheet table of an older project is dropped at opening, with a note). With a motor model loaded, the
+  equivalent circuit for the harmonics comes from the model and its fields are read-only (REQ-VEH-072).
 - **Thermal laid out the same for motor and battery** (REQ-THERM-044): the tabs Component data, Simulations and
   External profile have a switch Traction motor · Traction battery at the top; the traction battery uses the same
   layout as the motor and its separate tab is gone. Component data shows the thermal data of the battery model.
@@ -205,6 +208,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- The columns of the notch table of the diesel engine are aligned with their headers (REQ-VEH-075).
+- The outputs of the auxiliary converter are optional and say what they are for (to the battery charger, or the
+  battery for an APS with a built-in charger); free, they are no longer listed as unconnected ports (REQ-VEH-074).
 - The component palette of the Power architecture was blank (grey bars without icon or name) since the command
   palette shared its style names (REQ-VEH-062).
 - Removing a car no longer leaves the components, axles and masses of the next cars pointing to the wrong car: it

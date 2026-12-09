@@ -744,11 +744,19 @@ function notchTableField(p, n, v) {
   const rows = Array.isArray(v) ? v : [];
   const bad = notchProblems(rows);
   return `<div class="notchtable"><div class="field col"><span>${esc(p.label)} ${helpBtn(p.help || "")}</span></div>
-    <div class="table-wrap"><table class="table compact"><thead><tr>${NOTCH_COLS.map(([l, u]) => `<th class="num">${l}${u ? ` <em>${u}</em>` : ""}</th>`).join("")}<th></th></tr></thead><tbody>
-    ${rows.map((r, i) => `<tr>${NOTCH_COLS.map((_, c) => `<td><input type="text" class="num" data-arch-param="notches" data-kind="notchrow" data-notch="${i}|${c}" value="${esc(Array.isArray(r) ? r[c] ?? "" : "")}" aria-label="${NOTCH_COLS[c][0]} of row ${i + 1}" style="width:72px"></td>`).join("")}
-      <td><button type="button" class="btn small danger" data-notchdel="${i}" aria-label="Remove row ${i + 1}">×</button></td></tr>`).join("")}</tbody></table></div>
+    <div class="table-wrap"><table class="table compact inputs-table"><thead><tr>${NOTCH_COLS.map(([l, u]) => `<th class="num">${l}${u ? ` <em>${u}</em>` : ""}</th>`).join("")}<th class="del"></th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr>${NOTCH_COLS.map((_, c) => `<td><input type="text" class="num" data-arch-param="notches" data-kind="notchrow" data-notch="${i}|${c}" value="${esc(Array.isArray(r) ? r[c] ?? "" : "")}" aria-label="${NOTCH_COLS[c][0]} of row ${i + 1}"></td>`).join("")}
+      <td class="del"><button type="button" class="btn small danger" data-notchdel="${i}" aria-label="Remove row ${i + 1}">×</button></td></tr>`).join("")}</tbody></table></div>
     <div class="row"><button type="button" class="btn small" data-notchadd="1">Add notch</button></div>
     ${bad.length ? `<ul class="bad-list">${bad.map((x) => `<li class="bad-text">${esc(x)}</li>`).join("")}</ul>` : '<p class="hint">Notch 0 is idle. In a notch the engine gives up to its power; the fuel is linear in the power between idle and the notch.</p>'}</div>`;
+}
+
+/* Name, rotation and schematic tags of a component (shared by every form). */
+function archComponentFields(n, d) {
+  return `<label class="field"><span>Name</span><input type="text" data-arch="name" value="${esc(n.name)}"></label>
+        <div class="field"><span>Rotation ${helpBtn("Rotate the component in steps of 90° to connect it top to bottom (0°), right to left (90°), bottom to top (180°, e.g. a source under the DC link) or left to right (270°). The ports show IN and OUT in the direction of the power in traction. Shortcut: select it and press R (Shift+R turns the other way).")}</span>
+          <span class="row"><b>${d.rot(n)}°</b> <span class="muted">${{ 0: "top to bottom", 90: "right to left", 180: "bottom to top", 270: "left to right" }[d.rot(n)]}</span><button type="button" class="btn small" id="archRot">Rotate 90°</button></span></div>
+        <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label>`;
 }
 
 function archProps(d, types) {
@@ -761,19 +769,15 @@ function archProps(d, types) {
     const n = d.node(sel.id);
     const t = types[n.type];
     const secs = [...new Set(t.params.map((p) => p.section || "Parameters"))];
-    box.innerHTML = `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
+    if (n.type === "traction_motor") box.innerHTML = motorForm(n, t, d);              // REQ-VEH-072: its own layout
+    else box.innerHTML = `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
         <span class="muted">${esc(t.category)}${t.ports.length ? " · " + t.ports.map((p) => `${p.id} (${p.kind})`).join(", ") : ""}</span></div>
-      <fieldset><legend>Component</legend><label class="field"><span>Name</span><input type="text" data-arch="name" value="${esc(n.name)}"></label>
-        <div class="field"><span>Rotation ${helpBtn("Rotate the component in steps of 90° to connect it top to bottom (0°), right to left (90°), bottom to top (180°, e.g. a source under the DC link) or left to right (270°). The ports show IN and OUT in the direction of the power in traction. Shortcut: select it and press R (Shift+R turns the other way).")}</span>
-          <span class="row"><b>${d.rot(n)}°</b> <span class="muted">${{ 0: "top to bottom", 90: "right to left", 180: "bottom to top", 270: "left to right" }[d.rot(n)]}</span><button type="button" class="btn small" id="archRot">Rotate 90°</button></span></div>
-        <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label></fieldset>
+      <fieldset><legend>Component</legend>${archComponentFields(n, d)}</fieldset>
       ${sameField(n, t)}
       ${n.type === "traction_battery" ? batFormHtml(n, t)
         + `<fieldset><legend>Installation</legend>${t.params.filter((p) => p.kind === "car").map((p) => archParamField(p, n)).join("")}</fieldset>`
         : secs.map((s) => `<fieldset><legend>${esc(s)}</legend>${t.params.filter((p) => (p.section || "Parameters") === s && archShown(p, n)).map((p) => archParamField(p, n)).join("")}</fieldset>`
-          + (n.type === "traction_motor" && s === "General" ? motCurvesHtml() : "")).join("")}
-      ${n.type === "traction_motor" ? motFormHtml(n) : ""}
-      ${n.type === "traction_motor" ? '<p class="hint">Envelope: constant torque up to the base speed, constant power up to the start of the breakdown region, then power ∝ 1/n. A datasheet curve replaces it. The effort at the wheel comes from the gearbox and wheelset connected to the shaft.</p>' : ""}
+          ).join("")}
       ${n.type === "wheelset" ? '<p class="hint">The axle chosen here becomes a motored axle when a motor drives this wheelset.</p>' : ""}
       ${t.effect === "ideal" ? '<p class="hint">In the calculations it is an ideal connection (zero impedance): drawn as in the schematic, no electrical effect.</p>' : ""}
       <div class="row"><button type="button" class="btn danger" id="archDel">Delete component</button></div>`;
@@ -801,7 +805,7 @@ function archProps(d, types) {
       d.changed();
     }));
     bindSame(d, types, n, t);
-    if (n.type === "traction_motor") motCurves(n);
+    if (n.type === "traction_motor") { motCurves(n); motEffMap(n); }
     if (n.type === "traction_motor") { motLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); motBind(box, n, t, d, types); }
     if (n.type === "traction_battery") { batLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); batBind(box, n, t, d, types); }
     box.querySelectorAll("[data-modadd]").forEach((b) => b.onclick = () => {
@@ -902,7 +906,7 @@ function archProps(d, types) {
   const byCat = {};
   for (const n of m.nodes) { const c = (types[n.type] || {}).category || "Other"; byCat[c] = (byCat[c] || 0) + 1; }
   const linked = new Set(m.links.flatMap((l) => [`${l.from.node}.${l.from.port}`, `${l.to.node}.${l.to.port}`]));
-  const free = m.nodes.flatMap((n) => (types[n.type] ? types[n.type].ports : []).filter((p) => !linked.has(`${n.id}.${p.id}`)).map((p) => `${n.name} · ${p.id}`));
+  const free = m.nodes.flatMap((n) => (types[n.type] ? types[n.type].ports : []).filter((p) => !p.optional && !linked.has(`${n.id}.${p.id}`)).map((p) => `${n.name} · ${p.id}`));
   const info = (S.cache["veh.info"] || {}).data;
   box.innerHTML = `<div class="props-head"><span class="badge">Summary</span><h2>Architecture</h2><span class="muted">Select a component or a connection to edit it.</span></div>
     <fieldset><legend>Components</legend>${Object.entries(byCat).map(([c, k]) => `<div class="kv"><span>${esc(c)}</span><b>${k}</b></div>`).join("") || '<p class="hint">Empty: drag components from the left.</p>'}</fieldset>

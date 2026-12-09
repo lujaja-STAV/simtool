@@ -36,7 +36,7 @@ const GUIDES = {
       ["Quick build or add components", "«Quick build» draws a complete, connected traction chain from the layout in one step (supply, motored bogies, converters, brakes). Or drag components from the palette, or type in «Find a component» and press Enter."],
       ["Connect ports", "Drag from one port to another. Only compatible ports connect (DC with DC, three-phase with three-phase…)."],
       ["Assign axles and cars", "Wheelsets need their axle and friction brakes their bogie; the car of the rest is found from their connections."],
-      ["Enter the data", "Select a component and press «Edit» (or double-click it). A motor shows its torque and wheel effort curves as you type. Identical components (marked with =) share their data: enter them once."],
+      ["Enter the data", "Select a component and press «Edit» (or double-click it). The form of a motor has its model at the top and folding sections: the torque envelope in two columns (traction | brake, boost below) with its curves, the efficiency map, temperature limits and equivalent circuit. Identical components (marked with =) share their data: enter them once."],
     ],
     needs: "the vehicle layout",
     produces: "motored axles, degraded modes, the auxiliary converters of the auxiliary balance",
@@ -353,7 +353,7 @@ const GUIDES = {
     steps: [
       ["Family", "The switch Traction motor · Traction battery at the top of Component data, Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
       ["Motor thermal model", "The model of each motor (.simmot: thermal network, motor data and harmonic losses) is loaded, chosen from the library, exported and removed only in its component form in Vehicle → Power architecture. «Edit in the power architecture» opens the motor there."],
-      ["Check", "The efficiency map and the losses along the torque envelope show whether the data and the envelope of the motor agree."],
+      ["Check", "The efficiency map and the losses along the torque envelope are in the form of the motor (power architecture, section «Efficiency map»): they show whether the model and the envelope agree."],
       ["Temperature limits", "Maximum admissible winding and rotor temperatures (optional: yoke, outlet air), entered in the form of the motor in the power architecture; the results above them are shown in red and the limits as dashed lines."],
     ],
     needs: "the traction motors of the power architecture",

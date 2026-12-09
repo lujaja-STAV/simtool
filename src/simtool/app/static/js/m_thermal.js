@@ -56,9 +56,9 @@ page("thermal.motor", {
           ${ok ? `<div class="card"><div class="card-head"><span class="card-title">Motor data</span>${helpBtn("Parameters of the loss model of the motor (field-oriented induction motor); the whole set is in the template.")}</div>
             <div class="table-wrap"><table class="table compact"><tbody>${TH_MOTOR.map(([k, l, u]) => `<tr><td>${esc(l)} <span class="muted mono">${esc(k)}</span></td><td class="num mono">${c[k] ?? "—"}</td><td class="muted">${esc(u)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
           <p class="hint"><button type="button" class="linkish" id="tmAdv">Advanced thermal-network settings…</button></p></div>
-        <div class="stack">${ok ? `<div class="card"><div class="card-head primary"><span class="card-title">Check of the loss data</span><span class="muted">efficiency along the torque envelope, copper at 120 °C</span><span class="grow"></span>
-            <select id="tmPat" aria-label="Pulse pattern">${m.patterns.map((p) => `<option ${p === S.ui.thPat ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>
-            <div class="card-body" id="tmCheck"><p class="empty">Calculating…</p></div></div>`
+        <div class="stack">${ok ? `<div class="card"><div class="card-head"><span class="card-title">Efficiency map</span></div><div class="card-body">
+            <p class="hint">The efficiency map and the losses along the torque envelope are in the form of the motor (power architecture, section «Efficiency map»), next to the model they check.</p>
+            <div class="row"><button type="button" class="btn small" id="tmEff">Open the efficiency map</button></div></div></div>`
           : emptyState("Incomplete loss data", "Load the model of the motor (.simmot) in its form in the power architecture.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>')}</div></div>`;
       $("tmSel").onchange = (ev) => { S.ui.thMotor = ev.target.value; refresh(); };
       $("tmAdv").onclick = async () => {
@@ -70,22 +70,15 @@ page("thermal.motor", {
         go("arch");
         setTimeout(() => { const d = S.ui.diagram; if (d && d.node(m.id)) d.select({ kind: "node", id: m.id }); }, 50);
       };
-      if ($("tmPat")) $("tmPat").onchange = (ev) => { S.ui.thPat = ev.target.value; thCheck(m.id); };
-      if (ok) thCheck(m.id);
+      if ($("tmEff")) $("tmEff").onclick = () => {          // REQ-THERM-045: the map lives in the motor form
+        (S.ui.motSec = S.ui.motSec || { ...MOT_SECS }).effmap = true;
+        go("arch");
+        setTimeout(() => { const d = S.ui.diagram; if (d && d.node(m.id)) { d.select({ kind: "node", id: m.id }); const b = document.querySelector(".ro-panel .btn.primary"); if (b) b.click(); } }, 60);
+      };
     });
   },
 });
 
-async function thCheck(id) {
-  const box = $("tmCheck");
-  if (!box) return;
-  box.innerHTML = '<p class="empty">Calculating…</p>';
-  let r;
-  try { r = await api("/api/thermal/motor_check", { project: S.project, motor: id, pattern: ($("tmPat") || {}).value || null }); } catch (e) { box.innerHTML = `<div class="banner error">${esc(e.message)}</div>`; return; }
-  if (!$("tmCheck")) return;
-  box.innerHTML = figHtml(r.figure) + `<div class="table-wrap"><table class="table compact"><thead><tr><th>Mode</th><th class="num">Speed (rpm)</th><th class="num">Torque of the envelope (N·m)</th><th class="num">Stator current (A)</th><th class="num">Mechanical (kW)</th><th class="num">Losses (kW)</th><th class="num">Efficiency</th></tr></thead><tbody>
-    ${r.envelope.map((x) => `<tr><td>${esc(x.mode)}</td><td class="num">${fmt(x.n, 0)}</td><td class="num">${fmt(x.T, 0)}</td><td class="num">${fmt(x.I1, 0)}</td><td class="num">${fmt(x.P_mech_kW, 1)}</td><td class="num">${fmt(x.P_loss_kW, 2)}</td><td class="num">${x.eta == null ? "—" : fmt(x.eta, 3)}</td></tr>`).join("")}</tbody></table></div>`;
-}
 
 /* ---------------------------------------------------------------- simulations (REQ-THERM-010, 011, 015, 020) */
 page("thermal.run", {

@@ -120,8 +120,8 @@ class MotorCircuit:
 
     @classmethod
     def from_params(cls, p: dict, U_line: float, name: str = "", loss_data: dict | None = None) -> "MotorCircuit":
-        """Explicit fields of the motor win; missing ones come from the thermal motor data (same machine,
-        REQ-THERM-016…020) and then from generic values."""
+        """With a motor model loaded its values win (REQ-VEH-072: the fields are read-only then); the fields of the motor
+        give the rest, then generic values (same machine, REQ-THERM-016…020)."""
         m = dict(MOTOR_DEFAULTS)
         origin = "generic"
         th = ((loss_data or {}).get("motor") or {}) if isinstance(loss_data, dict) else {}
@@ -135,7 +135,11 @@ class MotorCircuit:
                 m["Lsig_s_mH"] = float(th["LSIG_R"]) * 1e3          # stator leakage taken equal to the rotor one
             origin = "thermal motor data"
         explicit = False
+        from_model = {"Rs_mohm", "Rr_mohm", "Lm_mH", "Lsig_r_mH", "Lsig_s_mH", "pole_pairs", "f_base_Hz"} if th else set()
         for k in MOTOR_DEFAULTS:
+            if k in from_model and (k != "f_base_Hz" or th.get("F_REF") not in (None, "")) and \
+                    (k not in ("Lsig_r_mH", "Lsig_s_mH") or th.get("LSIG_R") not in (None, "")):
+                continue                                        # REQ-VEH-072: with a model, the model wins
             if p.get(k) not in (None, ""):
                 m[k] = p[k]
                 explicit = True

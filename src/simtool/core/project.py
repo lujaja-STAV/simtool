@@ -418,6 +418,13 @@ def normalize(d: dict) -> dict:
         if n.get("type") == "traction_motor":
             n.setdefault("params", {}).setdefault("loss_data", {})
             n["params"].setdefault("thermal_network", {})
+            # REQ-VEH-072: no datasheet curves any more; the envelope of three regions is the only torque curve
+            used = [k for k in ("curve_traction", "curve_brake") if n["params"].get(k)]
+            for k in ("curve_traction", "curve_brake"):
+                n["params"].pop(k, None)
+            if used:
+                notes.append(f"Motor «{n.get('name')}»: its datasheet curve was removed; the torque envelope "
+                             f"(maximum torque, power and start of the breakdown region) is used instead")
     from ..auxiliaries import sync_buses
     sync_buses(out)
     from .identical import sync as sync_identical             # REQ-VEH-036: groups consistent at opening

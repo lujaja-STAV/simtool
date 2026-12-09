@@ -235,9 +235,9 @@ class Diagram {
       const tx2 = this.texts(n), nh = this.hOf(n);
       const ports = t.ports.map((p) => {
         const pp = this.portPos(n, p.id);
-        const free = !this.report && !linked.has(`${n.id}.${p.id}`);
+        const free = !this.report && !p.optional && !linked.has(`${n.id}.${p.id}`);   // REQ-VEH-074: optional outputs never warn
         const io = this.vertical ? this.ioLabel(pp, this.isInput(p)) : "";
-        return `${io}<circle class="port k-${p.kind}${free ? " free" : ""}" cx="${pp.x}" cy="${pp.y}" r="6" data-node="${esc(n.id)}" data-port="${esc(p.id)}"><title>${esc(p.id)} · ${esc(p.kind)} · ${this.isInput(p) ? "input" : "output"}</title></circle>`;
+        return `${io}<circle class="port k-${p.kind}${free ? " free" : ""}" cx="${pp.x}" cy="${pp.y}" r="6" data-node="${esc(n.id)}" data-port="${esc(p.id)}"><title>${esc(p.id)} · ${esc(p.kind)} · ${this.isInput(p) ? "input" : "output"}${p.title ? " — " + esc(p.title) : ""}</title></circle>`;
       }).join("");
       const ic = typeof archIcon === "function" ? archIcon(n.type, t.color, 24, n) : "";
       const tx = ic ? 50 : 16;

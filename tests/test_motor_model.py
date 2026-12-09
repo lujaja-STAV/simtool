@@ -294,7 +294,8 @@ def test_the_page_loads_the_motor_form():
     static = ROOT / "src" / "simtool" / "app" / "static"
     assert "js/m_motor.js" in (static / "index.html").read_text(encoding="utf-8")
     js = (static / "js" / "m_general.js").read_text(encoding="utf-8")
-    assert "motFormHtml(n)" in js and "motBind(box, n, t, d, types)" in js
+    assert "motorForm(n, t, d)" in js and "motBind(box, n, t, d, types)" in js
+    assert "motFormHtml(n)" in (static / "js" / "m_motor.js").read_text(encoding="utf-8")      # model at the top (REQ-VEH-072)
     assert "Traction motor model" in (static / "js" / "guides.js").read_text(encoding="utf-8")
 
 
