@@ -6,6 +6,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Thermal laid out the same for motor and battery** (REQ-THERM-044): the tabs Component data, Simulations and
+  External profile have a switch Traction motor · Traction battery at the top; the traction battery uses the same
+  layout as the motor and its separate tab is gone. Component data shows the thermal data of the battery model.
 - The key-figure strips (route, case, battery and schematics summaries) have their padding again, the value with its
   unit on one line and the same font as the rest (REQ-GEN-073).
 - **Wider blue band and simtool icon** (REQ-GEN-074): the menu bar takes the primary colour under the blue title bar;

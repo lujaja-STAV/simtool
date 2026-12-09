@@ -49,10 +49,23 @@ def components(project: dict) -> list[dict]:
                 bat, s = build(model, p, esc)
                 row.update({"cooling": describe_cooling(s), "state": s["state"], "soc0_pct": s["soc0"] * 100,
                             "T0_C": s["T0"], "T_amb_C": s["T_amb"], "esc": brun.describe_esc(esc),
-                            "size": bat.summary(), "T_validated_C": list(bat.T_val)})
+                            "size": bat.summary(), "T_validated_C": list(bat.T_val),
+                            "thermal": _thermal_data(bat, s)})
             except ValueError as exc:
                 row["problems"].append(str(exc).removeprefix("Traction battery: "))
         out.append(row)
+    return out
+
+
+def _thermal_data(bat, s: dict) -> dict:
+    """The thermal data of the model shown in Component data (REQ-THERM-044): cell node and cooling."""
+    out = {"C_J_per_K": bat.cell.Cth, "G_W_per_K": bat.cell.G, "cells": bat.n_cells}
+    c = s.get("cooling_data")
+    if s.get("cooling") == "ambient":
+        out["G_cool_W_per_K_cell"] = s["G_amb"]
+    elif c:
+        out["G_cool_W_per_K_cell"] = c["G_W_per_K"]
+        out["C_coolant_J_per_K"] = c["C_J_per_K"]
     return out
 
 

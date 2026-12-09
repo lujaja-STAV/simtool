@@ -270,7 +270,7 @@ const MODULES = [
   { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, PDF report",
     pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"], ["perf.sweep", "Sweeps"]] },
   { id: "thermal", name: "Thermal", long: "Thermal validation", text: "Traction motor and traction battery temperatures along the runs",
-    pages: [["thermal.motor", "Motor data"], ["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.battery", "Traction battery"], ["thermal.advanced", "Advanced", true]] },
+    pages: [["thermal.motor", "Component data"], ["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
   { id: "aux", later: true, name: "Auxiliaries", long: "Auxiliary balance", text: "Loads per converter, modes × cases",
     pages: [["aux.diagram", "Diagram"], ["aux.table", "Load table"], ["aux.modes", "Modes and cases"], ["aux.results", "Results"]] },
   { id: "harm", later: true, name: "Harmonics & EMC", long: "Harmonics, network and EMC", text: "DC network, spectra, requirement sets, FFT",
@@ -307,7 +307,7 @@ function setGuide(open, route = S.route) {
 }
 
 function renderGuide() {
-  const g = (typeof GUIDES !== "undefined" && GUIDES[S.route]) || null;
+  const g = (typeof GUIDES !== "undefined" && GUIDES[S.ui.thFam === "battery" && /^thermal\.(motor|run|profile)$/.test(S.route) && GUIDES["thermal.battery"] ? "thermal.battery" : S.route]) || null;
   const box = $("guide");
   const split = typeof splitPrefs === "function" && splitPrefs().open && S.project && S.route !== "welcome";   // REQ-GEN-066
   document.body.classList.toggle("has-guide", !!g && guideOpen() && !split);
@@ -539,10 +539,12 @@ function renderStatus() {
 
 /* State of the calculation of a page (REQ-GEN-060): ok, stale, error or none. */
 const CALC_PAGES = { "perf.static": "perf.static", "perf.sweep": "perf.sweep", "perf.cases": "perf.results", "perf.results": "perf.results", "thermal.run": "thermal.run",
-  "thermal.profile": "thermal.profile", "thermal.battery": "thermal.battery", "harm.results": "harm.results", "harm.vehicle": "harm.vehicle", "harm.line": "harm.line",
+  "thermal.profile": "thermal.profile", "harm.results": "harm.results", "harm.vehicle": "harm.vehicle", "harm.line": "harm.line",
   "harm.meas": "harm.meas", "sch.results": "sch.results" };
 function pageState(route) {
-  const c = S.cache[CALC_PAGES[route]];
+  /* the Thermal tabs show the family chosen with the switch (REQ-THERM-044) */
+  const key = S.ui.thFam === "battery" && route.startsWith("thermal.") ? { "thermal.run": "thermal.battery", "thermal.profile": "thermal.battery.profile" }[route] || CALC_PAGES[route] : CALC_PAGES[route];
+  const c = S.cache[key];
   if (!c || !c.data) return null;
   const d = c.data, list = [d.cases, d.results, d.rows].find(Array.isArray) || [];
   const bad = list.filter((x) => x && x.error).length;

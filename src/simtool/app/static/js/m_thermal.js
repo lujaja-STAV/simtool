@@ -27,8 +27,9 @@ function thNoMotor(box) {
 /* ---------------------------------------------------------------- motor data (REQ-THERM-004, 017, VEH-035) */
 page("thermal.motor", {
   render(el) {
-    el.innerHTML = pageHead("Thermal: motor data", "The model of every traction motor as defined in the power architecture (read-only) and the check of its loss data",
-      `<button type="button" class="btn" id="tmArchTop">Edit in the power architecture</button>`) + '<div id="tmBox"><p class="empty">Reading…</p></div>';
+    if (thFam() === "battery") return tbDataRender(el);       // REQ-THERM-044: same tabs for every family
+    el.innerHTML = pageHead("Thermal: component data", "The model of every traction motor as defined in the power architecture (read-only) and the check of its loss data",
+      `<button type="button" class="btn" id="tmArchTop">Edit in the power architecture</button>`) + thFamilyBar() + '<div id="tmBox"><p class="empty">Reading…</p></div>';
     thInfo().then((info) => {
       const box = $("tmBox");
       if (!box || !info) return;
@@ -90,10 +91,11 @@ async function thCheck(id) {
 page("thermal.run", {
   layout: "wide",
   render(el) {
+    if (thFam() === "battery") return tbRunRender(el);       // REQ-THERM-044: same tabs for every family
     const t = TH();
     const c = S.cache["thermal.run"];
     el.innerHTML = pageHead("Thermal: simulations", "Every Performance case drives the thermal network of the traction motor",
-      `<button type="button" class="btn" id="trXlsx">Export Excel</button><button type="button" class="btn primary" id="trRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("thermal.run", "Run again") +
+      `<button type="button" class="btn" id="trXlsx">Export Excel</button><button type="button" class="btn primary" id="trRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + thFamilyBar() + staleBanner("thermal.run", "Run again") +
       `<div class="th-top"><div class="card"><div class="card-head"><span class="card-title">Settings</span></div><div class="form" id="trForm"></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient (inlet air) temperature, braking voltage and pulse pattern of the motor converter for each case; empty: the defaults above.")}</div><div class="table-wrap" id="trCases"></div></div></div>
         <div class="stack" id="trOut">${c ? thRunHtml(c.data) : '<p class="empty">Run the cases to see the motor temperatures.</p>'}</div>`;
@@ -207,10 +209,11 @@ function thMountPlots() { (S.ui.thSpecs || []).forEach((sp) => { if ($("ip_" + s
 page("thermal.profile", {
   layout: "wide",
   render(el) {
+    if (thFam() === "battery") return tbProfileRender(el);       // REQ-THERM-044: same tabs for every family
     const o = S.ui.thProf || (S.ui.thProf = { ambient_C: "", pulse_pattern: "" });
     const c = S.cache["thermal.profile"];
     el.innerHTML = pageHead("Thermal: external profile", "Time, speed and torque of one motor from another program",
-      `<button type="button" class="btn" id="tpTpl">Download the template</button><button type="button" class="btn primary" id="tpRun">Run a profile…</button>`) +
+      `<button type="button" class="btn" id="tpTpl">Download the template</button><button type="button" class="btn primary" id="tpRun">Run a profile…</button>`) + thFamilyBar() +
       `<div class="grid-side"><div class="card"><div class="card-head"><span class="card-title">Profile</span></div><div class="form">
         <p class="hint">Excel with the columns <b>time_s</b>, <b>speed_rpm</b> and <b>torque_Nm</b> (+ traction, − braking) of one motor; optional <b>ambient_C</b>. The settings of Simulations (start, cycles, step) apply.</p>
         <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tpAmb" value="${esc(o.ambient_C)}" placeholder="${esc(TH().ambient_C ?? 25)}"></label>
@@ -273,103 +276,175 @@ function routeRepText(c) {
   return `<a href="#" data-route="perf.cases" title="Set in Performance → Simulation cases" class="${rep ? "" : "muted"}">${txt}</a>`;
 }
 
-/* ---------------------------------------------------------------- traction battery (REQ-THERM-037…043)
-   Second family of the thermal validation. The battery (model, size, ESC, cooling, limits) is defined only in its form
-   in the power architecture (REQ-THERM-038); here: per-case ambient and initial cell temperature, the runs of every
-   Performance case or of an external time – power profile, and the results. */
-page("thermal.battery", {
-  layout: "wide",
-  render(el) {
-    const t = TH();
-    const c = S.cache["thermal.battery"], cp = S.cache["thermal.battery.profile"];
-    const o = S.ui.tbProf || (S.ui.tbProf = { ambient_C: "", repeat: "", cycles: "", duration_h: "" });
-    el.innerHTML = pageHead("Thermal: traction battery", "Cell and coolant temperatures of every traction battery along the Performance cases or an external power profile",
-      `<button type="button" class="btn" id="tbXlsx">Export Excel</button><button type="button" class="btn primary" id="tbRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("thermal.battery", "Run again") +
-      `<div class="th-top"><div class="card"><div class="card-head primary"><span class="card-title">Battery</span>${helpBtn("The battery is defined only in its form in the power architecture: model, ageing state, size, ESC, cooling and temperature limits (REQ-THERM-038). This page only simulates it.")}</div><div class="form" id="tbInfo"><p class="empty">Reading…</p></div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient temperature of each case (the same as for the motor) and the initial cell temperature of the battery; empty: the values of the battery form. The repetition of the load cycle is set in Performance → Simulation cases.")}</div><div class="table-wrap" id="tbCases"></div></div></div>
-        <div class="stack" id="tbOut">${c ? tbRunHtml(c.data) : '<p class="empty">Run the cases to see the battery temperatures.</p>'}</div>
-        <div class="card"><div class="card-head"><span class="card-title">External profile</span>${helpBtn("Excel with time_s and power_kW (power of the whole battery at its terminals, + discharge, − charge), optional ambient_C: to compare with the software of the battery supplier (REQ-THERM-039). No ESC and no DC/DC efficiency are applied.")}<span class="grow"></span>
-          <button type="button" class="btn small" id="tbTpl">Download the template</button><button type="button" class="btn small primary" id="tbProf">Run a profile…</button></div>
-          <div class="form"><div class="row">
-            <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tbpAmb" value="${esc(o.ambient_C)}" placeholder="of the battery form"></label>
-            <label class="field"><span>Load cycle</span><select id="tbpRep">${[["", "one time"], ["cycles", "N cycles"], ["duration", "up to a duration"], ["steady", "up to steady state"]].map(([v, l]) => `<option value="${v}" ${o.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            ${o.repeat === "cycles" ? `<label class="field"><span>Cycles</span><input type="text" id="tbpN" value="${esc(o.cycles)}" placeholder="1"></label>` : ""}
-            ${o.repeat === "duration" ? `<label class="field"><span>Duration <em>h</em></span><input type="text" id="tbpH" value="${esc(o.duration_h)}" placeholder="1"></label>` : ""}</div>
-            ${cp ? `<div class="kv"><span>Last file</span><b>${esc(cp.data.id)} · ${cp.data.points} rows</b></div>` : ""}</div></div>
-        <div class="stack" id="tbPOut">${cp ? tbDetailHtml(cp.data, "p") : ""}</div>`;
-    api("/api/thermal/battery_info", { project: S.project }).then((info) => {
-      if (!$("tbInfo")) return;
-      if (!info.batteries.length) {
-        $("tbInfo").innerHTML = emptyState("No traction battery", "Put a traction battery with its ESC in the power architecture first.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>');
-        ["tbRun", "tbXlsx", "tbProf"].forEach((id) => { $(id).disabled = true; });
-        return;
-      }
-      const sel = S.ui.tbBattery && info.batteries.some((b) => b.id === S.ui.tbBattery) ? S.ui.tbBattery : info.batteries[0].id;
-      S.ui.tbBattery = sel;
-      const b = info.batteries.find((x) => x.id === sel), L = b.limits || {};
-      $("tbInfo").innerHTML = `${info.batteries.length > 1 ? `<label class="field"><span>Battery</span><select id="tbSel">${info.batteries.map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : ""}
-        <div class="kv"><span>Component</span><b>${esc(b.name)}</b></div>
-        <div class="kv"><span>Model</span><b>${b.model ? esc(b.model) + (b.state ? ` · ${esc(b.state)}` : "") : '<span class="bad-text">no model</span>'}</b></div>
-        ${b.size ? `<div class="kv"><span>Size</span><b>${fmt(b.size.U_nom_V, 0)} V · ${fmt(b.size.E_total_kWh, 1)} kWh</b></div>` : ""}
-        ${b.esc ? `<div class="kv"><span>ESC</span><b>${esc(b.esc)}</b></div>` : ""}
-        ${b.cooling ? `<div class="kv"><span>Cooling</span><b>${esc(b.cooling)}</b></div>` : ""}
-        ${b.T0_C != null ? `<div class="kv"><span>Start</span><b>cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C</b></div>` : ""}
-        <div class="kv"><span>Cell limit</span><b>${L.cell != null ? `${fmt(L.cell, 1)} °C <span class="muted">(${esc(L.cell_origin || "")})</span>` : '<span class="muted">no limit</span>'}</b></div>
-        <div class="kv"><span>Coolant limit</span><b>${L.coolant != null ? `${fmt(L.coolant, 1)} °C` : '<span class="muted">no limit</span>'}</b></div>
-        ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))}</div>` : ""}
-        <div class="row"><button type="button" class="btn small" id="tbArch">Edit in the power architecture</button></div>`;
-      if ($("tbSel")) $("tbSel").onchange = (ev) => { S.ui.tbBattery = ev.target.value; delete S.cache["thermal.battery"]; refresh(); };
-      $("tbArch").onclick = () => { go("arch"); setTimeout(() => { const d = S.ui.diagram; if (d && d.node(sel)) d.select({ kind: "node", id: sel }); }, 50); };
-      $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition</th></tr></thead><tbody>${info.cases.map((x) => {
-        const oc = (t.cases || {})[x.id] || {};
-        return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td>
-          <td class="num"><input type="text" class="num" name="ambient_C" data-tbc="${esc(x.id)}|ambient_C" value="${esc(oc.ambient_C ?? "")}" placeholder="${esc(b.T_amb_C ?? "")}"></td>
-          <td class="num"><input type="text" class="num" name="bat_T0_C" data-tbc="${esc(x.id)}|bat_T0_C" value="${esc(oc.bat_T0_C ?? "")}" placeholder="${esc(b.T0_C ?? "")}"></td>
-          <td>${routeRepText(x)}</td></tr>`; }).join("")}</tbody></table>` : '<p class="hint card-body">No cases: define them in Performance → Cases.</p>';
-      $("tbCases").querySelectorAll("[data-tbc]").forEach((i) => i.onchange = () => {
-        const [id, k] = i.dataset.tbc.split("|");
-        t.cases = t.cases || {};
-        const oc = t.cases[id] = { ...(t.cases[id] || {}) };
-        if (i.value.trim() === "") delete oc[k]; else oc[k] = Number(i.value.replace(",", "."));
-        if (!Object.keys(oc).length) delete t.cases[id];
-        markDirty("thermal");
-      });
-    }).catch((e) => { if ($("tbInfo")) $("tbInfo").innerHTML = `<div class="banner error">${esc(e.message)}</div>`; });
-    const run = async (focus, ids) => {
-      const rev = S.rev, here = S.route;
-      const r = await job("Running the cases and the battery thermal model…", "/api/thermal/battery_run", { project: S.project, focus, ids, battery: S.ui.tbBattery || null }, { route: here });
-      if (!r) return;
-      if (ids && S.cache["thermal.battery"]) { S.cache["thermal.battery"].data.detail = r.detail; }
-      else S.cache["thermal.battery"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
-      if (S.route === here) refresh();
-    };
-    $("tbRun").onclick = () => run(null);
-    $("tbXlsx").onclick = async () => { const bb = await job("Writing the Excel…", "/api/thermal/export", { project: S.project }); if (bb) download(bb, "thermal_validation.xlsx"); };
-    $("tbTpl").onclick = async () => { const bb = await busy("Writing the template…", () => api("/api/thermal/battery_profile_template", { project: S.project })); if (bb) download(bb, "battery_thermal_profile.xlsx"); };
-    $("tbpAmb").onchange = (ev) => { o.ambient_C = ev.target.value; };
-    $("tbpRep").onchange = (ev) => { o.repeat = ev.target.value; refresh(); };
-    if ($("tbpN")) $("tbpN").onchange = (ev) => { o.cycles = ev.target.value; };
-    if ($("tbpH")) $("tbpH").onchange = (ev) => { o.duration_h = ev.target.value; };
-    $("tbProf").onclick = async () => {
-      const f = await pickFile(".xlsx", true);
-      if (!f) return;
-      const num = (v) => Number(String(v).replace(",", "."));
-      const opts = {};
-      if (o.ambient_C !== "") opts.ambient_C = num(o.ambient_C);
-      if (o.repeat) opts.repeat = o.repeat;
-      if (o.repeat === "cycles" && o.cycles !== "") opts.cycles = num(o.cycles);
-      if (o.repeat === "duration" && o.duration_h !== "") opts.duration_h = num(o.duration_h);
-      const r = await job("Running the battery thermal model…", "/api/thermal/battery_profile_run", { project: S.project, name: f.name, data: f.data, opts, battery: S.ui.tbBattery || null });
-      if (r) { S.cache["thermal.battery.profile"] = { data: r, stale: false }; refresh(); }
-    };
-    el.addEventListener("click", (ev) => {
-      if (ev.target.dataset.recalc === "thermal.battery") return run(null);
-      const row = ev.target.closest("[data-tbcase]");
-      if (row) run(row.dataset.tbcase, [row.dataset.tbcase]);
-    });
-    tbMountPlots();
-  },
+/* ---------------------------------------------------------------- family switch (REQ-THERM-037, REQ-THERM-044)
+   One set of tabs for every family: each tab has the switch Traction motor · Traction battery at the top and the same
+   layout for both. The battery (model, size, ESC, cooling, limits) is defined only in its form in the power
+   architecture (REQ-THERM-038). */
+const thFam = () => S.ui.thFam || "motor";
+function thFamilyBar() {
+  return `<div class="row" style="margin:-4px 0 12px"><div class="seg" role="tablist" aria-label="Component family">${[["motor", "Traction motor"], ["battery", "Traction battery"]].map(([k, l]) =>
+    `<button type="button" role="tab" aria-selected="${thFam() === k}" data-thfam="${k}" class="${thFam() === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-thfam]");
+  if (!b || b.dataset.thfam === thFam()) return;
+  S.ui.thFam = b.dataset.thfam;
+  refresh();
 });
+/* older links to the separate battery page open the battery family */
+page("thermal.battery", { render() { S.ui.thFam = "battery"; setTimeout(() => go("thermal.run"), 0); } });
+
+async function tbInfo() {
+  try { return await api("/api/thermal/battery_info", { project: S.project }); } catch (e) { toast(e.message, "error"); return null; }
+}
+function tbPick(info) {
+  const sel = S.ui.tbBattery && info.batteries.some((b) => b.id === S.ui.tbBattery) ? S.ui.tbBattery : info.batteries[0].id;
+  S.ui.tbBattery = sel;
+  return info.batteries.find((x) => x.id === sel);
+}
+function tbNoBattery(box) {
+  box.innerHTML = emptyState("No traction battery", "Put a traction battery with its ESC in the power architecture first.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>');
+}
+const tbSelect = (info, b) => info.batteries.length > 1 ? `<label class="field"><span>Component</span><select data-tbsel>${info.batteries.map((x) => `<option value="${esc(x.id)}" ${x.id === b.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>` : `<div class="kv"><span>Component</span><b>${esc(b.name)}</b></div>`;
+function tbBindCommon(box, b) {
+  box.querySelectorAll("[data-tbsel]").forEach((x) => x.onchange = (ev) => { S.ui.tbBattery = ev.target.value; delete S.cache["thermal.battery"]; refresh(); });
+  box.querySelectorAll("[data-tbarch]").forEach((x) => x.onclick = () => { go("arch"); setTimeout(() => { const d = S.ui.diagram; if (d && d.node(b.id)) d.select({ kind: "node", id: b.id }); }, 50); });
+}
+
+/* ---------------------------------------------------------------- battery: component data */
+function tbDataRender(el) {
+  el.innerHTML = pageHead("Thermal: component data", "The model of every traction battery as defined in the power architecture (read-only) and its thermal data",
+    `<button type="button" class="btn" data-tbarch>Edit in the power architecture</button>`) + thFamilyBar() + '<div id="tbBox"><p class="empty">Reading…</p></div>';
+  tbInfo().then((info) => {
+    const box = $("tbBox");
+    if (!box || !info) return;
+    if (!info.batteries.length) return tbNoBattery(box);
+    const b = tbPick(info), L = b.limits || {}, th = b.thermal || {};
+    const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;
+    box.innerHTML = `<div class="grid-side"><div class="stack">
+        <div class="card"><div class="card-head primary"><span class="card-title">Battery thermal model</span>${helpBtn("The model of every traction battery (cell, thermal node, cooling data of the file) is loaded and chosen in its component form in the power architecture, never here (REQ-THERM-038). This page uses it to run the thermal simulations.")}</div><div class="form">
+          ${kv("Model of this battery", b.model ? esc(b.model) + (b.state ? ` · ${esc(b.state)}` : "") : '<span class="bad-text">no model</span>')}
+          <div class="row"><button type="button" class="btn small" data-tbarch>Edit in the power architecture</button></div>
+          <p class="hint">The model is defined in the form of the battery in Vehicle → Power architecture («Load .simbat model» or the library of this computer).</p></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Battery</span></div><div class="form">
+          ${tbSelect(info, b)}
+          ${b.size ? kv("Size", `${fmt(b.size.U_nom_V, 0)} V · ${fmt(b.size.E_total_kWh, 1)} kWh`) : ""}
+          ${b.esc ? kv("ESC", esc(b.esc)) : ""}
+          ${b.cooling ? kv("Cooling", esc(b.cooling)) : ""}
+          ${b.T0_C != null ? kv("Start", `cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C`) : ""}
+          ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))}</div>` : ""}</div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Temperature limits</span>${helpBtn("Maximum admissible temperatures of this battery, entered in its form in the power architecture, section «Temperature limits» (REQ-THERM-041). Without a cell limit, the upper bound of the validated range of the model is used.")}</div><div class="form">
+          ${kv("Cell", L.cell != null ? `${fmt(L.cell, 1)} °C <span class="muted">(${esc(L.cell_origin || "")})</span>` : '<span class="muted">no limit</span>')}
+          ${kv("Coolant", L.coolant != null ? `${fmt(L.coolant, 1)} °C` : '<span class="muted">no limit</span>')}</div></div></div>
+      <div class="stack"><div class="card"><div class="card-head primary"><span class="card-title">Thermal data of the model</span><span class="muted">cell node and cooling (Appendix A of the vehicle requirements)</span></div>
+        ${b.model ? `<div class="table-wrap"><table class="table compact"><tbody>
+          <tr><td>Heat capacity of one cell <span class="muted mono">C_J_per_K</span></td><td class="num mono">${th.C_J_per_K ?? "—"}</td><td class="muted">J/K</td></tr>
+          <tr><td>Conductance of the fit of the cell <span class="muted mono">G_W_per_K</span></td><td class="num mono">${th.G_W_per_K ?? "—"}</td><td class="muted">W/K</td></tr>
+          <tr><td>Cells of the battery</td><td class="num mono">${th.cells ?? "—"}</td><td></td></tr>
+          <tr><td>Validated temperature range</td><td class="num mono">${b.T_validated_C ? `${fmt(b.T_validated_C[0], 0)} to ${fmt(b.T_validated_C[1], 0)}` : "—"}</td><td class="muted">°C</td></tr>
+          <tr><td>Cooling used</td><td colspan="2">${esc(b.cooling || "—")}</td></tr>
+          ${th.G_cool_W_per_K_cell != null ? `<tr><td>Conductance cell–coolant <span class="muted mono">G_W_per_K_cell</span></td><td class="num mono">${th.G_cool_W_per_K_cell}</td><td class="muted">W/K per cell</td></tr>` : ""}
+          ${th.C_coolant_J_per_K != null ? `<tr><td>Heat capacity of the coolant</td><td class="num mono">${fmt(th.C_coolant_J_per_K / 1e3, 1)}</td><td class="muted">kJ/K</td></tr>` : ""}
+          </tbody></table></div>` : emptyState("No model", "Load the model of the battery (.simbat) in its form in the power architecture.", '<button type="button" class="btn primary" data-route="arch">Power architecture</button>')}</div></div></div>`;
+    tbBindCommon(el, b);
+  });
+  tbBindCommon(el, { id: S.ui.tbBattery });
+}
+
+/* ---------------------------------------------------------------- battery: simulations */
+function tbRunRender(el) {
+  const t = TH();
+  const c = S.cache["thermal.battery"];
+  el.innerHTML = pageHead("Thermal: simulations", "Every Performance case drives the thermal node of the traction battery",
+    `<button type="button" class="btn" id="tbXlsx">Export Excel</button><button type="button" class="btn primary" id="tbRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + thFamilyBar() + staleBanner("thermal.battery", "Run again") +
+    `<div class="th-top"><div class="card"><div class="card-head"><span class="card-title">Settings</span>${helpBtn("The battery is defined only in its form in the power architecture: model, ageing state, size, ESC, cooling and temperature limits (REQ-THERM-038). Here: which battery, and the per-case ambient and initial cell temperature.")}</div><div class="form" id="tbInfo"><p class="empty">Reading…</p></div></div>
+      <div class="card"><div class="card-head"><span class="card-title">Per simulation</span>${helpBtn("Ambient temperature of each case (the same as for the motor) and the initial cell temperature of the battery; empty: the values of the battery form. The repetition of the load cycle is set in Performance → Simulation cases.")}</div><div class="table-wrap" id="tbCases"></div></div></div>
+      <div class="stack" id="tbOut">${c ? tbRunHtml(c.data) : '<p class="empty">Run the cases to see the battery temperatures.</p>'}</div>`;
+  tbInfo().then((info) => {
+    if (!$("tbInfo") || !info) return;
+    if (!info.batteries.length) { tbNoBattery($("tbInfo")); ["tbRun", "tbXlsx"].forEach((id) => { $(id).disabled = true; }); return; }
+    const b = tbPick(info), L = b.limits || {};
+    $("tbInfo").innerHTML = `${tbSelect(info, b)}
+      <div class="kv"><span>Model</span><b>${b.model ? esc(b.model) + (b.state ? ` · ${esc(b.state)}` : "") : '<span class="bad-text">no model</span>'}</b></div>
+      ${b.cooling ? `<div class="kv"><span>Cooling</span><b>${esc(b.cooling)}</b></div>` : ""}
+      ${b.T0_C != null ? `<div class="kv"><span>Start</span><b>cell ${fmt(b.T0_C, 1)} °C · SOC ${fmt(b.soc0_pct, 0)} % · ambient ${fmt(b.T_amb_C, 1)} °C</b></div>` : ""}
+      <div class="kv"><span>Limits</span><b>${L.cell != null ? `cell ${fmt(L.cell, 1)} °C` : "no cell limit"}${L.coolant != null ? ` · coolant ${fmt(L.coolant, 1)} °C` : ""}</b></div>
+      ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))} <button type="button" class="btn small" data-route="thermal.motor">Component data</button></div>` : ""}`;
+    tbBindCommon(el, b);
+    $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the Thermal setting.")}</th></tr></thead><tbody>${info.cases.map((x) => {
+      const oc = (t.cases || {})[x.id] || {};
+      return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td>
+        <td class="num"><input type="text" class="num" name="ambient_C" data-tbc="${esc(x.id)}|ambient_C" value="${esc(oc.ambient_C ?? "")}" placeholder="${esc(b.T_amb_C ?? "")}"></td>
+        <td class="num"><input type="text" class="num" name="bat_T0_C" data-tbc="${esc(x.id)}|bat_T0_C" value="${esc(oc.bat_T0_C ?? "")}" placeholder="${esc(b.T0_C ?? "")}"></td>
+        <td>${routeRepText(x)}</td></tr>`; }).join("")}</tbody></table>` : '<p class="hint card-body">No cases: define them in Performance → Cases.</p>';
+    $("tbCases").querySelectorAll("[data-tbc]").forEach((i) => i.onchange = () => {
+      const [id, k] = i.dataset.tbc.split("|");
+      t.cases = t.cases || {};
+      const oc = t.cases[id] = { ...(t.cases[id] || {}) };
+      if (i.value.trim() === "") delete oc[k]; else oc[k] = Number(i.value.replace(",", "."));
+      if (!Object.keys(oc).length) delete t.cases[id];
+      markDirty("thermal");
+    });
+  });
+  const run = async (focus, ids) => {
+    const rev = S.rev, here = S.route;
+    const r = await job("Running the cases and the battery thermal model…", "/api/thermal/battery_run", { project: S.project, focus, ids, battery: S.ui.tbBattery || null }, { route: here });
+    if (!r) return;
+    if (ids && S.cache["thermal.battery"]) S.cache["thermal.battery"].data.detail = r.detail;
+    else S.cache["thermal.battery"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
+    if (S.route === here) refresh();
+  };
+  $("tbRun").onclick = () => run(null);
+  $("tbXlsx").onclick = async () => { const bb = await job("Writing the Excel…", "/api/thermal/export", { project: S.project }); if (bb) download(bb, "thermal_validation.xlsx"); };
+  el.addEventListener("click", (ev) => {
+    if (ev.target.dataset.recalc === "thermal.battery") return run(null);
+    const row = ev.target.closest("[data-tbcase]");
+    if (row) run(row.dataset.tbcase, [row.dataset.tbcase]);
+  });
+  tbMountPlots();
+}
+
+/* ---------------------------------------------------------------- battery: external profile */
+function tbProfileRender(el) {
+  const o = S.ui.tbProf || (S.ui.tbProf = { ambient_C: "", repeat: "", cycles: "", duration_h: "" });
+  const cp = S.cache["thermal.battery.profile"];
+  el.innerHTML = pageHead("Thermal: external profile", "Time and power of one traction battery from another program",
+    `<button type="button" class="btn" id="tbTpl">Download the template</button><button type="button" class="btn primary" id="tbProf">Run a profile…</button>`) + thFamilyBar() +
+    `<div class="grid-side"><div class="card"><div class="card-head"><span class="card-title">Profile</span></div><div class="form">
+      <p class="hint">Excel with the columns <b>time_s</b> and <b>power_kW</b> (power of the whole battery at its terminals, + discharge, − charge); optional <b>ambient_C</b>. No ESC and no DC/DC efficiency are applied: to compare with the software of the battery supplier.</p>
+      <div id="tbPSel"></div>
+      <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tbpAmb" value="${esc(o.ambient_C)}" placeholder="of the battery form"></label>
+      <label class="field"><span>Load cycle</span><select id="tbpRep">${[["", "one time"], ["cycles", "N cycles"], ["duration", "up to a duration"], ["steady", "up to steady state"]].map(([v, l]) => `<option value="${v}" ${o.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${o.repeat === "cycles" ? `<label class="field"><span>Cycles</span><input type="text" id="tbpN" value="${esc(o.cycles)}" placeholder="1"></label>` : ""}
+      ${o.repeat === "duration" ? `<label class="field"><span>Duration <em>h</em></span><input type="text" id="tbpH" value="${esc(o.duration_h)}" placeholder="1"></label>` : ""}
+      ${cp ? `<div class="kv"><span>Last file</span><b>${esc(cp.data.id)} · ${cp.data.points} rows</b></div>` : ""}</div></div>
+    <div class="stack" id="tbPOut">${cp ? tbDetailHtml(cp.data, "p") : '<p class="empty">Run a profile to see the battery temperatures.</p>'}</div></div>`;
+  tbInfo().then((info) => {
+    if (!$("tbPSel") || !info) return;
+    if (!info.batteries.length) { $("tbProf").disabled = true; $("tbPSel").innerHTML = '<p class="bad-text">No traction battery in the power architecture.</p>'; return; }
+    const b = tbPick(info);
+    $("tbPSel").innerHTML = tbSelect(info, b);
+    tbBindCommon(el, b);
+  });
+  $("tbTpl").onclick = async () => { const bb = await busy("Writing the template…", () => api("/api/thermal/battery_profile_template", { project: S.project })); if (bb) download(bb, "battery_thermal_profile.xlsx"); };
+  $("tbpAmb").onchange = (ev) => { o.ambient_C = ev.target.value; };
+  $("tbpRep").onchange = (ev) => { o.repeat = ev.target.value; refresh(); };
+  if ($("tbpN")) $("tbpN").onchange = (ev) => { o.cycles = ev.target.value; };
+  if ($("tbpH")) $("tbpH").onchange = (ev) => { o.duration_h = ev.target.value; };
+  $("tbProf").onclick = async () => {
+    const f = await pickFile(".xlsx", true);
+    if (!f) return;
+    const num = (v) => Number(String(v).replace(",", "."));
+    const opts = {};
+    if (o.ambient_C !== "") opts.ambient_C = num(o.ambient_C);
+    if (o.repeat) opts.repeat = o.repeat;
+    if (o.repeat === "cycles" && o.cycles !== "") opts.cycles = num(o.cycles);
+    if (o.repeat === "duration" && o.duration_h !== "") opts.duration_h = num(o.duration_h);
+    const r = await job("Running the battery thermal model…", "/api/thermal/battery_profile_run", { project: S.project, name: f.name, data: f.data, opts, battery: S.ui.tbBattery || null });
+    if (r) { S.cache["thermal.battery.profile"] = { data: r, stale: false }; refresh(); }
+  };
+  tbMountPlots();
+}
 
 function tbRunHtml(d) {
   const cs = d.cases, sel = d.detail ? d.detail.id : null, L = d.limits || {};

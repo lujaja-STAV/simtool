@@ -1,4 +1,5 @@
 """Thermal validation of the traction battery (REQ-THERM-038…043). Invented models only (tests/data/battery_*)."""
+import json
 import copy
 import math
 
@@ -131,6 +132,9 @@ def test_api_routes():
     p = _project(T_cell_max_C=26)
     info = api.thermal_battery_info(p)
     assert info["batteries"][0]["limits"]["cell"] == 26 and info["cases"]
+    th = info["batteries"][0]["thermal"]                       # shown in Component data (REQ-THERM-044)
+    assert th["C_J_per_K"] > 0 and th["G_W_per_K"] >= 0 and th["cells"] == info["batteries"][0]["size"]["cells"]
+    json.dumps(info)
     r = api.thermal_battery_run(p)
     assert r["cases"][0]["cell_max_C"] > 0 and r["detail"]["series"]["T"] and "within the limits" in r["limits_check"]
     raw = api.thermal_battery_profile_template(p)
