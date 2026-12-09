@@ -18,7 +18,9 @@ echo ============================================================
 pause
 exit /b %RC%
 :ok
-echo Executable ready in dist\simtool\simtool.exe   - log in %LOG%
+echo Executable ready: %CD%\dist\simtool\simtool.exe   - log in %LOG%
+echo Open simtool.exe from dist\simtool, never from build\ (PyInstaller's working folder, removed now).
+start "" explorer /select,"%CD%\dist\simtool\simtool.exe"
 echo For the corporate theme, copy the "branding" folder next to simtool.exe
 pause
 exit /b 0
@@ -42,4 +44,6 @@ echo [4/5] Icon
 python packaging\make_icon.py
 echo [5/5] Executable
 pyinstaller --noconfirm --clean packaging\simtool.spec || exit /b 1
+REM build\ is PyInstaller's working folder: its simtool.exe cannot run (no libraries next to it), so it is removed
+if exist build rmdir /s /q build
 exit /b 0
