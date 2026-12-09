@@ -20,6 +20,8 @@ exit /b %RC%
 :ok
 echo Executable ready: %CD%\dist\simtool\simtool.exe   - log in %LOG%
 echo Open simtool.exe from dist\simtool, never from build\ (PyInstaller's working folder, removed now).
+echo simtool-mcp.exe next to it is the Claude bridge: nothing to install or open. The Claude applications start it
+echo themselves once you press "Connect to Claude" in simtool (start screen). Keep it in the same folder.
 start "" explorer /select,"%CD%\dist\simtool\simtool.exe"
 echo For the corporate theme, copy the "branding" folder next to simtool.exe
 pause
