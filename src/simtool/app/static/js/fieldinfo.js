@@ -54,6 +54,9 @@ const FI = {
   v2_kmh: { what: "Final speed of the interval (above the initial one).", unit: "km/h" },
   distance_m: { what: "Distance to cover from standstill.", unit: "m" },
   // thermal
+  t_a_s: { what: "Delay time of the brake: from the command until the effort starts to build up.", unit: "s", typical: "emergency brake about 0.2–0.5 s", std: "EN 14531-1 (stopping distances, equivalent response time t_e = t_a + t_b/2)" },
+  t_b_s: { what: "Build-up time of the brake: from the start of the build-up until the full effort.", unit: "s", typical: "about 1–3 s", std: "EN 14531-1" },
+  time_supplement_pct: { what: "Running-time supplement added to the all-out time of the case; the tool spends it where it saves most energy.", unit: "%", typical: "3–7 % (regular supplement)", std: "UIC 451-1 (timetable supplements)" },
   T_cell_max_C: { what: "Highest cell temperature admitted in the thermal validation of the traction battery; empty: the upper bound of the validated range of the model.", unit: "°C", typical: "Li-ion traction cells, about 45…60 °C in operation", std: "IEC 62928 (on-board lithium-ion traction batteries)" },
   T_coolant_max_C: { what: "Highest coolant temperature admitted (liquid cooling).", unit: "°C", typical: "about 30…45 °C" },
   bat_T0_C: { what: "Cell temperature of the traction battery at the start of this case; empty: that of the battery form.", unit: "°C", typical: "the ambient, or the end of a previous duty" },

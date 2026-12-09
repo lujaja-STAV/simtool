@@ -61,6 +61,7 @@ DEFAULT_CASE = {
     "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
     "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
     "energy_strategy": "", "no_catenary_km": "", "power_source": "hybrid",
+    "time_supplement_pct": 5.0,
 }
 
 CASE_FIELDS = {
@@ -81,10 +82,13 @@ CASE_FIELDS = {
     "thermal_repeat": "Thermal repetition", "thermal_cycles": "Thermal cycles", "thermal_duration_h": "Thermal duration (h)",
     "energy_strategy": "Energy strategy (state machine)", "no_catenary_km": "Sections without catenary (km, e.g. 8-14; 20-21)",
     "power_source": "Power source condition",
+    "time_supplement_pct": "Running-time supplement (%, UIC 451-1)",
 }
 CHOICES = {
-    "driving": [["all_out", "All-out"], ["scheduled", "Scheduled"]],
-    "scheduled_strategy": [["coasting", "Coasting"], ["reduced_effort", "Reduced effort"]],
+    "driving": [["all_out", "All-out"], ["scheduled", "Scheduled"],
+                ["supplement", "Running-time supplement (energy-efficient)"]],          # REQ-PERF-078
+    "scheduled_strategy": [["coasting", "Coasting"], ["reduced_effort", "Reduced effort"],
+                           ["energy_optimal", "Energy-optimal"]],
     "braking": [["regenerative", "Regenerative"], ["rheostatic", "Rheostatic"]],
     "blending": [["electric_priority", "Electric priority"], ["friction_substitutes", "Friction substitutes the failed motors"]],
     "aux_mode": [["constant", "Constant power"], ["variable", "Variable with wheel power"]],
@@ -219,7 +223,8 @@ def _current_limit(cap: Capability, c: dict) -> float:
     return min(lims) if lims else 0.0
 
 
-def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _Tables, x_coast: float | None):
+def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _Tables, x_coast: float | None,
+             v_cap: float | None = None):
     n = max(int(math.ceil((xb - xa) / c["dx_m"])), 2) + 1
     x = np.linspace(xa, xb, n)
     dx = float(x[1] - x[0])
@@ -228,7 +233,10 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
     grad, rad = pw(track.get("gradients") or [], 0.0), pw(track.get("curves") or [], 0.0)
     vlim = np.minimum(pw(track.get("speed_limits") or [], np.inf), cap.v_max * KMH) / KMH
     Fs = (cap.grade_force(grad) + cap.curve_force(rad)).tolist()
-    vlim_pt = np.concatenate([[0.0], np.minimum(vlim[:-1], vlim[1:]), [0.0]]).tolist()
+    vlim_pt = np.concatenate([[0.0], np.minimum(vlim[:-1], vlim[1:]), [0.0]])
+    if v_cap is not None:                                    # cruising speed of the energy-efficient driving (REQ-PERF-078)
+        vlim_pt = np.minimum(vlim_pt, v_cap)
+    vlim_pt = vlim_pt.tolist()
     nl = _no_line_mask(xm, track.get("_no_line") or []).tolist()          # REQ-PERF-067
     meq, amax, j, d = cap.m_eq, c["a_max_mps2"], max(c["jerk_mps3"], 1e-3), max(c["decel_mps2"], 0.05)
     A, B, C = cap.A, cap.B, cap.C
@@ -295,9 +303,13 @@ def _solve_section(cap, track, xa, xb, c, sched, tabs):
         raise ValueError(f"The vehicle cannot run from {xa:.0f} m to {xb:.0f} m "
                          f"(gradient too steep for this load, mode and adhesion, or not enough power from the sources{why})")
     T0 = _time(full[0], full[1])
-    info = {"k": 1.0, "coast_from_m": None, "T_all_out_s": T0}
-    if c["driving"] != "scheduled" or not sched or T0 >= sched - 0.2:
+    info = {"k": 1.0, "coast_from_m": None, "T_all_out_s": T0, "v_cap_kmh": None}
+    if c["driving"] not in ("scheduled", "supplement") or not sched or T0 >= sched - 0.2:
         return full, info
+    if c["driving"] == "supplement" or c["scheduled_strategy"] == "energy_optimal":        # REQ-PERF-078
+        best, xc, vc = _optimal_section(cap, track, xa, xb, c, tabs, sched, full)
+        info.update(coast_from_m=xc, v_cap_kmh=None if vc is None else vc * KMH)
+        return best, info
     lo, hi, best = 0.0, 1.0, full
     for _ in range(22):
         p = (lo + hi) / 2
@@ -320,6 +332,114 @@ def _solve_section(cap, track, xa, xb, c, sched, tabs):
     return best, info
 
 
+# ------------------------------------------------------------------ energy-efficient driving (REQ-PERF-078, UIC 451-1)
+N_CAPS = 8
+N_COAST = 8
+
+
+def section_energy(cap: Capability, c: dict, tab: _Tables, x, v, Fs) -> float:
+    """Net energy of the sources in one section (J), the same model as the run (without the line limits): traction at
+    the wheel over the chain efficiency, the regenerated part of the electric brake back, the auxiliaries over the time."""
+    x, v, Fs = np.asarray(x), np.asarray(v), np.asarray(Fs)
+    dx = np.diff(x)
+    vm = (v[1:] + v[:-1]) / 2
+    dt = dx / np.maximum(vm, 1e-6)
+    a = (v[1:] ** 2 - v[:-1] ** 2) / (2 * dx)
+    F = cap.m_eq * a + cap.resistance(vm) + Fs
+    Ft = np.clip(F, 0, None)
+    Fe = np.minimum(np.clip(-F, 0, None), np.interp(vm, tab.v, tab.E_cap))
+    r = min(max(c["regen_fraction"], 0.0), 1.0) if c["braking"] == "regenerative" else 0.0
+    if c["braking"] == "regenerative" and cap.P_chopper <= 0:
+        r = 1.0
+    P_aux = tab.P0 + tab.kk * (Ft + Fe) * vm
+    return float(np.sum(Ft * dx) / cap.eta_traction - r * np.sum(Fe * dx) * cap.eta_brake + np.sum(P_aux * dt))
+
+
+def _candidates(cap, track, xa, xb, c, tabs, full):
+    """Profiles of a section driven accelerate → cruise at a speed cap → coast → brake: (time, energy, cap, coast, profile)."""
+    tab = tabs(1.0)
+    vmax = float(np.max(full[1]))
+    out = []
+    for vc in np.linspace(vmax, max(0.35 * vmax, 2.0), N_CAPS):
+        cap_v = None if vc >= vmax - 1e-6 else float(vc)
+        for xc in [None] + list(np.linspace(xa + 0.3 * (xb - xa), xb, N_COAST, endpoint=False)):
+            r = _section(cap, track, xa, xb, c, tab, xc, cap_v)
+            if r is None:
+                continue
+            out.append((_time(r[0], r[1]), section_energy(cap, c, tab, r[0], r[1], r[5]), cap_v, xc, r))
+    return out
+
+
+def _hull(points):
+    """Lower convex hull of (time, energy), energy decreasing with time: the efficient points of a section."""
+    pts = sorted({(round(t, 3), e) for t, e, *_ in points})
+    front = []
+    for t, e in pts:                                   # Pareto front: more time must save energy
+        if not front or e < front[-1][1] - 1e-6:
+            front.append((t, e))
+    hull = []
+    for p in front:
+        while len(hull) >= 2:
+            (t1, e1), (t2, e2) = hull[-2], hull[-1]
+            if (e2 - e1) * (p[0] - t1) >= (p[1] - e1) * (t2 - t1):       # hull[-1] above the chord: drop it
+                hull.pop()
+            else:
+                break
+        hull.append(p)
+    return hull
+
+
+def allocate(hulls: list[list[tuple]], budget: float) -> list[float]:
+    """Section times that spend ``budget`` seconds over the all-out times where they save most energy: the segments of
+    the convex energy–time curves taken in order of saving per second (equal marginal saving)."""
+    times = [h[0][0] for h in hulls]
+    segs = []
+    for i, h in enumerate(hulls):
+        for (t1, e1), (t2, e2) in zip(h, h[1:]):
+            segs.append(((e1 - e2) / max(t2 - t1, 1e-9), i, t2 - t1))
+    left = budget
+    for _, i, dt in sorted(segs, key=lambda s: -s[0]):
+        if left <= 1e-9:
+            break
+        use = min(dt, left)
+        times[i] += use
+        left -= use
+    return times
+
+
+def _optimal_section(cap, track, xa, xb, c, tabs, target, full, cands=None):
+    """Profile of a section that takes ``target`` seconds with the least energy: for each speed cap the coasting point
+    that meets the time (bisection), the cheapest of them."""
+    tab = tabs(1.0)
+    vmax = float(np.max(full[1]))
+    best = (math.inf, full, None, None)
+    for vc in np.linspace(vmax, max(0.35 * vmax, 2.0), N_CAPS):
+        cap_v = None if vc >= vmax - 1e-6 else float(vc)
+        r0 = _section(cap, track, xa, xb, c, tab, None, cap_v)
+        if r0 is None:
+            continue
+        T0 = _time(r0[0], r0[1])
+        if T0 > target + 0.2:
+            continue                                    # this cap alone is already too slow
+        lo, hi, pick, xc_pick = 0.0, 1.0, r0, None
+        if T0 < target - 0.2:
+            for _ in range(18):
+                p = (lo + hi) / 2
+                xc = xa + p * (xb - xa)
+                r = _section(cap, track, xa, xb, c, tab, xc, cap_v)
+                T = _time(r[0], r[1]) if r is not None else math.inf
+                if T > target:
+                    lo = p
+                else:
+                    hi, pick, xc_pick = p, r, xc
+                if abs(T - target) < 0.2:
+                    break
+        E = section_energy(cap, c, tab, pick[0], pick[1], pick[5])
+        if E < best[0]:
+            best = (E, pick, xc_pick, cap_v)
+    return best[1], best[2], best[3]
+
+
 def simulate(cap: Capability, track: dict, case: dict) -> dict:
     """Simulation of one vehicle; with several vehicles coupled (REQ-PERF-056) the result is scaled to the train."""
     res = _simulate(cap, track, case)
@@ -338,6 +458,28 @@ TRAIN_SUMMARY = ("E_wheel_traction_kWh", "E_regenerated_kWh", "E_rheostatic_kWh"
                  "n_motors")
 
 
+def _balance(cap: Capability, E: dict) -> dict:
+    """Energy balance of the run (REQ-PERF-080), kWh: what enters (sources) and where it goes. The losses of the
+    traction chain are split over the motor converter, the motor and the gearbox with the efficiencies of the
+    components of the architecture in the mode of the run."""
+    from .energy import chain_split
+    st, sb = chain_split([d for d, _ in cap.drives_tr] or [d for d, _ in cap.drives_all], traction=True), \
+        chain_split([d for d, _ in cap.drives_rg + cap.drives_rh] or [d for d, _ in cap.drives_all], traction=False)
+    k = 1 / 3.6e6
+    loss = {c: (E["loss_t"] * st[c] + E["loss_b"] * sb[c]) * k for c in ("converter", "motor", "gearbox")}
+    out = {"line_in": E["line_in"] * k, "other_in": max(E["src_in"] - E["line_in"], 0.0) * k,
+           "line_out": E["line_out"] * k, "other_out": max(E["src_out"] - E["line_out"], 0.0) * k,
+           "aux": E["aux"] * k, "loss_converter": loss["converter"], "loss_motor": loss["motor"],
+           "loss_gearbox": loss["gearbox"], "rheostat": E["rheo"] * k, "friction": E["fric"] * k,
+           "resistance": E["res"] * k, "gradient": E["grad"] * k,
+           "wheel_traction": E["trac"] * k, "wheel_brake": E["wheel_brake"] * k}
+    ins = out["line_in"] + out["other_in"]
+    outs = sum(out[x] for x in ("line_out", "other_out", "aux", "loss_converter", "loss_motor", "loss_gearbox",
+                                "rheostat", "friction", "resistance", "gradient"))
+    out["residual"] = ins - outs
+    return out
+
+
 def scale_train(res: dict, n: int) -> dict:
     """Result of one vehicle → result of n identical vehicles in multiple traction: same motion, efforts, powers,
     currents and energies n times; the pantograph current is the same (each vehicle has its own pantographs)."""
@@ -349,6 +491,8 @@ def scale_train(res: dict, n: int) -> dict:
     for k in TRAIN_SUMMARY:
         if s.get(k) is not None:
             s[k] = s[k] * n
+    if isinstance(s.get("energy_balance"), dict):
+        s["energy_balance"] = {k: v * n for k, v in s["energy_balance"].items()}
     s["vehicles"] = n
     out["summary"] = s
     return out
@@ -392,9 +536,22 @@ def _simulate(cap: Capability, track: dict, case: dict) -> dict:
         w = [t_all_out(k) for k in range(i, j)]
         return avail * w[0] / sum(w) if math.isfinite(sum(w)) and sum(w) > 0 else None
 
+    supp = None
+    if c["driving"] == "supplement":                      # REQ-PERF-078: the supplement where it saves most energy
+        hulls = []
+        for i in range(len(stops) - 1):
+            full = _section(cap, track, stops[i][0], stops[i + 1][0], c, tabs(1.0), None)
+            if full is None:
+                raise ValueError(f"The vehicle cannot run from {stops[i][0]:.0f} m to {stops[i + 1][0]:.0f} m")
+            T0 = _time(full[0], full[1])
+            h = _hull(_candidates(cap, track, stops[i][0], stops[i + 1][0], c, tabs, full)) or [(T0, 0.0)]
+            h = [(T0, h[0][1])] + [p for p in h if p[0] > T0 + 1e-6] if h[0][0] > T0 + 1e-6 else h
+            hulls.append(h)
+        T_all = sum(h[0][0] for h in hulls)
+        supp = allocate(hulls, T_all * max(c["time_supplement_pct"], 0.0) / 100.0)
     for i in range(len(stops) - 1):
         sa, sb = stops[i], stops[i + 1]
-        target = target_run_time(i, t0) if c["driving"] == "scheduled" else None
+        target = target_run_time(i, t0) if c["driving"] == "scheduled" else (supp[i] if supp else None)
         (x, v, grad, rad, vlim, Fs), info = _solve_section(cap, track, sa[0], sb[0], c, target, tabs)
         vm = (v[1:] + v[:-1]) / 2
         dt = np.diff(x) / np.maximum(vm, 1e-6)
@@ -409,6 +566,7 @@ def _simulate(cap: Capability, track: dict, case: dict) -> dict:
                          "scheduled_arrival_s": sb[4], "arrival_diff_s": (arrival - sb[4]) if sb[4] is not None else None,
                          "all_out_s": info["T_all_out_s"], "traction_fraction": info["k"],
                          "coast_from_m": info["coast_from_m"], "v_max_kmh": float(v.max() * KMH),
+                         "v_cap_kmh": info.get("v_cap_kmh"),
                          "dwell_s": dwell(track, i + 1)})
         t0 = arrival + dwell(track, i + 1)
     return _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections)
@@ -424,7 +582,7 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
     xs, vs, ts, out = [], [], [], {k: [] for k in keys}
     steps = {k: [] for k in keys}             # values of the integration steps only, for the summary figures
     E = {"trac": 0.0, "regen_line": 0.0, "rheo": 0.0, "fric": 0.0, "aux": 0.0, "line_in": 0.0, "line_out": 0.0,
-         "src_in": 0.0, "src_out": 0.0}
+         "src_in": 0.0, "src_out": 0.0, "wheel_brake": 0.0, "loss_t": 0.0, "loss_b": 0.0, "res": 0.0, "grad": 0.0}
     I_lim = tab.I_lim
     r = min(max(c["regen_fraction"], 0.0), 1.0) if c["braking"] == "regenerative" else 0.0
     I_stand = P0 / c["U_traction_V"] if c["U_traction_V"] else 0.0
@@ -476,6 +634,10 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
         E["trac"] += float(np.sum(P_w_t * dt)); E["regen_line"] += float(np.sum(P_back * dt))
         E["rheo"] += float(np.sum(P_rheo * dt)); E["fric"] += float(np.sum(F_f * vm * dt))
         E["aux"] += float(np.sum(P_aux * dt))
+        # REQ-PERF-080: what the energy balance needs (wheel in electric braking, chain losses, resistance, gradients)
+        E["wheel_brake"] += float(np.sum(P_w_b * dt)); E["loss_t"] += float(np.sum(P_w_t * (1 / eta_t - 1) * dt))
+        E["loss_b"] += float(np.sum(P_w_b * (1 - eta_b) * dt))
+        E["res"] += float(np.sum(cap.resistance(vm) * vm * dt)); E["grad"] += float(np.sum(Fs * vm * dt))
         E["line_in"] += float(np.sum(np.clip(P_line, 0, None) * dt)); E["line_out"] += float(np.sum(np.clip(-P_line, 0, None) * dt))
         E["src_in"] += float(np.sum(np.clip(P_src, 0, None) * dt)); E["src_out"] += float(np.sum(np.clip(-P_src, 0, None) * dt))
         # output series (REQ-PERF-026): the exact stop points (v = 0) around the step midpoints, and the dwell as an
@@ -538,6 +700,7 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
             "power_source": c["power_source"], "power_source_label": dict(CHOICES["power_source"])[c["power_source"]],
             "P_sources_kW": tab.P_src / 1e3 if math.isfinite(tab.P_src) else None,
             "P_ess_kW": cap.P_ess / 1e3, "P_diesel_kW": cap.P_diesel / 1e3, "line": bool(cap.line_ok),
+            "energy_balance": _balance(cap, E),
         },
         "notes": list(cap.source_notes), "no_catenary_m": [list(g) for g in gaps],
     }

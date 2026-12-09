@@ -6,6 +6,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Stopping distances (EN 14531-1)** (REQ-PERF-076/077): static requirement «Stopping distance» (emergency: friction
+  brake only; service: electric + friction at the service deceleration) with delay and build-up times; card «Stopping
+  distances by mode» in Static requirements: every mode × each speed, limits in red, also in the PDF.
+- **Energy-efficient driving (UIC 451-1)** (REQ-PERF-078/079): driving «Running-time supplement» (%): the supplement is
+  spent per section where it saves most energy (cruising speed and coasting point); scheduled strategy «Energy-optimal»;
+  the supplement can be swept («Energy against supplement…» in the results).
+- **Energy balance and service profile (EN 50591 approach)** (REQ-PERF-080/081): per case, where the energy of the
+  sources goes (auxiliaries, losses of motor converters, motors and gearboxes, brake resistors, friction brake,
+  running resistance, gradients), as a flow diagram and a table with its residual; card «Service profile» with weights
+  per case, stabling and yearly kilometres; in the PDF and the Excel.
 - **Thermal validation of the traction battery** (REQ-THERM-037…043, REQ-VEH-071): Thermal → «Traction battery»:
   cell and coolant temperatures of every traction battery along the Performance cases (the battery result of each case
   as first cycle) or along an external time – power Excel (template generated); repetition one time, N cycles, up to a

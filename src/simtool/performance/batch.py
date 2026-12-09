@@ -429,12 +429,27 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         rep.figure(plots.plot_line(rp, "", s.get("I_limit_A")), f"{lab}: catenary power and current")
         if r.get("notes"):
             rep.text(["Notes: " + "; ".join(r["notes"]) + "."])
+        if s.get("energy_balance"):                # REQ-PERF-080
+            from . import energy
+            rep.table(["", "Energy", "kWh", "% of the energy in"],
+                      [[a, b_, f"{c:.2f}", "—" if d is None else f"{d:.1f} %"] for a, b_, c, d in energy.rows(s["energy_balance"])],
+                      f"Energy balance of {r['case']['id']} (losses of the traction chain from the efficiencies of its components)")
+            rep.figure(energy.fig_sankey(s["energy_balance"]), f"{lab}: energy flow from the sources to where it goes")
         for b in r.get("batteries") or []:         # REQ-VEH-044: the battery is calculated after the run
             _battery_report(rep, r, b, lab, thin_for_plot)
         if r.get("gensets"):                       # REQ-VEH-058, REQ-PERF-065
             _genset_report(rep, r, r["gensets"], lab)
         rep.table(ARRIVAL_HEAD, arrival_rows(r), f"Arrival at each stop, {r['case']['id']}", sign_col=3)
         rep.table(SECTION_HEAD, section_rows(r), f"Running time between stops: target, actual and difference, {r['case']['id']}", sign_col=5)
+    sp = (project.get("performance") or {}).get("service_profile") or {}
+    if sp.get("weights") and ok:                    # REQ-PERF-081
+        from . import energy
+        from .exports import profile_rows
+        rep.section("Energy of the service profile")
+        rep.text(["Weighted energy of the cases of the service profile (approach of EN 50591: energy of a defined "
+                  "service, auxiliaries included, stabling apart). The weights, the stabling and the yearly kilometres "
+                  "are those entered by the user."])
+        rep.table(["Quantity", "Value"], profile_rows(energy.profile(ok, sp), sp), "Energy of the service profile")
     # 8 ------------------------------------------------------------------ thermal validation (REQ-THERM-015)
     want_thermal = not (isinstance(content, dict) and content.get("thermal") is False)
     if want_thermal and ok:
@@ -557,7 +572,11 @@ def _conditions(req: dict, meta: dict) -> str:
     if "towed_static_t" in f and req.get("towed_static_t") not in (None, "", 0, "0", 0.0):             # REQ-PERF-064
         dyn = req.get("towed_dynamic_t")
         out.append(f"towed {req['towed_static_t']} t" + (f" (dynamic {dyn} t)" if dyn not in (None, "") else ""))
-    if "v_kmh" in f:
+    if "brake" in f:                                                                                   # REQ-PERF-076
+        out.append(f"{req.get('brake') or 'emergency'} brake from {req.get('v_kmh')} km/h, t_a {req.get('t_a_s') or 0} s, "
+                   f"t_b {req.get('t_b_s') or 0} s" + (f", service {req.get('decel_mps2')} m/s²"
+                                                        if (req.get('brake') == 'service') else ""))
+    elif "v_kmh" in f:
         out.append(f"at {req.get('v_kmh')} km/h")
     if "v2_kmh" in f:
         out.append(f"{req.get('v1_kmh') or 0} to {req.get('v2_kmh')} km/h")
@@ -597,6 +616,7 @@ def _static_section(rep, project: dict) -> None:
     bad = [r for r in res if r.get("error")]
     if bad:
         rep.text(["Requirements that could not be evaluated: " + "; ".join(f"{r['id']}: {r['error']}" for r in bad) + "."])
+    _stopping_section(rep, project)
     # acceleration curves with the required point marked, one figure per mode, load case, gradient and traction
     groups: dict = {}
     for q in reqs:
@@ -869,3 +889,46 @@ def pptx_summary(project: dict, results: list, theme: dict | None = None, logo_p
             pass
     progress.step(6, 6, "PowerPoint: writing the file")
     return deck.save()
+
+
+def _stopping_section(rep, project: dict) -> None:
+    """Stopping distances of every mode (REQ-PERF-077), when the card has been filled."""
+    from .static import stopping_table
+    cfg = (project.get("performance") or {}).get("stopping") or {}
+    if not cfg.get("speeds"):
+        return
+    try:
+        tb = stopping_table(project, **stopping_args(project, cfg))
+    except (ValueError, KeyError) as exc:
+        rep.text([f"Stopping distances by mode not calculated: {exc}."])
+        return
+    head = ["Mode"] + [f"{v:g} km/h (m)" for v in tb["speeds"]]
+    rows, red = [], set()
+    if any(x is not None for x in tb["limits"]):
+        rows.append(["Limit"] + ["—" if x is None else f"{x:g}" for x in tb["limits"]])
+    for r in tb["rows"]:
+        if r.get("error"):
+            rows.append([r["name"]] + [r["error"]] + [""] * (len(tb["speeds"]) - 1))
+            continue
+        row = [r["name"]]
+        for j, c in enumerate(r["cells"]):
+            row.append("—" if c.get("error") else f"{c['distance_m']:.0f}")
+            if c.get("over"):
+                red.add((len(rows), j + 1))
+        rows.append(row)
+    rep.table(head, rows, f"Stopping distances by mode: {tb['brake_label']}, load {tb['load']}, gradient "
+              f"{tb['gradient_permil']:g} ‰, t_a {tb['t_a_s']:g} s, t_b {tb['t_b_s']:g} s (EN 14531-1 equivalent response "
+              "time)" + (" (above the limit in red)" if red else ""), red_cells=red)
+
+
+def stopping_args(project: dict, cfg: dict) -> dict:
+    """Arguments of ``stopping_table`` from the settings of the card (REQ-PERF-077)."""
+    def nums(text):
+        return [x.strip() for x in str(text or "").replace(";", ",").split(",") if x.strip() != ""] if not isinstance(text, list) else text
+    loads = ((project.get("vehicle") or {}).get("load_cases")) or ["AW0"]
+    load = cfg.get("load") or loads[-1]
+    return {"load": load, "permil": float(cfg.get("gradient_permil") or 0), "brake": cfg.get("brake") or "emergency",
+            "t_a": float(cfg.get("t_a_s") or 0), "t_b": float(cfg.get("t_b_s") or 0), "decel": cfg.get("decel_mps2"),
+            "speeds": [float(x) for x in nums(cfg.get("speeds"))],
+            "limits": [None if x in ("", "-", "—") else float(x) for x in nums(cfg.get("limits"))],
+            "power_source": cfg.get("power_source") or "electric"}

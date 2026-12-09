@@ -51,6 +51,9 @@ planning each version), `docs/PLATFORM.md`
   remains in each mode and typical single-failure modes, REQ-VEH-068/069).
 - `src/simtool/performance/`: static requirements, track Excel (one sheet per route), `run.py` (simulation of one
   case by sections), `batch.py` (all cases, PDF and summary).
+  Stopping distances (REQ-PERF-076/077): `static.stopping`/`stopping_table`. Energy-efficient driving (REQ-PERF-078):
+  `run._candidates`, `_hull`, `allocate`, `_optimal_section`. Energy balance (REQ-PERF-080/081): `run._balance` →
+  `summary.energy_balance`, `performance/energy.py` (rows, flow diagram, service profile).
 - Project file format: `core/project.py` (`FORMAT_VERSION`, `MIGRATIONS`). Every change of the file format adds a
   migration and a test with a file of the previous version in `tests/data/`.
 - `src/simtool/auxiliaries/`: auxiliary balance: `model.py` (converters from the architecture, buses, feeding per

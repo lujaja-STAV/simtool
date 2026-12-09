@@ -215,8 +215,43 @@ def results_excel(project: dict, results: list[dict], revision: str | None = Non
                      round(r["gensets"]["summary"]["E_not_supplied_kWh"], 3)] for r in gens],
                    kind="summary", description="Diesel gensets of every case that runs them: fuel and energy.")
         used.add("diesel")
+    from . import energy                                                               # REQ-PERF-080/081
+    bal_head = ["Case"] + [lab + " (kWh)" for _, lab, _ in energy.ROWS] + ["Residual (kWh)", "kWh/km", "Wh/(t·km)"]
+    book.table("Energy balance", bal_head,
+               [[r["case"]["id"]] + [round(float((r["summary"].get("energy_balance") or {}).get(k) or 0), 3) for k, _, _ in energy.ROWS]
+                + [round(float((r["summary"].get("energy_balance") or {}).get("residual") or 0), 3),
+                   *[None if v is None else round(v, 3) for v in (energy.per_case(r["summary"])["kWh_per_km"],
+                                                                 energy.per_case(r["summary"])["Wh_per_tkm"])]]
+                for r in ok], kind="summary",
+               description="Energy balance of every case: what the sources give and where it goes (losses of the traction "
+                           "chain from the efficiencies of the components). The residual should be close to 0.")
+    used.add("energy balance")
+    sp = (project.get("performance") or {}).get("service_profile") or {}
+    if sp.get("weights"):
+        pr = energy.profile(results, sp)
+        book.table("Service profile", ["Quantity", "Value"], profile_rows(pr, sp), kind="summary",
+                   description="Energy of the service profile defined in Performance → Results (weights of the cases, "
+                               "stabling and yearly kilometres entered by the user).")
+        used.add("service profile")
     for r in ok:
         book.table(_sheet_name(r["case"]["id"], used), [c[0] for c in COLUMNS], result_rows(r),
                    description=f"{r['case']['id']} · {r['case'].get('name') or ''} · {r['case'].get('track_name') or ''}"
                                + (f" · Rev. {revision}" if revision else ""))
     return book.to_bytes()
+
+
+def profile_rows(pr: dict, cfg: dict) -> list[list]:
+    """Rows of the service profile (REQ-PERF-081) for the Excel and the PDF."""
+    def f(v, nd=2, unit=""):
+        return "—" if v is None else f"{v:.{nd}f}{unit}"
+    rows = [[f"Case {c['id']} (weight {c['weight']:g})", f"{f(c['kWh_per_km'], 2, ' kWh/km')} · {f(c['Wh_per_tkm'], 1, ' Wh/(t·km)')}"]
+            for c in pr["cases"] if c.get("weight")]
+    rows.append(["Weighted energy per km", f(pr.get("kWh_per_km"), 3, " kWh/km")])
+    rows.append(["Weighted energy per tonne-km", f(pr.get("Wh_per_tkm"), 1, " Wh/(t·km)")])
+    if "stabling_kWh_day" in pr:
+        rows.append(["Stabling", f"{cfg.get('stabling_h')} h/day × {cfg.get('stabling_kW')} kW = {pr['stabling_kWh_day']:.1f} kWh/day"])
+    if "running_MWh_year" in pr:
+        rows.append([f"Yearly energy ({float(cfg['yearly_km']):,.0f} km)",
+                     f"{pr['running_MWh_year']:.1f} MWh running + {pr.get('stabling_MWh_year', 0):.1f} MWh stabling = "
+                     f"{pr['total_MWh_year']:.1f} MWh"])
+    return rows
