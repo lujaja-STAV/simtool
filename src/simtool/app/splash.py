@@ -79,31 +79,89 @@ def start() -> None:
     os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] = "1"
 
 
-def update(text: str) -> None:
-    """Progress text on the loading screen."""
+BAR_CELLS = 12
+TICK_S = 0.12        # the progress bar moves this often while the application loads
+_send_lock = threading.Lock()
+_label = ""
+_target = 0.0        # where the bar heads for in the current step (0…1)
+_shown = 0.0         # where the bar is
+_ticker = None
+_stop = threading.Event()   # set when the screen closes: the bar stops at once
+
+
+def bar(fraction: float, blink: bool = False) -> str:
+    """The progress bar as text (the only part of the loading screen that can change): ● done, ○ to do; with
+    ``blink`` the next cell is lit too, so that the bar pulses while a step takes long."""
+    n = max(0, min(BAR_CELLS, int(fraction * BAR_CELLS)))
+    cells = ["\u25cf"] * n + ["\u25cb"] * (BAR_CELLS - n)
+    if blink and n < BAR_CELLS:
+        cells[n] = "\u25cf"
+    return " ".join(cells)
+
+
+def _send(m, text: str) -> bool:
+    with _send_lock:
+        if _closed or not m.is_alive():
+            return False
+        m.update_text(text)
+        return True
+
+
+def _tick() -> None:
+    """Moves the bar a little towards the target of the current step, so it never looks stuck."""
+    global _shown
+    k = 0
+    while not _closed:
+        if _stop.wait(TICK_S):
+            return
+        m = _mod
+        if m is None or _closed:
+            return
+        k += 1
+        _shown += max(0.0, _target - _shown) * 0.04          # creeps towards the end of the step, never past it
+        try:
+            if not _send(m, f"{bar(_shown, blink=k % 4 < 2)}     {_label}"):
+                return
+        except Exception:  # noqa: BLE001
+            return
+
+
+def update(text: str, target: float | None = None) -> None:
+    """Progress text on the loading screen; ``target`` (0…1) is where the bar heads for during this step."""
+    global _label, _target, _shown, _ticker
     m = _module()
     if m is None:
         _log(f"update {text!r}: no loading screen (closed={_closed})")
         return
+    _label = text
+    if target is not None:
+        _shown = max(_shown, _target)          # the previous step is done
+        _target = max(_target, min(1.0, target))
     try:
-        if m.is_alive():
-            m.update_text(text)
+        if _send(m, f"{bar(_shown)}     {text}"):
             _log(f"update {text!r}: sent")
         else:
             _log(f"update {text!r}: not alive")
     except Exception as exc:  # noqa: BLE001 — the loading screen must never stop the application
         _log(f"update {text!r}: {exc!r}")
+    if _ticker is None:
+        _ticker = threading.Thread(target=_tick, name="splash-progress", daemon=True)
+        _ticker.start()
 
 
 def close(why: str = "") -> None:
     """Closes the loading screen; safe to call several times and from any thread."""
     global _closed
     m = _module()
-    _closed = True
     if m is None:
+        _closed = True
+        _stop.set()
         return
     try:
-        m.close()
+        with _send_lock:
+            _closed = True
+            _stop.set()
+            m.close()
         _log(f"close ({why or 'called'}): done, alive={_alive(m)}")
     except Exception as exc:  # noqa: BLE001
         _log(f"close ({why or 'called'}): {exc!r}")

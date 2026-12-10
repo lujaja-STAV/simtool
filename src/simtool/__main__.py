@@ -69,7 +69,7 @@ def _app(browser: bool, port: int, project: str | None = None) -> None:
 
 def _app_window(browser: bool, port: int, project: str | None = None) -> None:
     from .app import splash
-    splash.update("Loading the calculation libraries\u2026")
+    splash.update("Loading the calculation libraries\u2026", 0.65)
     from .app import live
     from .app.branding import load_theme
     from .app.server import start
@@ -78,7 +78,7 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
         from .app import headless
         headless.open_project(project)
         live.LIVE.headless = False
-    splash.update("Starting the local server\u2026")
+    splash.update("Starting the local server\u2026", 0.75)
     srv, url = start(port)
     _claude_link(url)
     theme, _ = load_theme()
@@ -95,7 +95,7 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                 bg = (theme.get("colors") or {}).get("background") or "#F4F5F7"
                 win = webview.create_window(title, url, width=1440, height=900, min_size=(1100, 700), js_api=_DesktopApi(),
                                             background_color=bg if window_frame.HEX.match(bg) else "#F4F5F7")
-                splash.update("Opening the window\u2026")
+                splash.update("Opening the window\u2026", 1.0)
 
                 def shown():
                     splash.close("window shown")                                 # REQ-GEN-071: the window is there

@@ -27,7 +27,7 @@ TEXT_COLOR = "#C9D6E6"
 # Font of the progress text: the default Tk font (Segoe UI on Windows). PyInstaller writes the name into its Tcl script
 # unquoted, so a family with spaces («Segoe UI») breaks the script and leaves an empty «tk» window instead.
 TEXT_SIZE = 10
-TEXT_DEFAULT = "Starting simtool..."   # in the Tcl script itself: plain ASCII
+TEXT_DEFAULT = "Starting simtool..."   # in the Tcl script itself: plain ASCII (the bar comes with the first update)
 
 
 def _font(name: str, px: int):
@@ -76,8 +76,7 @@ def splash_image(version: str):
     d.text((40 * k, 222 * k), "of railway vehicles", font=_font("Regular", 19 * k), fill=(220, 230, 242))
     d.text((40 * k, 262 * k), f"Version {version}", font=_font("SemiBold", 13 * k), fill=(150, 175, 205))
 
-    # Thin line under the progress text (no progress bar: the image cannot move, so it would look stuck)
-    d.rounded_rectangle([40 * k, 334 * k, 600 * k, 335 * k], radius=k, fill=(40, 82, 130))
+    # No line or bar in the picture: it cannot move. The progress bar is drawn as text by app/splash.py (●○).
     im = im.resize(SIZE, resample=Image.LANCZOS)
     # Magenta is the transparent colour of the splash screen on Windows: never let a pixel be exactly #FF00FF
     px = im.load()

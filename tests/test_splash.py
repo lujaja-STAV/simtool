@@ -1,6 +1,7 @@
 """Loading screen of the executable (REQ-GEN-071)."""
 import importlib.util
 import os
+import threading
 import sys
 import types
 from pathlib import Path
@@ -39,6 +40,8 @@ def fake_splash(monkeypatch):
     monkeypatch.setattr(splash, "_closed", False)
     monkeypatch.setattr(splash, "_mod", None)
     monkeypatch.setattr(splash, "SAFETY_S", 3600)
+    for name, value in (("_ticker", None), ("_label", ""), ("_target", 0.0), ("_shown", 0.0), ("TICK_S", 3600), ("_stop", threading.Event())):
+        monkeypatch.setattr(splash, name, value)
     monkeypatch.setenv("SIMTOOL_SPLASH_LOG", "1")
     monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)   # restored after main() sets it
     return m
@@ -104,8 +107,11 @@ def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch)
     monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", []).append(s))
     fake_webview(monkeypatch, run)
     launcher._app(False, 0)
-    assert fake_splash.texts == ["Loading the calculation libraries…", "Starting the local server…",
-                                 "Opening the window…"]
+    labels = [t.split("     ", 1)[1] for t in fake_splash.texts]
+    assert labels == ["Loading the calculation libraries\u2026", "Starting the local server\u2026",
+                      "Opening the window\u2026"]
+    assert fake_splash.texts[0].startswith("\u25cb")           # the bar starts empty…
+    assert fake_splash.texts[-1].count("\u25cf") > 0           # …and has moved by the last step
     assert seen["before"] == 0 and seen["after"] == 1
     assert seen["later"] == [splash.SAFETY_S]           # safety close armed when the screen is first reached
     splash.close()
@@ -231,3 +237,24 @@ def test_every_step_is_logged(fake_splash, monkeypatch, tmp_path):
     for step in ("start: simtool", "pyi_splash imported", "Loading the calculation libraries", "Starting the local server",
                  "Opening the window", "close (window shown): done"):
         assert step in log, (step, log)
+
+
+def test_progress_bar_keeps_moving_and_stops_when_closed(fake_splash, monkeypatch):
+    """REQ-GEN-071: the bar (drawn as text) moves during a long step, and nothing is sent after the screen closed."""
+    import time
+    monkeypatch.setattr(splash, "TICK_S", 0.01)
+    splash.update("Loading", 0.65)
+    time.sleep(0.4)
+    bars = [t.split("     ")[0] for t in fake_splash.texts]
+    assert len(set(bars)) > 2                                  # it changes, not stuck on one picture
+    assert all(b.count("\u25cf") <= round(0.65 * splash.BAR_CELLS) + 1 for b in bars)   # never past the step
+    splash.close("test")
+    n = len(fake_splash.texts)
+    time.sleep(0.1)
+    assert len(fake_splash.texts) == n
+
+
+def test_bar():
+    assert splash.bar(0) == " ".join(["\u25cb"] * splash.BAR_CELLS)
+    assert splash.bar(1) == " ".join(["\u25cf"] * splash.BAR_CELLS)
+    assert splash.bar(0.5, blink=True).count("\u25cf") == splash.BAR_CELLS // 2 + 1
