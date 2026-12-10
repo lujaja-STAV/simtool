@@ -12,9 +12,6 @@ Project section ``thermal``::
     initial: ambient | given | nodes  # cold start; the given Ts, Ty, Tr (A.4); or the eight nodes given
     initial_C: {winding: 80, yoke: 60, rotor: 90}
     initial_nodes: {WS: .., WE: .., TT: .., TY: .., TF: .., RB: .., RR: .., RC: ..}
-    repeat: cycles | duration | steady   # the load cycle N times, until a duration, or until it repeats (REQ-THERM-032)
-    cycles: 1
-    duration_h: 2
     step_s: 2.0                       # integration step dt (A.2)
     motor: ""                         # traction motor component modelled (default: the first one)
     cases: {<case id>: {ambient_C, initial, ...}}   # per simulation (REQ-THERM-011)
@@ -52,7 +49,9 @@ REPEAT_KEYS = ("repeat", "cycles", "duration_h")
 
 def settings(project: dict) -> dict:
     t = project.get("thermal") or {}
-    s = {**DEFAULT_SETTINGS, **{k: v for k, v in t.items() if v not in (None, "")}}
+    s = {**DEFAULT_SETTINGS, **{k: v for k, v in t.items() if v not in (None, "") and k not in REPEAT_KEYS}}
+    # REQ-THERM-049: the repetition of the load cycle is set only per case (Performance → Simulation cases); one time
+    # when the case does not say
     s["initial_C"] = {**DEFAULT_SETTINGS["initial_C"], **(t.get("initial_C") or {})}
     s["initial_nodes"] = dict(t.get("initial_nodes") or {})
     s["cases"] = case_options(project)

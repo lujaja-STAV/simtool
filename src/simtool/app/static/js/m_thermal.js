@@ -56,8 +56,6 @@ page("thermal.run", {
         ${bound("thermal", "initial", "Start", "", { options: [["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "the eight nodes given"]] })}
         ${t.initial === "given" ? `${bound("thermal", "initial_C.winding", "Winding at the start", "°C")}${bound("thermal", "initial_C.yoke", "Yoke at the start", "°C")}${bound("thermal", "initial_C.rotor", "Rotor at the start", "°C", { help: "The other nodes are derived from these three." })}` : ""}
         ${t.initial === "nodes" ? ["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => bound("thermal", "initial_nodes." + k, (info.nodes.labels[k] || k) + " at the start", "°C")).join("") : ""}
-        ${bound("thermal", "repeat", "Load cycle", "", { options: [["cycles", "repeated N times"], ["duration", "repeated for a duration"]] })}
-        ${t.repeat === "duration" ? bound("thermal", "duration_h", "Duration", "h", { help: "Continuous operation: the cycle is repeated until this duration." }) : bound("thermal", "cycles", "Number of cycles", "")}
         ${bound("thermal", "step_s", "Integration step", "s", { help: "Integration step dt (default 2 s). The losses are computed every 0.25 s and averaged over the step; implicit Euler, stable for any step." })}
         ${m.id ? `<div class="th-motor">
           <div class="kv"><span>Model</span><b>${m.model ? esc(m.model) : '<span class="muted">no model: generic data</span>'}</b></div>
@@ -69,10 +67,10 @@ page("thermal.run", {
       if ($("trArch")) $("trArch").onclick = () => thEditInArch(m.id);
       if ($("trAdv")) $("trAdv").onclick = () => thAdvanced(info);
       const cs = info.cases;
-      const iniSel = (id, o) => `<select data-thc="${esc(id)}|initial"><option value="">default</option>${[["ambient", "cold"], ["given", "given W·Y·R"], ["nodes", "8 nodes"]].map(([v, l]) => `<option value="${v}" ${o.initial === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-          ${o.initial === "given" ? ["winding", "yoke", "rotor"].map((k) => `<input type="text" class="num" style="width:46px" data-thci="${esc(id)}|initial_C|${k}" value="${esc((o.initial_C || {})[k] ?? "")}" placeholder="${k[0].toUpperCase()}" title="${k} at the start (°C)">`).join("") : ""}
-          ${o.initial === "nodes" ? `<input type="text" style="width:170px" data-thcn="${esc(id)}" value="${esc(["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => (o.initial_nodes || {})[k] ?? "").join(", ").replace(/^(, )+$/, ""))}" placeholder="WS, WE, TT, TY, TF, RB, RR, RC" title="Start temperatures of the 8 nodes (°C), in this order">` : ""}`;
-      $("trCases").innerHTML = cs.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the setting above.")}</th><th>Initial state ${helpBtn("Start temperatures of this case: cold (every node at the ambient of the case), given winding, yoke and rotor (the other nodes derived), or the 8 nodes given. Default: the setting above.")}</th></tr></thead><tbody>${cs.map((x) => {
+      const iniSel = (id, o) => `<div class="th-ini"><select data-thc="${esc(id)}|initial"><option value="">default</option>${[["ambient", "cold"], ["given", "given W·Y·R"], ["nodes", "8 nodes"]].map(([v, l]) => `<option value="${v}" ${o.initial === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${o.initial === "given" ? ["winding", "yoke", "rotor"].map((k) => `<input type="text" class="num" data-thci="${esc(id)}|initial_C|${k}" value="${esc((o.initial_C || {})[k] ?? "")}" placeholder="${k[0].toUpperCase()}" title="${k} at the start (°C)">`).join("") : ""}
+          ${o.initial === "nodes" ? `<input type="text" class="th-nodes" data-thcn="${esc(id)}" value="${esc(["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => (o.initial_nodes || {})[k] ?? "").join(", ").replace(/^(, )+$/, ""))}" placeholder="WS, WE, TT, TY, TF, RB, RR, RC" title="Start temperatures of the 8 nodes (°C), in this order">` : ""}</div>`;
+      $("trCases").innerHTML = cs.length ? `<table class="table edit compact th-cases"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: one time.")}</th><th>Initial state ${helpBtn("Start temperatures of this case: cold (every node at the ambient of the case), given winding, yoke and rotor (the other nodes derived), or the 8 nodes given. Default: the setting «Start».")}</th></tr></thead><tbody>${cs.map((x) => {
         const o = (t.cases || {})[x.id] || {};
         return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td><td class="num"><input type="text" class="num" data-thc="${esc(x.id)}|ambient_C" value="${esc(o.ambient_C ?? "")}" placeholder="${esc(t.ambient_C ?? 25)}"></td>
           <td>${routeRepText(x)}</td><td class="nowrap">${iniSel(x.id, o)}</td></tr>`; }).join("")}</tbody></table>` : '<p class="hint card-body">No cases: define them in Performance → Cases.</p>';
@@ -163,21 +161,31 @@ page("thermal.profile", {
   render(el) {
     if (thFam() === "battery") return tbProfileRender(el);       // REQ-THERM-044: same tabs for every family
     const o = S.ui.thProf || (S.ui.thProf = { ambient_C: "" });
+    o.repeat = o.repeat ?? ""; o.cycles = o.cycles ?? ""; o.duration_h = o.duration_h ?? "";
     const c = S.cache["thermal.profile"];
     el.innerHTML = pageHead("Thermal: external profile", "Time, speed and torque of one motor from another program",
       `<button type="button" class="btn" id="tpTpl">Download the template</button><button type="button" class="btn primary" id="tpRun">Run a profile…</button>`) + thFamilyBar() +
       `<div class="grid-side"><div class="card"><div class="card-head"><span class="card-title">Profile</span></div><div class="form">
-        <p class="hint">Excel with the columns <b>time_s</b>, <b>speed_rpm</b> and <b>torque_Nm</b> (+ traction, − braking) of one motor; optional <b>ambient_C</b>. The settings of Simulations (start, cycles, step) and the pulse pattern and braking voltage of the motor apply.</p>
+        <p class="hint">Excel with the columns <b>time_s</b>, <b>speed_rpm</b> and <b>torque_Nm</b> (+ traction, − braking) of one motor; optional <b>ambient_C</b>. The settings of Simulations (start, step) and the pulse pattern and braking voltage of the motor apply.</p>
         <label class="field"><span>Ambient <em>°C</em></span><input type="text" id="tpAmb" value="${esc(o.ambient_C)}" placeholder="${esc(TH().ambient_C ?? 25)}"></label>
+        <label class="field"><span>Load cycle</span><select id="tpRep">${[["", "one time"], ["cycles", "N cycles"], ["duration", "up to a duration"], ["steady", "up to steady state"]].map(([v, l]) => `<option value="${v}" ${o.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${o.repeat === "cycles" ? `<label class="field"><span>Cycles</span><input type="text" id="tpN" value="${esc(o.cycles)}" placeholder="1"></label>` : ""}
+        ${o.repeat === "duration" ? `<label class="field"><span>Duration <em>h</em></span><input type="text" id="tpH" value="${esc(o.duration_h)}" placeholder="1"></label>` : ""}
         ${c ? `<div class="kv"><span>Last file</span><b>${esc(c.data.id)} · ${c.data.points} rows</b></div>` : ""}</div></div>
       <div class="stack" id="tpOut">${c ? thDetailHtml(c.data) : '<p class="empty">Run a profile to see the motor temperatures.</p>'}</div></div>`;
     $("tpAmb").onchange = (ev) => { o.ambient_C = ev.target.value; };
+    $("tpRep").onchange = (ev) => { o.repeat = ev.target.value; refresh(); };
+    if ($("tpN")) $("tpN").onchange = (ev) => { o.cycles = ev.target.value; };
+    if ($("tpH")) $("tpH").onchange = (ev) => { o.duration_h = ev.target.value; };
     $("tpTpl").onclick = async () => { const b = await busy("Writing the template…", () => api("/api/thermal/profile_template", { project: S.project })); if (b) download(b, "thermal_load_profile.xlsx"); };
     $("tpRun").onclick = async () => {
       const f = await pickFile(".xlsx", true);
       if (!f) return;
       const opts = {};
       if (o.ambient_C !== "") opts.ambient_C = Number(String(o.ambient_C).replace(",", "."));
+      opts.repeat = o.repeat || "once";                                    // REQ-THERM-049: chosen here, as for the battery
+      if (o.repeat === "cycles" && o.cycles !== "") opts.cycles = Number(String(o.cycles).replace(",", "."));
+      if (o.repeat === "duration" && o.duration_h !== "") opts.duration_h = Number(String(o.duration_h).replace(",", "."));
       const r = await job("Running the motor thermal network…", "/api/thermal/profile_run", { project: S.project, name: f.name, data: f.data, opts });
       if (r) { S.cache["thermal.profile"] = { data: r, stale: false }; refresh(); }
     };
@@ -221,8 +229,8 @@ function routeRepText(c) {
   const full = perfCases().find((x) => x.id === c.id) || c, old = (TH().cases || {})[c.id] || {};
   const rep = full.thermal_repeat || old.repeat || "";
   const n = full.thermal_repeat ? full.thermal_cycles : old.cycles, h = full.thermal_repeat ? full.thermal_duration_h : old.duration_h;
-  const txt = rep === "once" ? "one time" : rep === "cycles" ? `${n || TH().cycles || 1} cycles` : rep === "duration" ? `up to ${h || TH().duration_h || 1} h` : "default";
-  return `<a href="#" data-route="perf.cases" title="Set in Performance → Simulation cases" class="${rep ? "" : "muted"}">${txt}</a>`;
+  const txt = rep === "cycles" ? `${n || 1} cycles` : rep === "duration" ? `up to ${h || 1} h` : rep === "steady" ? "up to steady state" : "one time";
+  return `<a href="#" data-route="perf.cases" title="Set in Performance → Simulation cases" >${txt}</a>`;
 }
 
 /* ---------------------------------------------------------------- family switch (REQ-THERM-037, REQ-THERM-044)
@@ -281,7 +289,7 @@ function tbRunRender(el) {
       ${b.problems.length ? `<div class="banner error">${esc(b.problems.join("; "))} </div>` : ""}
       <div class="row"><button type="button" class="btn small" data-tbarch>Edit in the power architecture</button></div>`;
     tbBindCommon(el, b);
-    $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: the Thermal setting.")}</th></tr></thead><tbody>${info.cases.map((x) => {
+    $("tbCases").innerHTML = info.cases.length ? `<table class="table edit compact th-cases"><thead><tr><th>Case</th><th class="num">Ambient (°C)</th><th class="num">Initial cell (°C)</th><th>Repetition ${helpBtn("Repetition of the load cycle of each case: set in Performance → Simulation cases (group «Thermal»); default: one time.")}</th></tr></thead><tbody>${info.cases.map((x) => {
       const oc = (t.cases || {})[x.id] || {};
       return `<tr><td title="${esc(x.name || "")}"><b>${esc(x.id)}</b> <span class="muted">${esc((x.name || "").slice(0, 22))}</span></td>
         <td class="num"><input type="text" class="num" name="ambient_C" data-tbc="${esc(x.id)}|ambient_C" value="${esc(oc.ambient_C ?? "")}" placeholder="${esc(b.T_amb_C ?? "")}"></td>

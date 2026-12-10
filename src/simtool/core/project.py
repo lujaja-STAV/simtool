@@ -20,7 +20,7 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 11
+FORMAT_VERSION = 12
 #: identifier of a project file (REQ-GEN-044), the first key of the file
 PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
@@ -336,8 +336,41 @@ def _migrate_10(d: dict, notes: list) -> dict:
     return out
 
 
+def _migrate_11(d: dict, notes: list) -> dict:
+    """Format 11 → 12: the repetition of the load cycle is set only per simulation case (REQ-THERM-049). The
+    project-wide setting of Thermal goes into every case that had none; a case without one now runs one time."""
+    out = copy.deepcopy(d)
+    th = out.get("thermal") if isinstance(out.get("thermal"), dict) else None
+    if th is None:
+        return out
+    rep, cyc, dur = th.pop("repeat", None), th.pop("cycles", None), th.pop("duration_h", None)
+    rep = str(rep or "cycles")
+    try:
+        n = int(float(cyc)) if cyc not in (None, "") else 1
+    except (TypeError, ValueError):
+        n = 1
+    if rep == "cycles" and n <= 1:
+        return out                                     # one time: what a case without a repetition does now
+    olds = th.get("cases") if isinstance(th.get("cases"), dict) else {}
+    perf = out.get("performance") if isinstance(out.get("performance"), dict) else {}
+    moved = []
+    for c in perf.get("cases") or []:
+        if not isinstance(c, dict) or c.get("thermal_repeat") or (olds.get(c.get("id")) or {}).get("repeat"):
+            continue
+        c["thermal_repeat"] = rep if rep in ("cycles", "duration", "steady") else "cycles"
+        if c["thermal_repeat"] == "cycles":
+            c["thermal_cycles"] = n
+        elif c["thermal_repeat"] == "duration":
+            c["thermal_duration_h"] = dur if dur not in (None, "") else 2.0
+        moved.append(str(c.get("id")))
+    if moved:
+        notes.append("The repetition of the load cycle is now set per simulation case (Performance → Simulation cases, "
+                     "group «Thermal»): the setting of Thermal was copied into " + ", ".join(moved) + ".")
+    return out
+
+
 MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
-              8: _migrate_8, 9: _migrate_9, 10: _migrate_10}
+              8: _migrate_8, 9: _migrate_9, 10: _migrate_10, 11: _migrate_11}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:

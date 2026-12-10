@@ -138,8 +138,7 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
               f"along each simulation: the efforts of the run shared out over the motors that pull or brake. Step "
               f"{st['step_s']:g} s. Repetition of the load cycle and initial state per simulation as in the table "
               f"(project default: {'cold start at the ambient' if st['initial'] == 'ambient' else 'given start temperatures'}, "
-              + (f"load cycle repeated {int(float(st['cycles']))} times)." if st['repeat'] != 'duration' else
-                 f"load cycle repeated for {float(st['duration_h']):g} h)."),
+              f"load cycle one time).",
               f"Network parameters: {origin}."])
     rows, red = pdf_max_rows(runs, limits)
     rep.table(PDF_MAX_HEAD, rows, "Maximum temperatures of the traction motor per simulation"

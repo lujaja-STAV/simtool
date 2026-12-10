@@ -580,3 +580,23 @@ def test_format_10_project_moves_them_into_the_motors():
     mots = [n for n in p["architecture"]["nodes"] if n.get("type") == "traction_motor"]
     assert mots and all(n["params"]["pulse_pattern"] == "PAT-B" and n["params"]["u_brake_V"] == 640.0 for n in mots)
     assert any("form of the motor" in x for x in notes) and any("C-01" in x for x in notes)
+
+
+# ---------------------------------------------------------------- REQ-THERM-049
+def test_repetition_is_set_per_case_only():
+    st = run.settings({"thermal": {"repeat": "duration", "duration_h": 8, "cycles": 4, "ambient_C": 30}})
+    assert st["repeat"] == "cycles" and st["cycles"] == 1 and st["ambient_C"] == 30     # default: one time
+
+
+def test_format_11_project_moves_the_repetition_into_the_cases():
+    import yaml
+    from pathlib import Path
+    from simtool.core.project import FORMAT_VERSION, migrate
+    old = yaml.safe_load((Path(__file__).parent / "data" / "project_format11.yaml").read_text(encoding="utf-8"))
+    p, notes = migrate(old)
+    assert p["format_version"] == FORMAT_VERSION >= 12
+    assert not {"repeat", "cycles", "duration_h"} & set(p["thermal"])
+    c1, c2 = p["performance"]["cases"]
+    assert c1["thermal_repeat"] == "duration" and c1["thermal_duration_h"] == 8.0
+    assert c2["thermal_repeat"] == "once"                                # its own choice is kept
+    assert any("C-01" in x and "per simulation case" in x for x in notes)

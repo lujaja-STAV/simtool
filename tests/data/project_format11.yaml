@@ -1,0 +1,133 @@
+# Project of format 11 (before REQ-THERM-049): load cycle repeated for 8 h, set in Thermal. Generic data.
+format: simtool-project
+format_version: 11
+simtool_version: 0.1.0
+project:
+  name: Generic project
+  author: ''
+  description: ''
+vehicle:
+  name: Vehicle
+  layout:
+    cars:
+    - name: Car A
+      letter: A
+      bogies:
+      - 2
+    - name: Car B
+      letter: B
+      bogies:
+      - 2
+    - name: Car C
+      letter: C
+      bogies:
+      - 2
+  load_cases:
+  - AW0
+  - AW1
+  - AW2
+  - AW3
+  axles:
+    1.1.1:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+    1.1.2:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+    2.1.1:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+    2.1.2:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+    3.1.1:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+    3.1.2:
+      mass_t:
+        AW0: 5.0
+        AW1: 5.0
+        AW2: 5.0
+        AW3: 5.0
+      rotating_mass_t: 0.3
+  davis:
+    A_kN: 1.2
+    B_kN_per_kmh: 0.01
+    C_kN_per_kmh2: 0.00045
+  adhesion:
+    traction: 0.3
+    brake: 0.25
+  modes:
+  - id: normal
+    name: Normal
+    failed: []
+    traction_boost: false
+    brake_boost: false
+    v_max_kmh: null
+  energy_strategies: []
+architecture:
+  nodes:
+  - id: m1
+    type: traction_motor
+    name: Motor 1
+    x: 100
+    y: 200
+    params:
+      pulse_pattern: PAT-B
+      u_brake_V: 640.0
+  links: []
+  orientation: vertical
+  cable_settings:
+    temperature_C: 20.0
+    L_uH_per_m: 1.0
+performance:
+  requirements: []
+  tracks: []
+  cases:
+  - id: C-01
+    name: Case without repetition
+  - id: C-02
+    name: Case run one time
+    thermal_repeat: once
+thermal:
+  ambient_C: 30.0
+  cases:
+    C-01:
+      ambient_C: 35.0
+  repeat: duration
+  duration_h: 8.0
+  cycles: 3
+harmonics: null
+emc:
+  requirements: []
+auxiliaries:
+  buses: []
+  couplers: []
+  systems: []
+  loads: []
+  modes: []
+  cases: []
+  factors: {}
+battery: {}
+schematics: {}
+history: []

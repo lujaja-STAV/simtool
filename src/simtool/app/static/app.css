@@ -1732,3 +1732,12 @@ details.msec > summary:hover .msec-t { color: var(--primary); }
 .recent .r-x:hover { background: var(--bad-soft, #FDE8E6); color: var(--bad); }
 .toast .note-act { margin-left: 4px; }
 .th-motor { border-top: 1px solid var(--line, #E3E7ED); margin-top: 6px; padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+/* Initial state of a case in Thermal → Simulations: compact, inside its cell (REQ-THERM-048) */
+.th-ini { display: flex; align-items: center; gap: 4px; }
+.table.edit .th-ini select { width: auto; min-width: 0; flex: 0 0 auto; }
+.table.edit .th-ini input { width: 50px; min-width: 0; flex: 0 0 50px; padding-left: 4px; padding-right: 4px; }
+.table.edit .th-ini input.th-nodes { width: 190px; flex-basis: 190px; text-align: left; }
+/* Per simulation tables of Thermal (REQ-THERM-048): the case takes the free width, the other columns their content */
+.table.th-cases td:first-child { width: 100%; }
+.table.th-cases th, .table.th-cases td { white-space: nowrap; }
+.table.th-cases td.num input { width: 72px; min-width: 0; }

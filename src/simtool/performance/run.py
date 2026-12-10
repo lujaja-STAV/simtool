@@ -92,8 +92,8 @@ CHOICES = {
     "braking": [["regenerative", "Regenerative"], ["rheostatic", "Rheostatic"]],
     "blending": [["electric_priority", "Electric priority"], ["friction_substitutes", "Friction substitutes the failed motors"]],
     "aux_mode": [["constant", "Constant power"], ["variable", "Variable with wheel power"]],
-    "thermal_repeat": [["", "default (Thermal setting)"], ["once", "one time"], ["cycles", "N cycles"],
-                       ["duration", "up to a duration"]],
+    "thermal_repeat": [["", "one time (default)"], ["once", "one time"], ["cycles", "N cycles"],
+                       ["duration", "up to a duration"], ["steady", "up to steady state"]],
     # REQ-PERF-065: which sources feed the train in the case (not a vehicle mode)
     "power_source": [["hybrid", "Hybrid (energy strategy)"], ["electric", "Electric (line only)"],
                      ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"]],

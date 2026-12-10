@@ -6,6 +6,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Changed
+- **Load cycle only per case** (REQ-THERM-049): Thermal → Simulations no longer has a default load cycle; each
+  simulation case sets it (default one time, new choice «up to steady state»), and the External profile of the motor
+  chooses its own. Older projects copy their Thermal setting into the cases (project format 12).
 - **The motor is defined only in the power architecture** (REQ-THERM-047, REQ-VEH-076): the pulse pattern and the
   braking voltage are set in the form of the traction motor (section «Converter and braking»), no longer in Thermal;
   the Thermal tab «Component data» is gone and Simulations keeps only the conditions of the simulation (ambient,
@@ -221,6 +224,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   (8000 devices, 20000 wires) is handled in seconds.
 
 ### Fixed
+- Thermal → Simulations: the column «Initial state» is compact, its temperatures inside the cell, and every column of
+  the tables «Per simulation» takes the width of its content (REQ-THERM-048).
 - Choosing one case in Thermal → Simulations started a run of every case, once per earlier display of the page,
   with a stack of notices: a click now starts its action once, and the same task is never started twice at the
   same time (REQ-GEN-075).
