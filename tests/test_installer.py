@@ -44,3 +44,10 @@ def test_local_build_and_release_make_it():
     wf = (ROOT / ".github" / "workflows" / "release-windows.yml").read_text(encoding="utf-8")
     assert "packaging/simtool.iss" in wf and "/VERYSILENT" in wf and "unins000.exe" in wf
     assert '"${{ env.SETUP }}" "${{ env.SETUP }}.sha256"' in wf
+
+
+def test_local_build_runs_the_tests_only_when_asked():
+    """REQ-GEN-071: GitHub runs the tests on every push; the local build runs them only with --tests."""
+    bat = (ROOT / "packaging" / "build_windows.bat").read_text(encoding="utf-8")
+    assert 'if /i "%~1"=="--tests" set "SIMTOOL_BUILD_TESTS=1"' in bat
+    assert 'if "%SIMTOOL_BUILD_TESTS%"=="1" (' in bat

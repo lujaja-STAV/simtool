@@ -18,6 +18,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   those of before.
 
 ### Changed
+- The local build script (`packaging\build_windows.bat`) no longer runs the tests, which GitHub runs on every push;
+  `build_windows.bat --tests` runs them first (REQ-GEN-071).
 - **Load cycle only per case** (REQ-THERM-049): Thermal → Simulations no longer has a default load cycle; each
   simulation case sets it (default one time, new choice «up to steady state»), and the External profile of the motor
   chooses its own. Older projects copy their Thermal setting into the cases (project format 12).

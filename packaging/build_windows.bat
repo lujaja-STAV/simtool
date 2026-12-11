@@ -3,9 +3,12 @@ REM Builds the executable in dist\simtool\simtool.exe and, with Inno Setup 6, th
 REM dist\simtool-<version>-setup.exe (REQ-GEN-077). It can be double-clicked or run from any folder: the window
 REM stays open at the end and the whole output is kept in build.log at the root of the repository (REQ-GEN-071).
 REM Set SIMTOOL_NO_SPLASH=1 to build without the loading screen, SIMTOOL_NO_LIBRARY=1 without the built-in library.
+REM The tests are not run by default (GitHub runs them on every push); "build_windows.bat --tests" runs them first.
 setlocal
 cd /d "%~dp0.."
 if /i "%~1"=="--inner" goto :build
+set "SIMTOOL_BUILD_TESTS=0"
+if /i "%~1"=="--tests" set "SIMTOOL_BUILD_TESTS=1"
 
 set "LOG=%CD%\build.log"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "cmd /c 'packaging\build_windows.bat --inner 2>&1' | Tee-Object -FilePath $env:LOG; exit $LASTEXITCODE"
@@ -36,9 +39,14 @@ echo Building simtool from commit %COMMIT% on %DATE% %TIME%   (run "git pull" fi
 echo [1/6] Python and dependencies
 python --version || exit /b 1
 python -m pip install --upgrade pip
-python -m pip install . pyinstaller pywebview pytest pillow || exit /b 1
+python -m pip install . pyinstaller pywebview pillow || exit /b 1
 echo [2/6] Tests
-python -m pytest -q || exit /b 1
+if "%SIMTOOL_BUILD_TESTS%"=="1" (
+  python -m pip install pytest || exit /b 1
+  python -m pytest -q || exit /b 1
+) else (
+  echo Skipped: GitHub runs them on every push. Use "build_windows.bat --tests" to run them here first.
+)
 echo [3/6] Built-in library
 REM Built-in library (REQ-GEN-043): every build on a company computer carries all the models of 03. Models.
 REM It is company data: the resulting executable is for internal use, never publish it (the GitHub workflow has none).
