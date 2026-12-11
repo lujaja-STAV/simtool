@@ -23,12 +23,15 @@ def _when(s: dict, expr: str) -> str:
     """The condition with the values of the parameters, written for people."""
     def one(m):
         w = m.group(0)
+        if w in (s.get("conditions") or {}):                # named condition (REQ-VEH-081): its sentence
+            from .review import sentence
+            return f"«{s['conditions'][w]['name']}» ({sentence(s['conditions'][w], s)})"
         if w in s["parameters"]:
             p = s["parameters"][w]
             return f"{w} ({p['value']:g} {p['unit']})".replace(" )", ")")
         return w
-    e = re.sub(r"[A-Za-z_][A-Za-z_0-9]*", one, expr)
-    return e.replace(">=", "≥").replace("<=", "≤").replace("!=", "≠").replace("==", "=")
+    e = expr.replace(">=", "≥").replace("<=", "≤").replace("!=", "≠").replace("==", "=")
+    return re.sub(r"[A-Za-z_][A-Za-z_0-9]*", one, e)
 
 
 def _state_text(s: dict, k: str) -> str:

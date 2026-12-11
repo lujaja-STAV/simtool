@@ -65,7 +65,7 @@ def test_every_problem_is_listed_together():
         check(y)
     txt = "\n".join(e.value.problems)
     for part in ("format must be", "unknown key «colour»", "state LINE_ONLY: the SysFD reference", "battery must be one of",
-                 "charge_kW is needed", "«p_unknown» is not a number or a parameter", "«soc_hihg» is not a signal or a parameter",
+                 "charge_kW is needed", "«p_unknown» is not a number or a parameter", "«soc_hihg» is not a signal, a parameter or a condition",
                  "call not allowed", "«NOWHERE» (to) does not exist", "transition T04: the SysFD reference", "the id is repeated"):
         assert part in txt, part
     assert len(e.value.problems) >= 11

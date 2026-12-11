@@ -5,6 +5,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Added
+- **Energy strategies edited in the application** (REQ-VEH-079…084): *Vehicle → Energy management* is now an editor in
+  four steps, with no file text to write: states as cards with their energy flow (who feeds traction and auxiliaries,
+  battery gives / charges / idle), named conditions built from lists («SOC of Traction battery 1 below 80 %», held for a
+  time), transitions as a table with priority, protections first and «Return» with hysteresis, and an editable state
+  diagram with the check of the strategy (states without exit, switching back and forth, unused conditions; fixes in
+  one click) and «Try it». «New strategy…» starts from typical strategies that fit the sources of the vehicle.
+- **One state machine for the whole vehicle** (REQ-VEH-085, 086): all the traction batteries run together under one
+  state and the conditions read each battery by name; a case can give the line voltage by section (signal `u_line`);
+  each state says who feeds the auxiliaries (with traction, line, battery or diesel). With one battery the results are
+  those of before.
+
 ### Changed
 - **Load cycle only per case** (REQ-THERM-049): Thermal → Simulations no longer has a default load cycle; each
   simulation case sets it (default one time, new choice «up to steady state»), and the External profile of the motor

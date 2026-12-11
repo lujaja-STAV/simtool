@@ -2346,6 +2346,45 @@ def _strategy(s: dict | None) -> dict:
         raise UserError("The strategy is not valid:\n- " + "\n- ".join(exc.problems)) from None
 
 
+def strategy_review(s: dict | None, batteries: dict | None = None) -> dict:
+    """The check of a strategy edited in the application (REQ-VEH-079, 083): errors, warnings with their fix, the
+    conditions as sentences and, when valid, the functional requirements (REQ-VEH-054)."""
+    from ..strategy.requirements import rows
+    from ..strategy.review import review
+    from ..strategy import check
+    r = review(s or {}, batteries)
+    if not r["errors"]:
+        try:
+            r["requirements"] = rows(check(s))
+        except Exception:                   # noqa: BLE001 - the export of requirements never stops the check
+            r["requirements"] = []
+    return r
+
+
+def strategy_templates(sources: dict | None = None) -> dict:
+    """Typical strategies to start from, those that fit the sources of the vehicle first (REQ-VEH-084)."""
+    from ..strategy.templates import catalogue
+    return {"templates": catalogue(sources)}
+
+
+def strategy_template(kind: str, values: dict | None = None, name: str | None = None) -> dict:
+    from ..strategy.templates import make
+    try:
+        return {"strategy": make(kind, values, name)}
+    except ValueError as exc:
+        raise UserError(str(exc)) from None
+
+
+def strategy_try(s: dict | None, state: str, signals: dict | None, batteries: list | None = None) -> dict:
+    """«Try it» (REQ-VEH-083): the transition that holds from ``state`` for the signals given."""
+    from ..strategy import StrategyError
+    from ..strategy.review import try_step
+    try:
+        return try_step(s or {}, state, signals or {}, batteries)
+    except StrategyError as exc:
+        return {"error": "; ".join(exc.problems)}
+
+
 def strategy_export(s: dict | None) -> bytes:
     from ..strategy import dump
     return dump(_strategy(s)).encode("utf-8")

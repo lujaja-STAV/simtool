@@ -375,7 +375,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     # 6 ------------------------------------------------------------------ simulation overview
     rep.section("Simulation overview")
     rep.text(["Settings of every simulation case, one column per case. The units are given with each setting."])
-    keys = ["track", "load", "mode", "power_source", "energy_strategy", "no_catenary_km", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
+    keys = ["track", "load", "mode", "power_source", "energy_strategy", "no_catenary_km", "line_voltage_km", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
             "regen_fraction", "blending", "U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A",
             "I_pantograph_max_A", "a_max_mps2", "decel_mps2", "jerk_mps3", "aux_mode", "aux_P_kW", "aux_k", "dx_m",
             "stop_traffic_lights", "stop_crossings"]

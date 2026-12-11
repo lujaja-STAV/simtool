@@ -358,7 +358,7 @@ const CASE_GROUPS = [
   ["Line", ["U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A", "I_pantograph_max_A"]],
   ["Auxiliaries and calculation", ["aux_mode", "aux_P_kW", "aux_k", "dx_m"]],
   ["Thermal", ["thermal_repeat", "thermal_cycles", "thermal_duration_h"]],
-  ["Energy management (Hybrid)", ["energy_strategy", "no_catenary_km"]],      // REQ-VEH-053, REQ-PERF-065
+  ["Energy management (Hybrid)", ["energy_strategy", "no_catenary_km", "line_voltage_km"]],      // REQ-VEH-053, REQ-PERF-065
 ];
 
 function caseInput(c, i, k, compact = false) {

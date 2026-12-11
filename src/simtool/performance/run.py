@@ -60,7 +60,7 @@ DEFAULT_CASE = {
     "aux_mode": "constant", "aux_P_kW": 40, "aux_k": 0.0, "dx_m": 2.0,
     "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
     "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
-    "energy_strategy": "", "no_catenary_km": "", "power_source": "hybrid",
+    "energy_strategy": "", "no_catenary_km": "", "line_voltage_km": "", "power_source": "hybrid",
     "time_supplement_pct": 5.0,
 }
 
@@ -81,6 +81,7 @@ CASE_FIELDS = {
     "from_station": "From (station)", "to_station": "To (station)",
     "thermal_repeat": "Thermal repetition", "thermal_cycles": "Thermal cycles", "thermal_duration_h": "Thermal duration (h)",
     "energy_strategy": "Energy strategy (state machine)", "no_catenary_km": "Sections without catenary (km, e.g. 8-14; 20-21)",
+    "line_voltage_km": "Line voltage by section (km: V, e.g. 0-8: 750; 8-14: 600)",
     "power_source": "Power source condition",
     "time_supplement_pct": "Running-time supplement (%, UIC 451-1)",
 }

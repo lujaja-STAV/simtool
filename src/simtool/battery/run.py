@@ -3,6 +3,8 @@ the power of the train (or the share entered by the user). It does not limit the
 next step); the results say so."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from .model import build, describe_cooling
@@ -182,7 +184,7 @@ def of_case(project: dict, res: dict, case: dict | None = None, cap=None) -> tup
                                  notes + sr["notes"], strategy=sr) if sr.get("diesel") else \
             {"error": "; ".join(sr["notes"]) or "The diesel gives nothing", "strategy": sr}
         return [], gensets
-    out = []
+    out, built = [], []
     for n in nodes(project):
         p = n.get("params") or {}
         name = n.get("name") or n.get("id")
@@ -198,8 +200,13 @@ def of_case(project: dict, res: dict, case: dict | None = None, cap=None) -> tup
             bat, s = build(model, p, esc)
         except ValueError as exc:
             raise ValueError(f"{name}: {str(exc).removeprefix('Traction battery: ')}") from None
-        r = bat.from_run(res, share=s["share"], P_limit_W=esc["P_W"] if esc and esc["type"] == "chopper" else None,
-                         soc0=s["soc0"], T0=s["T0"], T_amb=s["T_amb"], strategy=strategy, gaps=gaps, gensets=gs)
+        built.append((n, name, model, esc, bat, s))
+    if strategy is not None and built:                 # one state machine for the vehicle (REQ-VEH-085)
+        results = together(res, built, strategy, gaps, gs, case, cap)
+    else:
+        results = [bat.from_run(res, share=s["share"], P_limit_W=esc["P_W"] if esc and esc["type"] == "chopper" else None,
+                                soc0=s["soc0"], T0=s["T0"], T_amb=s["T_amb"]) for n, name, model, esc, bat, s in built]
+    for (n, name, model, esc, bat, s), r in zip(built, results):
         r["node"], r["name"], r["model"] = n.get("id"), name, model["name"]
         r["state"], r["share"], r["cooling"] = s["state"], s["share"], describe_cooling(s)
         r["esc"] = describe_esc(esc)
@@ -226,6 +233,53 @@ def of_case(project: dict, res: dict, case: dict | None = None, cap=None) -> tup
     if strategy is not None and uses_diesel(strategy) and gensets is None and out and "error" not in out[0]:
         gensets = {"error": "; ".join(n for n in out[0].get("notes", []) if "diesel" in n) or "The diesel gives nothing"}
     return out, gensets
+
+
+def together(res: dict, built: list, strategy: dict, gaps, gensets, case: dict, cap=None) -> list[dict]:
+    """The traction batteries of the vehicle calculated together step by step under one state machine (REQ-VEH-085):
+    the state is common, the transitions read every battery and each battery takes its share of what the state gives
+    to the batteries. ``built``: (node, name, model, esc, battery, settings) of each battery. One result per battery."""
+    from ..strategy.engine import Controller, line_voltage
+    from .model import esc_cut
+    t, P = np.asarray(res["t"], float), np.asarray(res.get("P_sources", res["P_line"]), float)   # REQ-PERF-065
+    o = np.argsort(t, kind="stable")
+    n0 = len(t)
+    t, P = t[o] - t[o][0], P[o]
+    aux = np.asarray(res.get("P_aux", np.zeros(n0)), float)[o]
+    v = np.asarray(res.get("v_kmh", np.zeros(n0)), float)[o]
+    x = np.asarray(res.get("x", np.zeros(n0)), float)[o]
+    shares = [float(b[5]["share"]) for b in built]
+    tot = sum(shares)
+    U_nom = float(getattr(cap, "U_line", math.nan) or math.nan) if cap is not None else math.nan
+    ctrl = Controller(strategy, t, P * tot, v, x, gaps, gensets, batteries=[b[0].get("id") for b in built],
+                      weights=[w / tot for w in shares], aux_W=aux * tot,
+                      u_sections=line_voltage((case or {}).get("line_voltage_km")), u_nominal=U_nom)
+    lim = [esc["P_W"] if esc and esc["type"] == "chopper" else None for _, _, _, esc, _, _ in built]
+    gens = [bat.steps(t, np.zeros_like(t), soc0=s["soc0"], T0=s["T0"], T_amb=s["T_amb"], controlled=True)
+            for _, _, _, _, bat, s in built]
+    asks = [next(g) for g in gens]
+    asked: list[list[float]] = [[] for _ in built]
+    outs: list = [None] * len(built)
+    ids = [b[0].get("id") for b in built]
+    while any(o_ is None for o_ in outs):
+        k, tk = asks[0][0], asks[0][1]
+        cmd = ctrl.step(k, tk, {i: a[2] for i, a in zip(ids, asks)}, {i: a[3] for i, a in zip(ids, asks)})
+        for j, g in enumerate(gens):
+            if outs[j] is not None:
+                continue
+            p = cmd[ids[j]]
+            asked[j].append(p)
+            try:
+                asks[j] = g.send(p if lim[j] is None else min(max(p, -lim[j]), lim[j]))
+            except StopIteration as stop:
+                outs[j] = stop.value
+    h = (t[-1] - t[0]) / len(outs[0]["t"])
+    sr = ctrl.result(h)
+    for j, out in enumerate(outs):
+        esc_cut(out, t, asked[j], lim[j])
+        out["strategy"] = sr
+        out["notes"] += sr["notes"]
+    return outs
 
 
 def precheck(project: dict, case: dict) -> None:

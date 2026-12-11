@@ -83,8 +83,10 @@ planning each version), `docs/PLATFORM.md`
 - `src/simtool/strategy/`: energy management state machines (REQ-VEH-052…054, Appendix B of `docs/requirements/vehicle.md`):
   `file.py` (format `simtool-strategy-1`, complete checks, formulas restricted to names/numbers/operators by AST),
   `engine.py` (`Controller` called by `Battery.simulate(control=...)` at each step, `share` of the demand), and
-  `requirements.py` (export to functional requirements). Kept in `project.vehicle.energy_strategies`; a case chooses
-  one with `energy_strategy` and gives `no_catenary_km`. UI in `app/static/js/m_strategy.js`; `strategy/example.yaml`
+  `requirements.py` (export to functional requirements), `review.py` (conditions as sentences, check with fixes, «Try it»,
+  REQ-VEH-081…083) and `templates.py` (typical strategies, REQ-VEH-084). One state machine per vehicle (REQ-VEH-085):
+  `battery/run.together` runs every battery step by step through the generator `Battery.steps` and `Controller.step`. Kept in `project.vehicle.energy_strategies`; a case chooses
+  one with `energy_strategy` and gives `no_catenary_km`. UI in `app/static/js/m_strategy.js` (editor in four steps, REQ-VEH-079; the file text only on request); `strategy/example.yaml`
   is the illustrative example (same as `tests/data/strategy_illustrative.yaml`).
 - Battery balance (on hold): UI page only until its version.
 - `src/simtool/schematics/`: `lists.py` (Excel lists), `readers.py` (reader → dataset; the rest never knows the

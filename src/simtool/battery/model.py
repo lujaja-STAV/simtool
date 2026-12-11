@@ -136,6 +136,18 @@ class Battery:
         cell temperature at the start of the step, instead of being read from ``P`` (state machine, REQ-VEH-052).
         ``T_amb`` may be a series over ``t`` (ambient of an external profile, REQ-THERM-039); ``rc0`` are the voltages of
         the two RC branches at the start. ``out["state_end"]`` is the state at the end (to chain load cycles, REQ-THERM-040)."""
+        g = self.steps(t, P, soc0, T0, T_amb, dt, T_coolant0, control is not None, rc0)
+        try:
+            ask = next(g)
+            while True:
+                ask = g.send(control(*ask))
+        except StopIteration as stop:
+            return stop.value
+
+    def steps(self, t, P, soc0=0.5, T0=25.0, T_amb=None, dt=0.5, T_coolant0=None, controlled=False, rc0=(0.0, 0.0)):
+        """:meth:`simulate` as a generator: with ``controlled`` it yields ``(k, t_k, soc, T)`` at every step and takes the
+        power of the step (W) by ``send``, so that several batteries run together step by step (one state machine for the
+        vehicle, REQ-VEH-085). The result is the value of ``StopIteration``."""
         t, P = np.asarray(t, float), np.asarray(P, float)
         if t.ndim != 1 or t.shape != P.shape or len(t) < 2 or not (np.all(np.isfinite(t)) and np.all(np.isfinite(P))):
             raise ValueError("t and P must be two finite series of the same length (2 points or more)")
@@ -165,8 +177,8 @@ class Battery:
         out = {k: np.empty(n) for k in ("soc", "T", "Tc", "u", "i", "p", "loss")}
         cut = np.zeros(n, int)
         for k in range(n):
-            if control is not None:
-                Pm[k] = control(k, float(tm[k]), soc, T)
+            if controlled:
+                Pm[k] = yield (k, float(tm[k]), soc, T)
             pt = Pm[k] / N
             pc = pt / self.eta if pt > 0 else pt * self.eta       # demand at the cell terminals
             r0, r1, r2 = c.params(soc, T, pc < 0)
@@ -285,18 +297,7 @@ class Battery:
             Pb = P if P_limit_W is None else np.clip(P, -P_limit_W, P_limit_W)
             out = self.simulate(t, Pb, **kw)
             Pm = np.interp(out["t"], t, P)
-        if P_limit_W is not None:
-            cut_dis, cut_ch = np.maximum(Pm - P_limit_W, 0), np.maximum(-Pm - P_limit_W, 0)
-            h = (t[-1] - t[0]) / len(out["t"])
-            out["P_demand"] = Pm
-            out["P_unserved"] = out["P_unserved"] + cut_dis
-            out["P_rejected"] = out["P_rejected"] + cut_ch
-            s = out["summary"]
-            s["E_esc_cut_kWh"] = float(np.sum(cut_dis + cut_ch) * h / 3.6e6)
-            s["E_unserved_kWh"] += float(np.sum(cut_dis) * h / 3.6e6)
-            s["E_rejected_kWh"] += float(np.sum(cut_ch) * h / 3.6e6)
-            if s["E_esc_cut_kWh"] > 0:
-                out["notes"].append(f"Power cut by the rated power of the ESC chopper ({P_limit_W / 1e3:g} kW)")
+        esc_cut(out, t, Pm, P_limit_W)
         if ctrl is not None:
             h = (t[-1] - t[0]) / len(out["t"])
             out["strategy"] = ctrl.result(h)
@@ -434,3 +435,22 @@ def pack_info(model: dict, params: dict | None = None) -> dict:
         if pk.get("mass_kg"):
             info["mass_kg"] = pk["mass_kg"]
     return info
+
+
+def esc_cut(out: dict, t, Pm, P_limit_W: float | None) -> None:
+    """What the rated power of the ESC chopper cut from the power asked ``Pm`` (W, one value per step of ``out``) is
+    added to the power not served or rejected (REQ-VEH-048)."""
+    if P_limit_W is None:
+        return
+    Pm = np.asarray(Pm, float)
+    cut_dis, cut_ch = np.maximum(Pm - P_limit_W, 0), np.maximum(-Pm - P_limit_W, 0)
+    h = (t[-1] - t[0]) / len(out["t"])
+    out["P_demand"] = Pm
+    out["P_unserved"] = out["P_unserved"] + cut_dis
+    out["P_rejected"] = out["P_rejected"] + cut_ch
+    s = out["summary"]
+    s["E_esc_cut_kWh"] = float(np.sum(cut_dis + cut_ch) * h / 3.6e6)
+    s["E_unserved_kWh"] += float(np.sum(cut_dis) * h / 3.6e6)
+    s["E_rejected_kWh"] += float(np.sum(cut_ch) * h / 3.6e6)
+    if s["E_esc_cut_kWh"] > 0:
+        out["notes"].append(f"Power cut by the rated power of the ESC chopper ({P_limit_W / 1e3:g} kW)")

@@ -27,7 +27,17 @@ SIGNALS = {
     "p_diesel": ("kW", "Power of the diesel gensets at the DC link"),
     "diesel_on": ("", "Diesel running (true unless stopped)"),
     "fuel_l": ("L", "Fuel used from the start of the run"),
+    # one state machine for the vehicle (REQ-VEH-085, 086)
+    "p_batt": ("kW", "Power of the batteries in the previous step (> 0 discharge)"),
+    "u_line": ("V", "Voltage of the line at the position of the train"),
+    "p_aux": ("kW", "Auxiliary power covered by the batteries' share"),
 }
+#: signals that can point to one traction battery (``of`` in a condition, REQ-VEH-081)
+BATTERY_SIGNALS = ("soc", "t_batt", "p_batt")
+#: signals that are true or false
+BOOL_SIGNALS = ("line_available", "diesel_on")
+OPS = ("<", "<=", ">", ">=", "==", "!=")
+AUX_FROM = ("traction", "line", "battery", "diesel")
 BATTERY_MODES = ("discharge", "charge", "idle")
 PRIORITIES = ("line", "battery")
 REGEN = ("battery", "line", "battery_then_line", "line_then_battery", "none")
@@ -35,7 +45,7 @@ DIESEL_MODES = ("off", "idle", "notch", "follow")
 SOURCE_NAMES = ("line", "diesel", "battery")
 CHARGE_FROM = ("line", "diesel")
 STATE_KEYS = {"description", "sysfd", "line", "line_limit_kW", "battery", "priority", "battery_limit_kW", "charge_kW", "regen",
-              "diesel", "diesel_notch", "diesel_limit_kW", "sources", "charge_from"}
+              "diesel", "diesel_notch", "diesel_limit_kW", "sources", "charge_from", "aux_from"}
 
 
 def uses_diesel(strategy: dict) -> bool:
@@ -52,8 +62,9 @@ def source_order(state: dict) -> list[str]:
     if (state.get("diesel") or "off") != "off" and "diesel" not in order:
         order.append("diesel")
     return [x for x in order if x in SOURCE_NAMES]
-TRANSITION_KEYS = {"id", "from", "to", "when", "sysfd", "priority", "note"}
-TOP_KEYS = {"format", "name", "description", "sysfd", "parameters", "initial", "states", "transitions"}
+TRANSITION_KEYS = {"id", "from", "to", "when", "sysfd", "priority", "note", "returns"}
+TOP_KEYS = {"format", "name", "description", "sysfd", "parameters", "initial", "states", "transitions", "conditions", "layout"}
+CONDITION_KEYS = {"name", "match", "items", "hold_s"}
 RESERVED = {"true", "false", "and", "or", "not"}
 
 _ALLOWED = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.UAdd, ast.Compare,
@@ -84,7 +95,7 @@ def _formula(text: str, names: set[str]) -> tuple[ast.Expression | None, list[st
         elif isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, bool)):
             bad.append(f"«{src}»: only numbers, true and false can be written")
         elif isinstance(node, ast.Name) and node.id not in names:
-            bad.append(f"«{src}»: «{node.id}» is not a signal or a parameter")
+            bad.append(f"«{src}»: «{node.id}» is not a signal, a parameter or a condition")
     return tree, sorted(set(bad))
 
 
@@ -130,7 +141,9 @@ def check(d) -> dict:
         if not _num(v.get("value")):
             P.append(f"parameter «{k}»: value «{v.get('value')}» is not a number")
         par[k] = {"value": v.get("value"), "unit": str(v.get("unit") or ""), "description": str(v.get("description") or "")}
-    names = set(SIGNALS) | set(par)
+    conds, P_c = _conditions(d.get("conditions"), par)
+    P += P_c
+    names = set(SIGNALS) | set(par) | set(conds)
 
     def limit(where, key, v):
         if v in (None, ""):
@@ -190,6 +203,10 @@ def check(d) -> dict:
         if cf not in CHARGE_FROM:
             P.append(f"{w}: charge_from must be line or diesel")
             cf = "line"
+        aux = v.get("aux_from", "traction")
+        if aux not in AUX_FROM:
+            P.append(f"{w}: aux_from must be one of {', '.join(AUX_FROM)}")
+            aux = "traction"
         if cf == "diesel" and dm == "off" and mode == "charge":
             P.append(f"{w}: the battery charges from the diesel but the diesel is off")
         s = {"description": str(v.get("description") or ""), "sysfd": str(v.get("sysfd") or "").strip(),
@@ -198,7 +215,7 @@ def check(d) -> dict:
              "charge_kW": limit(w, "charge_kW", v.get("charge_kW")), "regen": rg,
              "diesel": dm, "diesel_notch": notch if dm == "notch" else None,
              "diesel_limit_kW": limit(w, "diesel_limit_kW", v.get("diesel_limit_kW")),
-             "sources": list(order) if order else None, "charge_from": cf}
+             "sources": list(order) if order else None, "charge_from": cf, "aux_from": aux}
         if mode == "charge" and s["charge_kW"] is None:
             P.append(f"{w}: charge_kW is needed when the battery charges")
         st[k] = s
@@ -243,7 +260,11 @@ def check(d) -> dict:
             P.append(f"{w}: priority must be a number")
             prio = 10
         tr.append({"id": tid, "from": fr, "to": to, "when": str(when if when is not None else "").strip(),
-                   "sysfd": str(t.get("sysfd") or "").strip(), "priority": prio, "note": str(t.get("note") or "")})
+                   "sysfd": str(t.get("sysfd") or "").strip(), "priority": prio, "note": str(t.get("note") or ""),
+                   "returns": str(t.get("returns") or "")})
+    for t in tr:
+        if t["returns"] and t["returns"] not in ids:
+            P.append(f"transition {t['id']}: returns «{t['returns']}» is not a transition")
     if st and init in st:               # every state must be reachable from the initial one
         reach, grow = {init}, True
         while grow:
@@ -253,11 +274,87 @@ def check(d) -> dict:
                     reach.add(t["to"])
                     grow = True
         P += [f"state {k} cannot be reached from the initial state" for k in st if k not in reach]
+    layout = d.get("layout") or {}
+    if not isinstance(layout, dict):
+        P.append("layout must be a mapping (state: [x, y])")
+        layout = {}
+    lay = {}
+    for k, v in layout.items():
+        if str(k) in st and isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) for x in v):
+            lay[str(k)] = [float(v[0]), float(v[1])]
     if P:
         raise StrategyError(P)
     return {"format": FORMAT, "name": name.strip(), "description": str(d.get("description") or ""),
             "sysfd": {"document": str(sysfd.get("document") or ""), "version": str(sysfd.get("version") or "")},
-            "parameters": par, "initial": init, "states": st, "transitions": tr}
+            "parameters": par, "initial": init, "states": st, "transitions": tr, "conditions": conds, "layout": lay}
+
+
+def problems(d) -> list[str]:
+    """Every problem of a strategy (empty list when it is valid): what the editor lists (REQ-VEH-079)."""
+    try:
+        check(d)
+    except StrategyError as exc:
+        return exc.problems
+    return []
+
+
+def _conditions(raw, par: dict) -> tuple[dict, list[str]]:
+    """Named conditions (REQ-VEH-081, Appendix B «Conditions and vehicle signals»): normalised, and their problems."""
+    P: list[str] = []
+    if raw in (None, ""):
+        return {}, P
+    if not isinstance(raw, dict):
+        return {}, ["conditions must be a mapping (id: condition)"]
+    out = {}
+    for cid, c in raw.items():
+        cid, w = str(cid), f"condition {cid}"
+        if not cid.isidentifier() or cid in RESERVED:
+            P.append(f"{w}: the id must be letters, digits and _ (not starting with a digit)")
+        elif cid in SIGNALS or cid in par:
+            P.append(f"{w}: the id is the name of a signal or a parameter")
+        if not isinstance(c, dict):
+            P.append(f"{w}: must be a mapping")
+            continue
+        P += [f"{w}: unknown key «{x}»" for x in c if x not in CONDITION_KEYS]
+        match = c.get("match", "all")
+        if match not in ("all", "any"):
+            P.append(f"{w}: match must be all or any")
+            match = "all"
+        hold = c.get("hold_s", 0) or 0
+        if not _num(hold) or hold < 0:
+            P.append(f"{w}: hold_s must be a number of seconds, 0 or more")
+            hold = 0
+        items = c.get("items") or []
+        if not isinstance(items, list) or not items:
+            P.append(f"{w}: at least one check (items) is needed")
+            items = []
+        its = []
+        for n, it in enumerate(items, 1):
+            wi = f"{w}, check {n}"
+            if not isinstance(it, dict):
+                P.append(f"{wi}: must be a mapping (signal, op, value)")
+                continue
+            sig, op, val, of = it.get("signal"), it.get("op"), it.get("value"), it.get("of")
+            if sig not in SIGNALS:
+                P.append(f"{wi}: «{sig}» is not a signal")
+            if op not in OPS:
+                P.append(f"{wi}: the comparison «{op}» is not one of {' '.join(OPS)}")
+            if of not in (None, ""):
+                if sig not in BATTERY_SIGNALS:
+                    P.append(f"{wi}: «of» is only for the signals of a battery ({', '.join(BATTERY_SIGNALS)})")
+                of = str(of)
+            else:
+                of = None
+                if sig == "p_batt":
+                    pass                                      # the batteries together
+            if sig in BOOL_SIGNALS:
+                if not isinstance(val, bool) or op not in ("==", "!="):
+                    P.append(f"{wi}: «{sig}» is yes or no: use «==» or «!=» with true or false")
+            elif not (_num(val) or (isinstance(val, str) and val in par)):
+                P.append(f"{wi}: the value «{val}» is not a number or a parameter")
+            its.append({"signal": sig, "op": op, "value": val, **({"of": of} if of else {})})
+        out[cid] = {"name": str(c.get("name") or cid), "match": match, "items": its, "hold_s": float(hold)}
+    return out, P
 
 
 class _Loader(yaml.SafeLoader):
@@ -305,6 +402,10 @@ def dump(s: dict) -> str:
         out["sysfd"] = s["sysfd"]
     if s.get("parameters"):
         out["parameters"] = {k: {kk: vv for kk, vv in v.items() if vv not in ("", None)} for k, v in s["parameters"].items()}
+    if s.get("conditions"):
+        out["conditions"] = {k: {"name": c["name"], **({"match": c["match"]} if c.get("match", "all") != "all" else {}),
+                                 "items": [dict(i) for i in c["items"]], **({"hold_s": c["hold_s"]} if c.get("hold_s") else {})}
+                             for k, c in s["conditions"].items()}
     out["initial"] = s["initial"]
     out["states"] = {}
     for k, v in s["states"].items():
@@ -322,6 +423,8 @@ def dump(s: dict) -> str:
             x["sources"] = list(v["sources"])
         if v["battery"] == "charge" and (v.get("charge_from") or "line") != "line":
             x["charge_from"] = v["charge_from"]
+        if (v.get("aux_from") or "traction") != "traction":
+            x["aux_from"] = v["aux_from"]
         out["states"][k] = {kk: vv for kk, vv in x.items() if vv not in (None, "")}
     out["transitions"] = []
     for t in s["transitions"]:
@@ -329,5 +432,9 @@ def dump(s: dict) -> str:
              "sysfd": t["sysfd"], "priority": t["priority"]}
         if t.get("note"):
             x["note"] = t["note"]
+        if t.get("returns"):
+            x["returns"] = t["returns"]
         out["transitions"].append(x)
+    if s.get("layout"):
+        out["layout"] = {k: [round(float(v[0]), 1), round(float(v[1]), 1)] for k, v in s["layout"].items()}
     return yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=120)
