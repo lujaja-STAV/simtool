@@ -125,6 +125,8 @@ planning each version), `docs/PLATFORM.md`
 - UI changes: check with a screenshot (Playwright) before accepting them.
 - The executable is built with `packaging/simtool.spec` (icon drawn by `packaging/make_icon.py`); if
   data files are added, include them there.
+- Windows installer (REQ-GEN-077): `packaging/simtool.iss` (Inno Setup 6, per user, no admin) packs `dist/simtool`;
+  never change its `AppId` (updates in place depend on it). Checked by a silent install/update/uninstall in `release-windows.yml`.
 - **Standing rule (REQ-GEN-043): every executable built on a company computer carries the built-in library** (all battery
   models, all motor models and every family added later). `packaging/bundle_library.py` copies the models of the
   workspace into the git-ignored `packaging/library/` (`build_windows.bat` runs it; `simtool.spec` bundles the folder);

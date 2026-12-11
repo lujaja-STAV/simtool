@@ -104,6 +104,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   - Hover on table rows, short transitions, thin scroll bars, clearer focus on fields.
 
 ### Added
+- **Windows installer** (REQ-GEN-077): every build also gives `simtool-<version>-setup.exe`, which installs simtool
+  for the current user without administrator rights, with Start menu and desktop shortcuts and an uninstaller in
+  Settings → Apps; running the setup of a newer version updates it in place and keeps the user folder. The release
+  attaches it next to the .zip; the local build makes it when Inno Setup 6 is on the computer.
 - **Choose which cases are simulated** (REQ-PERF-082, REQ-THERM-046): a «Simulate» check box per case in Simulation
   cases; a case switched off is kept but left out of the runs, results, reports, sweeps and thermal validation.
 - **Sweep of the maximum speed of a mode** (REQ-PERF-083): the speed limit of each mode is a sweep parameter (group

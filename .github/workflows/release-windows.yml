@@ -1,6 +1,6 @@
 name: release-windows
-# Pushing a vX.Y.Z tag builds the Windows executable and publishes it as a release.
-# It can also be started by hand from the Actions tab (it leaves the .zip as an artefact).
+# Pushing a vX.Y.Z tag builds the Windows executable and its installer and publishes them as a release.
+# It can also be started by hand from the Actions tab (it leaves the .zip and the setup as an artefact).
 on:
   push:
     tags: ["v*"]
@@ -39,6 +39,48 @@ jobs:
           $h = (Get-FileHash "simtool-$v-windows.zip" -Algorithm SHA256).Hash.ToLower()
           "$h  simtool-$v-windows.zip" | Out-File -Encoding ascii "simtool-$v-windows.zip.sha256"
           echo "ZIP=simtool-$v-windows.zip" >> $env:GITHUB_ENV
+      # Windows installer (REQ-GEN-077): Inno Setup 6, for the current user, without administrator rights
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { exit 1 } }
+          $v = python -c "import simtool; print(simtool.__version__)"
+          & $iscc /Q "/DAppVersion=$v" packaging/simtool.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $setup = "simtool-$v-setup.exe"
+          Move-Item "dist/$setup" $setup
+          $h = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          "$h  $setup" | Out-File -Encoding ascii "$setup.sha256"
+          echo "SETUP=$setup" >> $env:GITHUB_ENV
+      - name: Check the installer (silent install and uninstall)
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\simtool"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\simtool.lnk"
+          $desk = [Environment]::GetFolderPath("Desktop") + "\simtool.lnk"
+          Start-Process -Wait "./${{ env.SETUP }}" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          foreach ($f in "$app\simtool.exe", "$app\simtool-mcp.exe", "$app\unins000.exe", $menu, $desk) {
+            if (-not (Test-Path $f)) { "MISSING after install: $f"; exit 1 }
+            "installed: $f"
+          }
+          $key = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Where-Object { $_.GetValue("DisplayName") -like "simtool*" }
+          if (-not $key) { "MISSING: entry in Settings > Apps"; exit 1 }
+          "Settings > Apps: " + $key.GetValue("DisplayName")
+          # Update: the same setup again over the installed one stays in the same folder, with one entry in Settings > Apps
+          "kept" | Out-File "$app\branding-check.txt"
+          Start-Process -Wait "./${{ env.SETUP }}" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $keys = @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Where-Object { $_.GetValue("DisplayName") -like "simtool*" })
+          if ($keys.Count -ne 1 -or -not (Test-Path "$app\simtool.exe") -or -not (Test-Path "$app\branding-check.txt")) { "Update in place failed"; exit 1 }
+          "updated in place; files added by the user kept"
+          New-Item -ItemType Directory -Force "$env:APPDATA\simtool" | Out-Null
+          "kept" | Out-File "$env:APPDATA\simtool\uninstall-check.txt"
+          Start-Process -Wait "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $t0 = Get-Date
+          while ((Test-Path "$app\simtool.exe") -and ((Get-Date) - $t0).TotalSeconds -lt 60) { Start-Sleep 1 }
+          foreach ($f in "$app\simtool.exe", $menu, $desk) { if (Test-Path $f) { "LEFT after uninstall: $f"; exit 1 } }
+          if (-not (Test-Path "$env:APPDATA\simtool\uninstall-check.txt")) { "The uninstaller removed the user folder"; exit 1 }
+          "uninstalled; user folder kept"
       # Kept for one day only: artefacts count against the account's Actions storage quota; the release keeps the .zip
       - uses: actions/upload-artifact@v4
         with:
@@ -47,16 +89,18 @@ jobs:
           path: |
             ${{ env.ZIP }}
             ${{ env.ZIP }}.sha256
+            ${{ env.SETUP }}
+            ${{ env.SETUP }}.sha256
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          # If the release already exists (created by hand on GitHub), the .zip is added to it
+          # If the release already exists (created by hand on GitHub), the .zip and the setup are added to it
           gh release view "${{ github.ref_name }}" *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" --clobber
+            gh release upload "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" "${{ env.SETUP }}" "${{ env.SETUP }}.sha256" --clobber
           } else {
-            gh release create "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" --title "simtool ${{ github.ref_name }}" --notes-file CHANGELOG.md
+            gh release create "${{ github.ref_name }}" "${{ env.ZIP }}" "${{ env.ZIP }}.sha256" "${{ env.SETUP }}" "${{ env.SETUP }}.sha256" --title "simtool ${{ github.ref_name }}" --notes-file CHANGELOG.md
           }
