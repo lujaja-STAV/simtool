@@ -1741,3 +1741,9 @@ details.msec > summary:hover .msec-t { color: var(--primary); }
 .table.th-cases td:first-child { width: 100%; }
 .table.th-cases th, .table.th-cases td { white-space: nowrap; }
 .table.th-cases td.num input { width: 72px; min-width: 0; }
+
+/* Resize a car column (REQ-VEH-077) */
+svg.diagram .car-grip { cursor: ew-resize; }
+svg.diagram .car-grip .hit { fill: transparent; }
+svg.diagram .car-grip .knob { fill: #C5CCD6; transition: fill .15s; }
+svg.diagram .car-grip:hover .knob { fill: var(--primary); }

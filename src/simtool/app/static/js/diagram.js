@@ -152,10 +152,48 @@ class Diagram {
       tags: [], params: Object.fromEntries((t.params || []).map((p) => [p.key, JSON.parse(JSON.stringify(p.default))])) };
     if (this.vertical && t.rotation) n.rotation = t.rotation;          // sources under the DC link feed it upwards
     this.model.nodes.push(n);
+    this.assignCar(n);                                                 // REQ-VEH-078: dropped on a car → that car
     this.select({ kind: "node", id: n.id });
     this.label(`add ${n.name}`);
     this.changed();
     return n;
+  }
+  /* Car column under the centre of a component (REQ-VEH-078), or null outside the car columns. */
+  colAt(n) {
+    if (!this.vertical) return null;
+    const cx = n.x + this.W / 2;
+    return (this.model.cars || []).find((c) => cx >= c.x0 && cx < c.x1) || null;
+  }
+  /* A component dropped or moved into a car column takes that car (REQ-VEH-078). */
+  assignCar(n) {
+    const col = this.colAt(n);
+    if (!col || this.report) return;
+    const t = this.types[n.type] || { params: [] };
+    const carName = col.car ? col.name || "Car " + col.car : "No car";
+    const p = (t.params || []).find((q) => q.kind === "car");
+    if (p) {
+      const now = Number((n.params || {})[p.key]) || 0, want = col.car || 0;
+      if (now === want) return;
+      (n.params || (n.params = {}))[p.key] = want || "";
+      toast(want ? `${n.name} assigned to ${carName}` : `${n.name} left without a car`, "info", 2500);
+      return;
+    }
+    const ref = (t.params || []).find((q) => q.kind === "axle" || q.kind === "bogie");
+    if (ref && col.car) {
+      const v = String((n.params || {})[ref.key] || ""), c = Number(v.split(".")[0]) || 0;
+      if (c && c !== col.car) toast(`${n.name} takes its car from its ${ref.kind} (${v}): change the ${ref.kind} in its form to move it to ${carName}`, "warn", 6000);
+    }
+  }
+  /* Resize a car column (REQ-VEH-077): the cars on its right move with their components. */
+  resizeCar(d, x) {
+    const cols = this.model.cars, c = cols[d.i];
+    const min = d.x0 + this.W + 24;
+    const delta = Math.round((Math.max(min, x) - d.x1) / 4) * 4;
+    c.x1 = d.x1 + delta;
+    cols.forEach((o, k) => { if (k !== d.i && d.cols[k][0] >= d.x1 - 1) { o.x0 = d.cols[k][0] + delta; o.x1 = d.cols[k][1] + delta; } });
+    for (const [n, nx] of d.nodes) n.x = nx + delta;
+    d.moved = d.moved || delta !== 0;
+    this.render();
   }
   addAtCenter(type) {
     const r = this.svg.getBoundingClientRect();
@@ -226,7 +264,9 @@ class Diagram {
     if (cars.length && this.model.nodes.length) {
       const y0 = Math.min(...this.model.nodes.map((n) => n.y)) - 44, y1 = Math.max(...this.model.nodes.map((n) => n.y + this.hOf(n))) + 24;
       this.gBands.innerHTML = cars.map((c, i) => `<rect class="band${i % 2 ? " odd" : ""}${c.car ? "" : " nocar"}" x="${c.x0}" y="${y0}" width="${c.x1 - c.x0}" height="${y1 - y0}" rx="22"/>
-        <text class="band-t${c.car ? "" : " nocar"}" x="${c.x0 + 18}" y="${y0 + 26}">${esc(c.car ? c.name || "Car " + c.car : "No car — set the car of these components")}</text>`).join("")
+        <text class="band-t${c.car ? "" : " nocar"}" x="${c.x0 + 18}" y="${y0 + 26}">${esc(c.car ? c.name || "Car " + c.car : "No car — set the car of these components")}</text>
+        ${this.report ? "" : `<g class="car-grip" data-car-col="${i}"><title>Drag to make ${esc(c.car ? c.name || "Car " + c.car : "this column")} wider or narrower</title>
+          <rect class="hit" x="${c.x1 - 9}" y="${y0}" width="18" height="${y1 - y0}"/><rect class="knob" x="${c.x1 - 3}" y="${(y0 + y1) / 2 - 22}" width="6" height="44" rx="3"/></g>`}`).join("")
         + this.bogieBoxes();
     } else this.gBands.innerHTML = this.vertical ? this.bogieBoxes() : "";
     this.gNodes.innerHTML = this.model.nodes.map((n) => {
@@ -373,6 +413,14 @@ class Diagram {
     svg.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return;
       svg.focus({ preventScroll: true });
+      const grip = ev.target.closest(".car-grip");
+      if (grip && !this.report) {                        // REQ-VEH-077: resize a car column
+        const i = Number(grip.dataset.carCol), c = this.model.cars[i];
+        drag = { kind: "carw", i, x0: c.x0, x1: c.x1, moved: false, cols: this.model.cars.map((o) => [o.x0, o.x1]),
+          nodes: this.model.nodes.filter((n) => n.x + this.W / 2 >= c.x1).map((n) => [n, n.x]) };
+        svg.setPointerCapture(ev.pointerId);
+        return;
+      }
       const port = ev.target.closest(".port");
       const nodeEl = ev.target.closest(".node");
       const linkEl = ev.target.closest(".link");
@@ -397,6 +445,7 @@ class Diagram {
     svg.addEventListener("pointermove", (ev) => {
       if (!drag) return;
       const p = this.pt(ev);
+      if (drag.kind === "carw") { this.resizeCar(drag, p.x); return; }
       if (drag.kind === "move") {
         drag.n.x = Math.round((p.x - drag.dx) / 20) * 20;
         drag.n.y = Math.round((p.y - drag.dy) / 20) * 20;
@@ -416,7 +465,8 @@ class Diagram {
       const d = drag;
       drag = null;
       this.ghost.setAttribute("d", "");
-      if (d.kind === "move" && d.moved) { this.label(`move ${d.n.name}`); this.onChange(); }
+      if (d.kind === "move" && d.moved) { this.label(`move ${d.n.name}`); this.assignCar(d.n); this.render(); this.onChange(); }
+      if (d.kind === "carw" && d.moved) { this.label(`resize ${this.model.cars[d.i].name || "car"}`); this.onChange(); }
       if (d.kind === "pan" && !d.moved) this.select(null);
       if (d.kind === "wire") {
         const el = document.elementFromPoint(ev.clientX, ev.clientY);

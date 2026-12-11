@@ -104,6 +104,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   - Hover on table rows, short transitions, thin scroll bars, clearer focus on fields.
 
 ### Added
+- Power architecture: the cars can be resized by dragging the handle on their right edge, and a component dropped or moved into a car takes that car (REQ-VEH-077, REQ-VEH-078).
 - **Windows installer** (REQ-GEN-077): every build also gives `simtool-<version>-setup.exe`, which installs simtool
   for the current user without administrator rights, with Start menu and desktop shortcuts and an uninstaller in
   Settings → Apps; running the setup of a newer version updates it in place and keeps the user folder. The release
