@@ -348,7 +348,51 @@ const T3D = (() => {
     const catcher = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.16 }));
     catcher.rotation.x = -Math.PI / 2; catcher.position.y = 0.01; catcher.receiveShadow = true; scene.add(catcher);
     const track = makeTrack(K, 260); scene.add(track.g);
-    return { scene, floor, track };
+    return { scene, floor, track, catcher };
+  }
+
+  /* A track that follows the elevation of the route (REQ-PERF-085): short segments of rails, ballast, third rail
+     and contact wire placed and tilted at each frame; sleepers on the profile. update(x, h): h(X) = height (m) of the
+     track at the route position X relative to the train at x. */
+  function makeProfTrack(K, len, wire, third) {
+    const { THREE, M } = K, g = new THREE.Group(), SEG = 4, N = Math.round(len / SEG), segs = [];
+    const railG = new THREE.BoxGeometry(SEG + 0.05, 0.16, 0.08), balG = new THREE.BoxGeometry(SEG + 0.05, 0.1, 3.4);
+    const thG = new THREE.BoxGeometry(SEG + 0.05, 0.12, 0.14), wG = new THREE.BoxGeometry(SEG + 0.05, 0.03, 0.03);
+    for (let k = 0; k < N; k++) {
+      const s = new THREE.Group(); s.userData.x = -len / 2 + (k + 0.5) * SEG;
+      for (const z of [-0.75, 0.75]) { const r = new THREE.Mesh(railG, M.rail); r.position.set(0, 0.08, z); r.receiveShadow = true; s.add(r); }
+      const b = new THREE.Mesh(balG, M.ballast); b.position.y = -0.04; b.receiveShadow = true; s.add(b);
+      if (third) { const th = new THREE.Mesh(thG, M.rail); th.position.set(0, 0.16, 1.55); s.add(th); }
+      if (wire) for (const y of [6.0, 6.9]) { const w = new THREE.Mesh(wG, M.wire); w.position.y = y; s.add(w); }
+      g.add(s); segs.push(s);
+    }
+    const SL = 0.65, NS = Math.floor(len / SL);
+    const sl = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 0.1, 2.5), M.sleeper, NS); sl.receiveShadow = true; sl.frustumCulled = false; g.add(sl);
+    const tmp = new THREE.Object3D();
+    function update(x, h) {
+      for (const s of segs) {
+        const a = h(s.userData.x - SEG / 2), b = h(s.userData.x + SEG / 2);
+        s.position.set(s.userData.x, (a + b) / 2, 0); s.rotation.z = Math.atan2(b - a, SEG);
+      }
+      const off = ((x % SL) + SL) % SL;
+      for (let i = 0; i < NS; i++) {
+        const xs = -len / 2 + i * SL - off, a = h(xs - 0.5), b = h(xs + 0.5);
+        tmp.position.set(xs, (a + b) / 2 + 0.02, 0); tmp.rotation.z = Math.atan2(b - a, 1); tmp.updateMatrix(); sl.setMatrixAt(i, tmp.matrix);
+      }
+      sl.instanceMatrix.needsUpdate = true;
+    }
+    return { g, update };
+  }
+
+  /* A sign with a name (stations of the playback). */
+  function signMesh(THREE, text) {
+    const c = document.createElement("canvas"); c.width = 512; c.height = 96;
+    const g = c.getContext("2d");
+    g.fillStyle = "#0B3F75"; g.fillRect(0, 0, 512, 96); g.fillStyle = "#fff"; g.font = "600 44px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    let fs = 44; while (g.measureText(text).width > 480 && fs > 20) { fs -= 2; g.font = `600 ${fs}px sans-serif`; }
+    g.fillText(text, 256, 50);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.2), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide }));
   }
   function makeTrack(K, len) {
     const { THREE, M } = K, g = new THREE.Group();
@@ -634,15 +678,36 @@ const T3D = (() => {
       const a = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.6), M.wire); a.position.set(0, 6.0, -1.7); g.add(a); world.add(g); masts.push(g);
     }
     const hasLine = T.pantos.length > 0;
-    if (hasLine) {
-      const c1 = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.03, 0.03), M.wire); c1.position.set(0, 6.0, 0); world.add(c1);
-      const c2 = new THREE.Mesh(new THREE.BoxGeometry(LEN, 0.03, 0.03), M.wire); c2.position.set(0, 6.9, 0); world.add(c2);
-    } else masts.forEach((m) => { m.visible = false; });
+    if (!hasLine) masts.forEach((m) => { m.visible = false; });
+    // REQ-PERF-085: the track follows the elevation of the route (gradients of the case), scaled by S.vscale
+    st.track.g.visible = false; st.catcher.visible = false;
+    const ptrack = makeProfTrack(K, LEN, hasLine, !!V.sp.shoes); st.scene.add(ptrack.g);
+    const prof = data.profile || { x: [0, 1], z: [0, 0] };
+    const zAt = (X) => {
+      const xs = prof.x; if (X <= xs[0]) return prof.z[0]; if (X >= xs.at(-1)) return prof.z.at(-1);
+      let lo = 0, hi = xs.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= X) lo = m; else hi = m; }
+      return prof.z[lo] + (prof.z[hi] - prof.z[lo]) * (X - xs[lo]) / Math.max(1e-9, xs[hi] - xs[lo]);
+    };
+    let xNow = run.x[0] || 0;
+    const h = (rel) => (zAt(xNow + rel) - zAt(xNow)) * (V.pb ? V.pb.vscale : 1);
+    const tilt = (o, rel, half = 3) => { const a = h(rel - half), b = h(rel + half); o.position.y = (a + b) / 2; o.rotation.z = Math.atan2(b - a, 2 * half); };
+    const platL = Math.max(60, T.total + 30);
     const plat = K.std(0xCDD2D9, { roughness: 0.9 }), platforms = (data.stops || []).map((s) => {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(170, 1.0, 4), plat); p.position.set(0, 0.5, 3.9); p.receiveShadow = true; p.castShadow = true; p.userData.at = s.x;
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(170, 0.04, 0.35), M.accent); edge.position.set(0, 0.52, -1.8); p.add(edge);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(40, 0.15, 3.2), K.std(0xffffff)); roof.position.set(0, 3.4, 0.2); roof.castShadow = true; p.add(roof);
-      world.add(p); return p;
+      const p = new THREE.Group(); p.userData.at = s.x; world.add(p);
+      if (s.type && s.type !== "station") {                  // traffic light, crossing…: a signal by the track
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.18), M.wire); pole.position.set(T.total / 2 + 4, 2.1, 2.3); p.add(pole);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.4), M.dark); head.position.set(T.total / 2 + 4, 4.4, 2.3); p.add(head);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), new THREE.MeshBasicMaterial({ color: 0xFF3B30, toneMapped: false })); lamp.position.set(T.total / 2 + 4, 4.65, 2.52); p.add(lamp);
+        return p;
+      }
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(platL, 1.0, 4), plat); deck.position.set(0, 0.5, 3.9); deck.receiveShadow = true; deck.castShadow = true; p.add(deck);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(platL, 0.04, 0.35), M.accent); edge.position.set(0, 1.02, 2.1); p.add(edge);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(Math.min(40, platL * 0.6), 0.15, 3.2), K.std(0xffffff)); roof.position.set(0, 3.9, 4.1); roof.castShadow = true; p.add(roof);
+      for (const px of [-platL * 0.3, platL * 0.3]) {
+        const sign = signMesh(THREE, s.name || "Station"); sign.position.set(px, 3.0, 5.85); p.add(sign);
+        for (const dx of [-2.9, 2.9]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.0, 0.1), M.wire); post.position.set(px + dx, 1.9, 5.85); p.add(post); }
+      }
+      return p;
     });
     T.pantos.forEach((p) => setPanto(THREE, p.p, 1));
     // energy flow: particles from the pantograph (or the battery box) to the motors of each motored bogie
@@ -669,10 +734,10 @@ const T3D = (() => {
     let ghost = null, track2 = null, cmp = data.compare;
     if (cmp) {
       ghost = T.train.clone(true); ghost.position.z = -5.4; st.scene.add(ghost);
-      track2 = makeTrack(K, LEN); track2.g.position.z = -5.4; st.scene.add(track2.g);
+      track2 = makeProfTrack(K, LEN, false, false); track2.g.position.z = -5.4; st.scene.add(track2.g);
     }
     const Pmax = Math.max(1, ...run.P.map((p) => Math.abs(p)));
-    const S = { t: 0, i: 0, speed: 10, playing: true, flow: true, colour: data.temps ? "temp" : "load", lastX: run.x[0] || 0 };
+    const S = { t: 0, i: 0, speed: 10, playing: true, flow: true, colour: data.temps ? "temp" : "load", lastX: run.x[0] || 0, vscale: data.vscale || 5 };
     V.pb = S;
     const at = (r, t) => { let lo = 0, hi = r.t.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r.t[m] <= t) lo = m; else hi = m; } return lo; };
     function heatColor(u) { const c = new THREE.Color(), a = new THREE.Color(0x1A5FA8), m = new THREE.Color(0xF0A020), r = new THREE.Color(0xD92D20); u = Math.min(1, Math.max(0, u)); return u < 0.5 ? c.lerpColors(a, m, u * 2) : c.lerpColors(m, r, (u - 0.5) * 2); }
@@ -692,9 +757,14 @@ const T3D = (() => {
       const x = run.x[i], v = run.v[i], P = run.P[i];
       const dx = x - S.lastX; S.lastX = x;
       T.spin.forEach((s) => { s.ax.rotation.z -= dx / s.wr; });
-      st.track.place(x);
-      masts.forEach((m, k) => { m.position.x = ((((k * MAST - x) % (NM * MAST)) + NM * MAST * 2) % (NM * MAST)) - (NM * MAST) / 2; });
-      platforms.forEach((p) => { p.position.x = p.userData.at - x + 20; p.visible = Math.abs(p.position.x) < 300; });
+      xNow = x;
+      ptrack.update(x, h);
+      if (track2) track2.update(x, h);
+      masts.forEach((m, k) => { m.position.x = ((((k * MAST - x) % (NM * MAST)) + NM * MAST * 2) % (NM * MAST)) - (NM * MAST) / 2; m.position.y = h(m.position.x); });
+      platforms.forEach((p) => { p.position.x = p.userData.at - x; p.visible = Math.abs(p.position.x) < 300; if (p.visible) tilt(p, p.position.x, 20); });
+      // each car and bogie sits on the track and tilts with it
+      T.cars.forEach((c) => tilt(c.grp, c.x0, Math.max(2, c.car.len / 2 - 2)));
+      T.bogies.forEach((b) => tilt(b.g, b.x0, 1.5));
       const u = Math.abs(P) / Pmax, regen = P < -1;
       let col = null;
       if (S.colour === "temp" && data.temps) {
@@ -720,12 +790,13 @@ const T3D = (() => {
           const d = q * fp.L; let j = 1; while (j < fp.acc.length - 1 && fp.acc[j] < d) j++;
           const a = fp.P[j - 1].p, b = fp.P[j].p, f = fp.P[j].j ? 1 : (d - fp.acc[j - 1]) / Math.max(1e-6, fp.acc[j] - fp.acc[j - 1]);
           tmpV.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
+          tmpV.y += h(tmpV.x);
           const sc = 0.7 + 0.5 * Math.sin(k * 1.7 + tt * 6) ** 2; tmpM.makeScale(sc, sc, sc).setPosition(tmpV); flow.setMatrixAt(k, tmpM);
         }
         flow.instanceMatrix.needsUpdate = true;
       }
       let xb = null;
-      if (ghost) { const jb = at(cmp.run, S.t); xb = cmp.run.x[jb]; ghost.position.x = xb - x; track2.place(x); S.cmp = { dx: x - xb, i: jb }; }
+      if (ghost) { const jb = at(cmp.run, S.t); xb = cmp.run.x[jb]; ghost.position.x = xb - x; tilt(ghost, xb - x, L0 / 2); S.cmp = { dx: x - xb, i: jb }; }
       V.placeExtra = () => {
         const w = V.el.clientWidth;
         tags.forEach(({ d, b }) => {
@@ -733,14 +804,14 @@ const T3D = (() => {
           d.hidden = !show; if (!show) return;
           d.textContent = b.B.off ? "isolated" : S.colour === "temp" && data.temps ? `${Math.round(S.temp)} °C` : `${Math.round(u * 100)} %`;
           if (!b.B.off) d.style.background = "#" + (col || new THREE.Color(regen ? C.ok : C.motor)).getHexString();
-          const [px, py, vis] = V.project(b.g.position.x, T.wr + 1.0, 1.6); d.style.left = px + "px"; d.style.top = py + "px"; d.hidden = !vis || px < 0 || px > w;
+          const [px, py, vis] = V.project(b.g.position.x, b.g.position.y + T.wr + 1.0, 1.6); d.style.left = px + "px"; d.style.top = py + "px"; d.hidden = !vis || px < 0 || px > w;
         });
         if (ab.length) {
           let p = V.project(L0 / 2 - 6, T.yt + 2.2, 0); ab[0].style.left = p[0] + "px"; ab[0].style.top = p[1] + "px";
-          p = V.project(xb - x + L0 / 2 - 6, T.yt + 2.2, -5.4); ab[1].style.left = p[0] + "px"; ab[1].style.top = p[1] + "px";
+          p = V.project(xb - x + L0 / 2 - 6, h(xb - x + L0 / 2 - 6) + T.yt + 2.2, -5.4); ab[1].style.left = p[0] + "px"; ab[1].style.top = p[1] + "px";
         }
       };
-      if (!S.playing) S.t = S.t; // keep
+      S.z = zAt(x);
       if (data.onFrame) data.onFrame(S, { x, v, P, i });
       return true;
     };

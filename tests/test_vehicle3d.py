@@ -205,3 +205,15 @@ def test_every_type_has_a_3d_shape_and_a_name_in_the_client():
     js = (STATIC / "js" / "train3d.js").read_text(encoding="utf-8")
     for key in vtypes.TYPES:
         assert f'"{key}"' in js, key
+
+
+def test_playback_has_the_gradients_and_the_stops_of_the_route():
+    """REQ-PERF-085: the case detail carries the gradient along the run and each stop with its time, name and type."""
+    p = api.load_example("example_project.yaml")["project"]
+    d = api.perf_case(p, p["performance"]["cases"][0]["id"])["detail"]
+    s = d["series"]
+    assert len(s["grad"]) == len(s["x"]) and d["labels"]["grad"]["unit"] == "‰"
+    assert any(g > 0 for g in s["grad"]) and any(g < 0 for g in s["grad"])
+    assert all(len(st) >= 3 and isinstance(st[1], str) for st in d["stops"])
+    js = (STATIC / "js" / "vehicle3d.js").read_text(encoding="utf-8")
+    assert "profile: { x: run.x, z: run.z }" in js and 'id="pbVs"' in js

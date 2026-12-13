@@ -217,7 +217,9 @@ const PB = { el: null, view: null, key: null, state: null };
 function pbRun(d) {
   const s = d.series, line = d.case.line !== false;
   const P = (line ? s.P_line : s.P_sources || s.P_line).map((x) => Number(x) || 0);
-  return { t: s.t, x: s.x.map((k) => k * 1000), v: s.v, vlim: s.vlim, P, E: s.E, Ft: s.F_trac, Fe: s.F_el, Ff: s.F_fric, line };
+  const x = s.x.map((k) => k * 1000), g = (s.grad || []).map((k) => Number(k) || 0), z = [0];
+  for (let i = 1; i < x.length; i++) z.push(z[i - 1] + (g[i - 1] || 0) / 1000 * (x[i] - x[i - 1]));   // REQ-PERF-085: elevation
+  return { t: s.t, x, v: s.v, vlim: s.vlim, P, E: s.E, Ft: s.F_trac, Fe: s.F_el, Ff: s.F_fric, line, grad: g, z };
 }
 function pbTemps(caseId) {
   const th = S.cache["thermal.run"], det = th && !th.stale && th.data && th.data.detail;
@@ -226,7 +228,8 @@ function pbTemps(caseId) {
 }
 function perfPlaybackHtml(r) {
   const d = r.detail, ok = r.cases.filter((c) => !c.error && c.id !== d.case.id);
-  const temps = pbTemps(d.case.id), u = S.ui.pb || (S.ui.pb = { speed: 10, flow: true, colour: "load", cmp: "" });
+  const temps = pbTemps(d.case.id), u = S.ui.pb || (S.ui.pb = { speed: 10, flow: true, colour: "load", cmp: "", vscale: 5 });
+  if (!u.vscale) u.vscale = 5;
   if (!T3D.supported()) return `<div class="card"><div class="card-head"><span class="card-title">3D playback</span></div><div class="t3d-none">3D is not available on this computer (no WebGL).</div></div>`;
   return `<div class="card" id="pbCard"><div class="card-head"><span class="card-title">3D playback</span>${helpBtn("The train of this project runs the case from its results: wheels at the speed, pantograph up, masts and stations passing. Particles show the energy: from the line to the motors in traction (blue), back to the line when braking electrically (green). Motors are coloured by their load, or by the winding temperature when Thermal has been run for this case. Motors out of traction in the mode of the case are shown «isolated». «Compare with» runs another case on the next track. Nothing is calculated here.")}<span class="muted">${esc(d.case.mode)}${d.case.n_motors_traction < d.case.n_motors ? ` · ${d.case.n_motors - d.case.n_motors_traction} motors isolated` : ""}</span></div>
     <div class="card-body">
@@ -234,6 +237,7 @@ function perfPlaybackHtml(r) {
       <span class="seg">${[5, 10, 30].map((k) => `<button type="button" data-pbs="${k}" class="${u.speed === k ? "on" : ""}">×${k}</button>`).join("")}</span>
       <label><input type="checkbox" id="pbFlow" ${u.flow ? "checked" : ""}> Energy flow</label>
       <label>Motors <select id="pbCol"><option value="load">by load</option><option value="temp" ${temps ? "" : "disabled"} ${temps && u.colour === "temp" ? "selected" : ""}>by winding temperature${temps ? "" : " (run Thermal for this case)"}</option></select></label>
+      <label>Vertical scale <select id="pbVs">${[1, 5, 10].map((k) => `<option value="${k}" ${u.vscale === k ? "selected" : ""}>×${k}${k === 1 ? " (true)" : ""}</option>`).join("")}</select></label>
       <label>Compare with <select id="pbCmp"><option value="">—</option>${ok.map((c) => `<option value="${esc(c.id)}" ${u.cmp === c.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select></label>
       <span class="grow"></span><span class="muted" id="pbCmpTxt"></span></div>
       <div id="pbBox"></div>
@@ -266,8 +270,9 @@ function perfPlaybackBind(r) {
     PB.key = key;
     await PB.view.setSpec(T3D.spec(info, S.project.vehicle, { mode: pc.mode || "" }));
     const run = pbRun(d);
-    const stops = (d.stops || []).map((st) => ({ x: pbAt(run.t, run.x, st[0]), name: st[1] }));
-    PB.state = T3D.playback(PB.view, { run, stops, temps, compare: cmp, label: d.case.id, onFrame: (S2, now) => pbFrame(d, run, cmp, S2, now) });
+    const stops = (d.stops || []).map((st) => ({ x: pbAt(run.t, run.x, st[0]), name: st[1], type: st[2] }));
+    PB.stops = stops;
+    PB.state = T3D.playback(PB.view, { run, stops, temps, profile: { x: run.x, z: run.z }, vscale: S.ui.pb.vscale, compare: cmp, label: d.case.id, onFrame: (S2, now) => pbFrame(d, run, cmp, S2, now) });
     pbWire(d, cmp);
   };
   mount();
@@ -276,7 +281,8 @@ function pbAt(ts, ys, t) { let i = 0; while (i < ts.length - 1 && ts[i + 1] <= t
 function pbWire(d, cmp) {
   const st = PB.state, u = S.ui.pb;
   if (!st) return;
-  st.speed = u.speed; st.flow = u.flow; st.colour = u.colour;
+  st.speed = u.speed; st.flow = u.flow; st.colour = u.colour; st.vscale = u.vscale;
+  $("pbVs").onchange = () => { u.vscale = st.vscale = Number($("pbVs").value); };
   $("pbPlay").textContent = st.playing ? "Pause" : "Play";
   $("pbPlay").onclick = () => { st.playing = !st.playing; $("pbPlay").textContent = st.playing ? "Pause" : "Play"; };
   document.querySelectorAll("[data-pbs]").forEach((b) => b.onclick = () => { u.speed = st.speed = Number(b.dataset.pbs); document.querySelectorAll("[data-pbs]").forEach((x) => x.classList.toggle("on", x === b)); });
@@ -301,6 +307,7 @@ function pbFrame(d, run, cmp, st, now) {
   const phase = v < 0.5 ? "Stopped" : ft > 0.5 ? "Traction" : fe < -0.5 ? "Braking, regenerating" : ff > 0.5 ? "Braking, friction" : "Coasting";
   hud.innerHTML = `<div><span>Speed</span><b>${fmt(v, 0)} km/h</b></div><div><span>Phase</span><b style="font-family:inherit;font-size:13.5px">${phase}</b></div>
     <div><span>Distance · time</span><b>${fmt(run.x[i] / 1000, 2)} km · ${mmss(run.t[i])}</b></div><div><span>${run.line ? "Line power" : "Power of the sources"}</span><b>${fmt(now.P, 0)} kW</b></div>
+    <div><span>Gradient · elevation</span><b>${(run.grad[i] || 0) > 0 ? "+" : ""}${fmt(run.grad[i] || 0, 1)} ‰ · ${fmt(run.z[i], 1)} m</b></div>
     <div><span>${st.colour === "temp" && st.temp != null ? "Winding" : "Net energy"}</span><b>${st.colour === "temp" && st.temp != null ? fmt(st.temp, 0) + " °C" : fmt(run.E[i], 1) + " kWh"}</b></div>`;
   if (cmp && st.cmp && $("pbCmpTxt")) {
     const dx = st.cmp.dx;
@@ -318,9 +325,21 @@ function pbChart(run, cmp, i, st) {
   const X = run.x.at(-1) || 1, V = Math.max(10, ...run.vlim, ...run.v) * 1.08, L = 40, B = 16;
   const px = (x) => L + (x / X) * (W - L - 10), py = (v) => H - B - (v / V) * (H - B - 6);
   g.font = "10px sans-serif"; g.fillStyle = "#57606A";
-  g.fillText("km/h", 4, 12); g.fillText(`${fmt(X / 1000, 1)} km`, W - 44, H - 3); g.fillText(String(Math.round(V)), 8, 26);
+  g.fillText("km/h", 4, 12); g.fillText(`${fmt(X / 1000, 1)} km`, W - 44, 12); g.fillText(String(Math.round(V)), 8, 26);
   g.strokeStyle = "#E1E5EA"; g.beginPath(); g.moveTo(L, H - B); g.lineTo(W - 10, H - B); g.stroke();
   const line = (xs, ys, col, dash, w) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = w; g.beginPath(); xs.forEach((x, k) => (k ? g.lineTo(px(x), py(ys[k])) : g.moveTo(px(x), py(ys[k])))); g.stroke(); g.setLineDash([]); };
+  // REQ-PERF-085: elevation profile at the bottom, stops marked by name
+  const zmin = Math.min(...run.z), zmax = Math.max(...run.z), zr = Math.max(1, zmax - zmin), pz = (z) => H - B - 2 - ((z - zmin) / zr) * (H - B) * 0.32;
+  g.fillStyle = "rgba(140,149,159,.18)"; g.beginPath(); g.moveTo(px(run.x[0]), H - B);
+  for (let k = 0; k < run.x.length; k += Math.max(1, Math.floor(run.x.length / 600))) g.lineTo(px(run.x[k]), pz(run.z[k]));
+  g.lineTo(px(run.x.at(-1)), pz(run.z.at(-1))); g.lineTo(px(run.x.at(-1)), H - B); g.closePath(); g.fill();
+  g.fillStyle = "#57606A"; g.fillText(`elevation ${fmt(zmin, 0)}…${fmt(zmax, 0)} m`, L + 4, H - B - 4);
+  let lastLab = -1e9;
+  (PB.stops || []).forEach((s) => {
+    const sx = px(s.x), stn = !s.type || s.type === "station";
+    g.strokeStyle = stn ? "#0B3F75" : "#D92D20"; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(sx, H - B); g.lineTo(sx, H - B - 7); g.stroke(); g.globalAlpha = 1;
+    if (stn && sx - lastLab > 70) { g.fillStyle = "#3B4250"; g.textAlign = "center"; g.fillText(s.name, Math.min(W - 40, Math.max(L + 20, sx)), H - 3); g.textAlign = "start"; lastLab = sx; }
+  });
   line(run.x, run.vlim, "#8C959F", [5, 4], 1.2);
   if (cmp) line(cmp.run.x, cmp.run.v, "#6B7380", [3, 3], 1.4);
   line(run.x, run.v, getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#0B3F75", null, 1.8);
