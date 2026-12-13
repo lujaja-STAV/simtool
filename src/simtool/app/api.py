@@ -101,7 +101,7 @@ def _fig(fid, group, title, fig):
 MODULES = [
     {"id": "vehicle", "name": "Vehicle and power architecture", "status": "available"},
     {"id": "performance", "name": "Performance and route simulation", "status": "available"},
-    {"id": "thermal", "name": "Thermal validation", "status": "available (traction motor, traction battery)"},
+    {"id": "thermal", "name": "Thermal validation (part of Performance)", "status": "available"},
     {"id": "harmonics", "name": "Harmonics, network and EMC", "status": "available"},
     {"id": "auxiliaries", "name": "Auxiliary balance", "status": "available"},
     {"id": "battery", "name": "Battery balance", "status": "on hold"},

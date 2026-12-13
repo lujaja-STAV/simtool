@@ -18,9 +18,7 @@ page("perf.static", {
     el.innerHTML = pageHead("Static requirements", "Validation without a route: accelerations, times, balancing speeds and electric brake, in any mode",
       `<button type="button" class="btn" id="psAdd">Add requirement</button><button type="button" class="btn" id="psExport">Export Excel</button>
        <button type="button" class="btn primary" id="psEval">Evaluate</button>`) + `<div class="card"><div class="table-wrap"><table class="table edit" id="psTable"></table></div></div>
-      <p class="hint">Click a requirement to edit it; the «?» next to each field explains it. Adhesion and the running resistance of towed loads: Vehicle → Axles and masses.</p>
-      <h2 style="margin:22px 0 8px">Stopping distances by mode</h2><div id="sdBox"></div>
-      <h2 style="margin:22px 0 8px">Effort curves</h2><div id="pcBox"></div>`;
+      <p class="hint">Click a requirement to edit it; the «?» next to each field explains it. Adhesion and the running resistance of towed loads: Vehicle → Axles and masses.</p>`;
     $("psAdd").onclick = () => {
       const reqs = S.project.performance.requirements;
       reqs.push({ id: `P-${String(reqs.length + 1).padStart(2, "0")}`, type: "acc_initial", name: "New requirement", limit: 1.0,
@@ -35,8 +33,20 @@ page("perf.static", {
     $("psExport").onclick = perfExcel;
     perfStaticTable();
     perfStaticEval();
-    perfStoppingBox();
+  },
+});
+
+/* Sub-tabs of Static requirements (REQ-PERF-087) */
+page("perf.curves", {
+  render(el) {
+    el.innerHTML = pageHead("Effort curves", "Tractive and braking efforts of the train and accelerations of one vehicle, for a load case and a mode") + '<div id="pcBox"></div>';
     perfCurvesBox();
+  },
+});
+page("perf.stopping", {
+  render(el) {
+    el.innerHTML = pageHead("Stopping distances", "Stopping distance of every mode from each speed (EN 14531-1)") + '<div id="sdBox"></div>';
+    perfStoppingBox();
   },
 });
 
@@ -417,9 +427,10 @@ page("perf.cases", {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
         <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label>
           <label class="field cs-ident-notes"><span>Notes ${helpBtn("Why this case exists, where its data come from (document, customer, date…). Shown on hover in the table and listed in the PDF report and the Excel export.")}</span><textarea data-cs="${S.ui.csSel}|notes" rows="2" class="ui" placeholder="e.g. Worst case asked by the customer, meeting of 3 Dec">${esc(sel.notes || "")}</textarea></label></div>
-        <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset><legend>${esc(g)}</legend>${ks.map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}</fieldset>`).join("")}</div>
+        <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset${g === "Thermal" ? ' id="csThermal"' : ""}><legend>${esc(g)}</legend>${ks.map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}${g === "Thermal" ? thCaseFields(sel.id) : ""}</fieldset>`).join("")}</div>
         <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
+    if (sel && $("csThermal")) thCaseBind($("csThermal"), sel.id);      // REQ-PERF-089
     el.querySelectorAll("[data-csrow]").forEach((r) => {
       const pick = () => { S.ui.csSel = Number(r.dataset.csrow); refresh(); const d = $("csDetail"); if (d) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
       r.addEventListener("click", (ev) => { if (!ev.target.closest("input,select,button")) pick(); });
@@ -439,6 +450,7 @@ page("perf.cases", {
       if (k === "id") {
         const v = inp.value.trim();
         if (!v || cs.some((x) => x !== c && x.id === v)) { toast("Empty or repeated id", true); inp.value = c.id; return; }
+        thCaseRename(c.id, v);
         c.id = v;
       } else if (k === "notes") {                                    // REQ-PERF-070: a note does not change the results
         if (inp.value.trim()) c.notes = inp.value; else delete c.notes;
@@ -469,6 +481,7 @@ page("perf.cases", {
       while (cs.some((x) => x.id === `C-${String(n).padStart(2, "0")}`)) n++;
       c.id = `C-${String(n).padStart(2, "0")}`;
       c.name = (c.name || "") + " (copy)";
+      thCaseCopy(cs[i].id, c.id);
       cs.splice(i + 1, 0, c);
       S.ui.csSel = i + 1;
       markDirty("perf");
@@ -514,33 +527,98 @@ async function perfSelect(id) {
 }
 
 /* ================================================================== results (REQ-PERF-022) */
+/* ================================================================== results, inside Simulations (REQ-PERF-087)
+   Summary · Case analysis · Compare · Report: one page each, the same results of the last run. */
+const PR_RUN_BTN = '<button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>';
+function perfResultsBind(el) {
+  $("prRun").onclick = async () => { if (await perfRun(S.ui.prFocus)) refresh(); };
+  el.addEventListener("click", async (ev) => {
+    if (ev.target.dataset.recalc === "perf.results") { if (await perfRun(S.ui.prFocus)) refresh(); }
+  });
+}
+
 page("perf.results", {
   render(el) {
     const c = S.cache["perf.results"];
-    const pdf = S.ui.pdf || (S.ui.pdf = { ids: null, diagram: true, thermal: true });
-    el.innerHTML = pageHead("Simulation results", "Summary of all the cases; choose a case to analyse it",
+    el.innerHTML = pageHead("Summary", "All the simulation cases at a glance; click a case to analyse it",
       `<button type="button" class="btn" id="prXlsx">Export summary (Excel)</button><button type="button" class="btn" id="prAll" title="Every numerical result of every case versus time, one sheet per case (REQ-PERF-049)">Export results (Excel)</button>
-       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button><button type="button" class="btn" id="prPdfOpts" title="Preview the PDF as a draft or generate a new revision">Report (PDF)…</button><button type="button" class="btn" id="prPptx" title="A short PowerPoint for a meeting: key results, static requirements and the main plots (REQ-PERF-073)">PowerPoint…</button><button type="button" class="btn" id="prCmpBtn" title="Cases side by side, or the results now against a stored revision (REQ-PERF-071)">Compare…</button>
-       <button type="button" class="btn primary" id="prRun" title="Shortcut: Ctrl+Enter">Run all cases</button>`) + staleBanner("perf.results", "Run again") + `
-      ${perfRevisionsHtml()}
-      <div id="prPdf" class="card" hidden><div class="card-head"><span class="card-title">Simulation report (PDF) · new revision</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
-        <div class="label">Cases in the report</div><div class="chips-check">${perfActive().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
-        <label class="check"><input type="checkbox" id="prPdfDiag" ${pdf.diagram !== false ? "checked" : ""}> Power architecture diagram ${helpBtn("The diagram of the vehicle as drawn in Vehicle → Power architecture, on its own landscape page after the overview, with the full names of the components.")}</label>
-        <label class="check"><input type="checkbox" id="prPdfTherm" ${pdf.thermal !== false ? "checked" : ""}> Thermal validation of the traction motor ${helpBtn("Motor temperatures of every case (settings of Thermal → Simulations), when the motor has loss data.")}</label>
-        <p class="hint">Every report is a new revision (--, A0, B0…), stored (with the motor cycles and full results if you choose them) in the folder «&lt;project&gt;_revisions» next to the project file (in the browser, in the user folder: report_revisions).</p>
-        <div class="row"><button type="button" class="btn" id="prPdfPrev" title="The same PDF marked DRAFT, opened here; nothing is stored">Preview</button><button type="button" class="btn primary" id="prPdf2">Generate revision…</button></div></div></div>
-      <div id="prCmp"></div>
-      <div id="prOut">${c ? perfResultsHtml(c.data) : '<p class="empty">Run the cases to see the results.</p>'}</div>`;
-    $("prRun").onclick = async () => { if (await perfRun(S.ui.prFocus)) refresh(); };
-    el.addEventListener("click", async (ev) => {
-      if (ev.target.dataset.recalc === "perf.results") { if (await perfRun(S.ui.prFocus)) refresh(); }
+       <button type="button" class="btn" id="prCyc" title="Time, speed and torque of one motor for every case (REQ-PERF-047)">Export motor cycles</button>
+       <button type="button" class="btn" id="prTemp" title="Maximum motor and battery temperatures of every case (REQ-PERF-090)">Temperatures of all cases</button>${PR_RUN_BTN}`)
+      + staleBanner("perf.results", "Run again") + `<div id="prOut">${c ? perfSummaryHtml(c.data) + perfProfileHtml(c.data) : '<p class="empty">Run the cases to see the results.</p>'}</div>`;
+    perfResultsBind(el);
+    el.addEventListener("click", (ev) => {
       const row = ev.target.closest("[data-prfocus]");
-      if (row) perfSelect(row.dataset.prfocus);
+      if (row) { S.ui.prFocus = row.dataset.prfocus; go("perf.case"); }
     });
     $("prXlsx").onclick = perfExcel;
-    $("prCmpBtn").onclick = () => { if (S.ui.cmp) { S.ui.cmp = null; perfCompareDraw(); } else perfCompareOpen(); };
-    if (S.ui.cmp) perfCompareDraw();
-    $("prPdfOpts").onclick = () => { $("prPdf").hidden = !$("prPdf").hidden; };
+    $("prCyc").onclick = () => perfExportTraced("cycles");
+    $("prAll").onclick = () => perfExportTraced("results");
+    $("prTemp").onclick = () => perfTempAll();
+    el.querySelectorAll("[data-tempxlsx]").forEach((b) => b.onclick = perfTempExcel);
+    if (c) perfProfileBind();
+  },
+});
+
+function perfSummaryHtml(r) {
+  const ok = r.cases.filter((c) => !c.error);
+  const f = ok.find((c) => c.id === (S.ui.prFocus || r.focus)) || ok[0];
+  const th = perfTempRows();
+  let h = `<div class="card"><div class="card-head primary"><span class="card-title">Summary of all cases</span><span class="muted">${ok.length} of ${r.cases.length} run without errors · click a row to analyse it</span>${th.check ? `<span class="muted">· ${esc(th.check)}</span>` : ""}</div><div class="table-wrap"><table class="table">
+    <thead><tr><th>Case</th><th>Route</th><th>Load</th><th>Mode</th><th>Source</th><th class="num">Running time</th><th class="num">Total time</th><th class="num">Commercial speed</th>
+      <th class="num">Timetable</th><th class="num">Net energy (kWh)</th><th class="num">kWh/km</th><th class="num">Regenerated</th><th class="num">Friction</th><th class="num">I max (A)</th><th class="num">RMS effort (kN)</th>${perfTempHeads(th)}</tr></thead><tbody>
+    ${r.cases.map((c) => c.error ? `<tr><td><b>${esc(c.id)}</b> ${esc(c.name || "")}</td><td colspan="${14 + (th.motor ? 2 : 0) + (th.battery ? 1 : 0)}" class="bad-text">${esc(c.error)}</td></tr>`
+      : `<tr class="click ${f && c.id === f.id ? "sel" : ""}" data-prfocus="${esc(c.id)}"><td class="nowrap"><b>${esc(c.id)}</b> <span class="ell muted" title="${esc(c.name || "")}">${esc(c.name || "")}</span></td><td class="nowrap">${esc(c.track_name)}</td><td>${esc(c.load)}</td><td><span class="ell" style="max-width:150px" title="${esc(c.mode)}">${esc(c.mode)}</span></td>
+        <td class="nowrap" title="${esc(c.power_source_label || "")}">${esc((c.power_source_label || "Hybrid").replace(/ \(.*\)$/, ""))}</td>
+        <td class="num">${mmss(c.time_running_s)}</td><td class="num">${mmss(c.time_total_s)}</td><td class="num">${fmt(c.v_commercial_kmh, 1)} km/h</td>
+        <td class="num">${c.scheduled_sections ? (c.late_sections ? `<span class="tag bad">${c.late_sections} late · +${fmt(c.max_delay_s, 0)} s</span>` : '<span class="tag ok">on time</span>') : "—"}</td>
+        <td class="num">${fmt(c.E_line_net_kWh, 1)}</td><td class="num">${fmt(c.kWh_per_km, 2)}</td><td class="num">${fmt(c.E_regenerated_kWh, 1)}</td><td class="num">${fmt(c.E_friction_kWh, 1)}</td>
+        <td class="num">${fmt(c.I_line_max_A, 0)}</td><td class="num">${fmt(c.F_rms_kN, 1)}</td>${perfTempCells(th, c.id)}</tr>`).join("")}</tbody></table></div>
+    ${th.motor ? '<div class="card-foot"><button type="button" class="btn small" data-tempxlsx>Export the temperatures (Excel)</button></div>' : ""}</div>`;
+  return h;
+}
+
+page("perf.case", {
+  render(el) {
+    const c = S.cache["perf.results"];
+    el.innerHTML = pageHead("Case analysis", "One case in detail: figures, 3D playback, plots, energy, stations and temperatures", PR_RUN_BTN)
+      + staleBanner("perf.results", "Run again") + `<div id="prOut">${c ? perfCaseSelHtml(c.data) : '<p class="empty">Run the cases to analyse them one by one.</p>'}</div>`;
+    perfResultsBind(el);
+    if (!c) return;
+    const ok = c.data.cases.filter((x) => !x.error);
+    const want = ok.some((x) => x.id === S.ui.prFocus) ? S.ui.prFocus : (ok[0] || {}).id;
+    if (want && (!c.data.detail || c.data.detail.case.id !== want)) perfSelect(want);
+    else perfCaseBind();
+  },
+});
+
+function perfCaseSelHtml(r) {
+  const ok = r.cases.filter((c) => !c.error);
+  const f = ok.find((c) => c.id === (S.ui.prFocus || r.focus)) || ok[0];
+  let h = "";
+  if (ok.length) h += `<div class="case-sel" style="margin-top:16px"><label class="field" style="margin:0"><span>Case to analyse</span><select id="prSel">${ok.map((c) => `<option value="${esc(c.id)}" ${f && c.id === f.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select></label></div>`;
+  return h + `<div id="prCase">${r.detail && f && r.detail.case.id === f.id ? perfCaseHtml(r) : ""}</div>`;
+}
+
+page("perf.compare", {
+  render(el) {
+    el.innerHTML = pageHead("Compare", "Cases side by side, or the results now against a stored revision (REQ-PERF-071)") + '<div id="prCmp"></div>';
+    if (!S.ui.cmp) perfCompareInit();
+    perfCompareDraw();
+  },
+});
+
+page("perf.report", {
+  render(el) {
+    const pdf = S.ui.pdf || (S.ui.pdf = { ids: null, diagram: true, thermal: true });
+    el.innerHTML = pageHead("Report", "The PDF report of the simulations as numbered revisions, and a short PowerPoint for a meeting",
+      `<button type="button" class="btn" id="prPptx" title="A short PowerPoint for a meeting: key results, static requirements and the main plots (REQ-PERF-073)">PowerPoint…</button>`) + `
+      <div id="prPdf" class="card"><div class="card-head"><span class="card-title">Simulation report (PDF)</span><span class="muted">Fixed contents: overview, vehicle, vehicle performance, static requirements, track data, simulation overview and the results of each case</span></div><div class="card-body">
+        <div class="label">Cases in the report</div><div class="chips-check">${perfActive().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
+        <label class="check"><input type="checkbox" id="prPdfDiag" ${pdf.diagram !== false ? "checked" : ""}> Power architecture diagram ${helpBtn("The diagram of the vehicle as drawn in Vehicle → Power architecture, on its own landscape page after the overview, with the full names of the components.")}</label>
+        <label class="check"><input type="checkbox" id="prPdfTherm" ${pdf.thermal !== false ? "checked" : ""}> Thermal validation of the traction motor ${helpBtn("Motor temperatures of every case (settings of Performance › Thermal and of each case), when the motor has loss data.")}</label>
+        <p class="hint">Every report is a new revision (--, A0, B0…), stored (with the motor cycles and full results if you choose them) in the folder «&lt;project&gt;_revisions» next to the project file (in the browser, in the user folder: report_revisions).</p>
+        <div class="row"><button type="button" class="btn" id="prPdfPrev" title="The same PDF marked DRAFT, opened here; nothing is stored">Preview</button><button type="button" class="btn primary" id="prPdf2">Generate revision…</button></div></div></div>
+      ${perfRevisionsHtml()}`;
     $("prPptx").onclick = () => perfPowerPoint();
     el.querySelectorAll("[data-pdfi]").forEach((b) => b.onchange = () => {
       pdf.ids = [...el.querySelectorAll("[data-pdfi]:checked")].map((x) => x.dataset.pdfi);
@@ -554,30 +632,9 @@ page("perf.results", {
     };
     $("prPdf2").onclick = () => { if (pdfOpts()) perfNewRevision(pdf); };
     $("prPdfPrev").onclick = () => { if (pdfOpts()) perfPreviewReport(pdf); };
-    $("prCyc").onclick = () => perfExportTraced("cycles");
-    $("prAll").onclick = () => perfExportTraced("results");
     perfRevisionsBind(el);
-    if (c) perfCaseBind();
   },
 });
-
-function perfResultsHtml(r) {
-  const ok = r.cases.filter((c) => !c.error);
-  const f = ok.find((c) => c.id === r.focus) || ok[0];
-  let h = `<div class="card"><div class="card-head primary"><span class="card-title">Summary of all cases</span><span class="muted">${ok.length} of ${r.cases.length} run without errors · click a row to analyse it</span></div><div class="table-wrap"><table class="table">
-    <thead><tr><th>Case</th><th>Route</th><th>Load</th><th>Mode</th><th>Source</th><th class="num">Running time</th><th class="num">Total time</th><th class="num">Commercial speed</th>
-      <th class="num">Timetable</th><th class="num">Net energy (kWh)</th><th class="num">kWh/km</th><th class="num">Regenerated</th><th class="num">Friction</th><th class="num">I max (A)</th><th class="num">RMS effort (kN)</th></tr></thead><tbody>
-    ${r.cases.map((c) => c.error ? `<tr><td><b>${esc(c.id)}</b> ${esc(c.name || "")}</td><td colspan="14" class="bad-text">${esc(c.error)}</td></tr>`
-      : `<tr class="click ${f && c.id === f.id ? "sel" : ""}" data-prfocus="${esc(c.id)}"><td class="nowrap"><b>${esc(c.id)}</b> <span class="ell muted" title="${esc(c.name || "")}">${esc(c.name || "")}</span></td><td class="nowrap">${esc(c.track_name)}</td><td>${esc(c.load)}</td><td><span class="ell" style="max-width:150px" title="${esc(c.mode)}">${esc(c.mode)}</span></td>
-        <td class="nowrap" title="${esc(c.power_source_label || "")}">${esc((c.power_source_label || "Hybrid").replace(/ \(.*\)$/, ""))}</td>
-        <td class="num">${mmss(c.time_running_s)}</td><td class="num">${mmss(c.time_total_s)}</td><td class="num">${fmt(c.v_commercial_kmh, 1)} km/h</td>
-        <td class="num">${c.scheduled_sections ? (c.late_sections ? `<span class="tag bad">${c.late_sections} late · +${fmt(c.max_delay_s, 0)} s</span>` : '<span class="tag ok">on time</span>') : "—"}</td>
-        <td class="num">${fmt(c.E_line_net_kWh, 1)}</td><td class="num">${fmt(c.kWh_per_km, 2)}</td><td class="num">${fmt(c.E_regenerated_kWh, 1)}</td><td class="num">${fmt(c.E_friction_kWh, 1)}</td>
-        <td class="num">${fmt(c.I_line_max_A, 0)}</td><td class="num">${fmt(c.F_rms_kN, 1)}</td></tr>`).join("")}</tbody></table></div></div>`;
-  if (ok.length) h += `<div class="case-sel" style="margin-top:16px"><label class="field" style="margin:0"><span>Case to analyse</span><select id="prSel">${ok.map((c) => `<option value="${esc(c.id)}" ${f && c.id === f.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select></label></div>`;
-  if (ok.length) h += perfProfileHtml(r);
-  return h + `<div id="prCase">${r.detail ? perfCaseHtml(r) : ""}</div>`;
-}
 
 /* ------------------------------------------- energy-efficient driving with a supplement (REQ-PERF-078/079) */
 function perfSupplementHtml(c) {
@@ -702,7 +759,8 @@ function perfCaseHtml(r) {
     <div class="card"><div class="card-head"><span class="card-title">Running time between stations</span><span class="muted">Target (timetable), actual and difference</span></div><div class="table-wrap"><table class="table">
       <thead><tr><th>From</th><th>To</th><th class="num">Distance (m)</th><th class="num">Target</th><th class="num">Actual</th><th class="num">Difference</th></tr></thead><tbody>
       ${d.sections.map((x) => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td class="num">${fmt(x[2], 0)}</td><td class="num">${esc(x[3])}</td><td class="num">${esc(x[4])}</td>
-        <td class="num"><span class="${String(x[5]).startsWith("+") ? "diff-pos" : String(x[5]).startsWith("-") ? "diff-neg" : ""}">${esc(x[5])}</span></td></tr>`).join("")}</tbody></table></div></div></div>`;
+        <td class="num"><span class="${String(x[5]).startsWith("+") ? "diff-pos" : String(x[5]).startsWith("-") ? "diff-neg" : ""}">${esc(x[5])}</span></td></tr>`).join("")}</tbody></table></div></div></div>
+    ${typeof perfTempCaseHtml === "function" ? perfTempCaseHtml(c.id) : ""}`;
 }
 
 function stopBadge(type) {
@@ -736,6 +794,7 @@ function perfCaseBind() {
     if (typeof perfPlaybackBind === "function") perfPlaybackBind(c.data);      // REQ-PERF-084
     batCaseBind(c.data.detail, redraw);
     genCaseBind(c.data.detail, redraw);
+    if (typeof perfTempCaseBind === "function") perfTempCaseBind(c.data.detail.case.id);    // REQ-PERF-090
   }
 }
 
@@ -924,26 +983,28 @@ const CMP_KPI = [["time_running_s", "Running time", "s", "t"], ["time_total_s", 
   ["E_friction_kWh", "Friction brake energy", "kWh", 1], ["I_line_max_A", "Maximum line current", "A", 0], ["F_rms_kN", "RMS effort", "kN", 1]];
 const CMP_PLOTS = [["v", "Speed"], ["F", "Total effort"], ["P_line", "Line power"], ["E", "Net energy from the line"]];
 
-function perfCompareOpen() {
+function perfCompareInit() {
   const c = S.cache["perf.results"];
   const ok = c ? c.data.cases.filter((x) => !x.error).map((x) => x.id) : [];
   const f = S.ui.prFocus && ok.includes(S.ui.prFocus) ? S.ui.prFocus : ok[0];
   S.ui.cmp = { mode: ok.length >= 2 ? "cases" : "rev", ids: f ? [f, ...ok.filter((x) => x !== f).slice(0, 1)] : [], x: "x", rev: null, revRes: null, det: {} };
-  if (S.route !== "perf.results") go("perf.results"); else perfCompareDraw();
-  const b = $("prCmp"); if (b) b.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+function perfCompareOpen() {                       // Compare is a sub-tab of Simulations (REQ-PERF-087)
+  if (!S.ui.cmp) perfCompareInit();
+  if (S.route !== "perf.compare") go("perf.compare"); else perfCompareDraw();
 }
 
 function perfCompareDraw() {
   const box = $("prCmp");
   if (!box) return;
   const u = S.ui.cmp;
-  if (!u) { box.innerHTML = ""; return; }
+  if (!u) { perfCompareInit(); return perfCompareDraw(); }
   const c = S.cache["perf.results"];
   const ok = c ? c.data.cases.filter((x) => !x.error) : [];
   const revs = (S.project.performance.revisions || []);
   const head = `<div class="card-head"><span class="card-title">Compare</span>
       <div class="seg" role="tablist"><button type="button" role="tab" data-cmpmode="cases" class="${u.mode === "cases" ? "on" : ""}">Cases</button><button type="button" role="tab" data-cmpmode="rev" class="${u.mode === "rev" ? "on" : ""}">With a revision</button></div>
-      <span class="grow"></span><button type="button" class="note-x" data-cmpclose aria-label="Close the comparison">×</button></div>`;
+      <span class="grow"></span></div>`;
   let body;
   if (u.mode === "cases") {
     if (!c) body = `<p class="empty">Run the cases first. <button type="button" class="btn small primary" data-cmprun>Run all cases</button></p>`;
@@ -972,7 +1033,6 @@ function perfCompareDraw() {
   }
   box.innerHTML = `<div class="card cmp-card">${head}${body}</div>`;
   box.querySelectorAll("[data-cmpmode]").forEach((b) => b.onclick = () => { u.mode = b.dataset.cmpmode; perfCompareDraw(); });
-  box.querySelector("[data-cmpclose]").onclick = () => { S.ui.cmp = null; perfCompareDraw(); };
   const run = box.querySelector("[data-cmprun]"); if (run) run.onclick = async () => { if (await perfRun()) refresh(); };
   box.querySelectorAll("[data-cmpi]").forEach((b) => b.onchange = () => {
     const id = b.dataset.cmpi;

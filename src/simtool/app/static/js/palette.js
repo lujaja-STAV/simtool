@@ -33,12 +33,12 @@ function palItems() {
     add("Action", "Project history", "who changed what and when", historyOpen);
     if (moduleOpen(MODULES.find((m) => m.id === "perf"))) {
       add("Action", "Run all cases", "Performance", async () => { go("perf.results"); await perfRun(); if (S.route === "perf.results") refresh(); });
-      add("Action", "Export the PDF report of the cases", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prPdfOpts") && $("prPdfOpts").click(), 80); });
+      add("Action", "Export the PDF report of the cases", "Performance → Simulations › Report", () => go("perf.report"));
       add("Action", "Summary in PowerPoint", "Performance → Results", () => perfPowerPoint());
-      add("Action", "Export the results to Excel", "Performance → Results", () => { go("perf.results"); setTimeout(() => $("prAll") && $("prAll").click(), 80); });
+      add("Action", "Export the results to Excel", "Performance → Simulations › Summary", () => { go("perf.results"); setTimeout(() => $("prAll") && $("prAll").click(), 80); });
       add("Action", "Evaluate the static requirements", "Performance", () => go("perf.static"));
     }
-    if (moduleOpen(MODULES.find((m) => m.id === "thermal"))) add("Action", "Run the thermal simulations", "Thermal", () => { go("thermal.run"); setTimeout(() => $("trRun") && $("trRun").click(), 80); });
+    add("Action", "Temperatures of all cases", "Performance → Simulations › Summary", async () => { go("perf.results"); await perfTempAll(); });
     if (S.route === "arch" && S.ui.diagram && S.ui.diagram.sel && S.ui.diagram.sel.kind === "node") {
       add("Action", "Rotate 90°", "the selected component · R", () => S.ui.diagram.rotateSelection(90));
     }
@@ -56,7 +56,7 @@ function palItems() {
   for (const m of MODULES) {
     if (m.hidden && m.id !== "settings") continue;
     if (!moduleOpen(m)) continue;
-    for (const [r, l, hidden] of m.pages) if (!hidden) add("Page", l, m.name, () => go(r), `Page:${r}`);
+    for (const [r, l, hidden, tab] of m.pages) if (!hidden) add("Page", tab ? `${tab} › ${l}` : l, m.name, () => go(r), `Page:${r}`);
   }
   if (!P) return out;
   // objects of the project

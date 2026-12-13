@@ -87,11 +87,29 @@ const GUIDES = {
       ["Stopping distances", "Type «Stopping distance» (EN 14531-1): emergency brake (friction only) or service brake (electric + friction, at the service deceleration), with the delay and build-up times of the brake. The card «Stopping distances by mode» gives the table of every mode of the vehicle at each speed, with limits in red; it goes into the PDF report."],["Add a requirement", "«Add requirement» opens its editor: choose the type, the required value, the load and the mode. Each line of the table shows the requirement, its conditions, the value reached, the margin and pass or fail; click a line to edit it."],
       ["Power source", "«Power source condition»: the sources that feed the train in the check — Electric (line only, the default), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link (F ≤ P·η/v), e.g. the maximum acceleration in ESS only; the kW used is shown next to the result."],
       ["Traction and vehicles", "Traction (p.u.) is the share of the motors that pull (0–1). Vehicles is the number of vehicles coupled in multiple traction: effort, mass and the whole running resistance are n times, so the accelerations are those of one vehicle. Towed static / dynamic mass (t): wagons without traction hauled by all the vehicles; the static mass acts on gradients and curves, the dynamic mass (static plus rotating inertia, empty = static) on the acceleration; 0 = no towed load."],
-      ["Effort curves", "Below the table: effort and power at the wheel and acceleration for a load case and mode, with the acceleration requirements of that load and mode marked as crosses, one plot per gradient and traction available."],
-      ["Current limit and line voltages", "Set the catenary current limit of the train, the auxiliary power and a list of line voltages (e.g. 600, 750, 900): one dashed curve per voltage with the effort limited by the line current, as in the simulation, and a table of where the limit starts. The pass/fail of the requirements uses the curve without current limit."]],
+    ],
     needs: "vehicle and architecture",
-    produces: "a pass/fail table and the effort curves of the vehicle",
+    produces: "a pass/fail table of the requirements",
   },
+  "perf.curves": {
+    intro: "Effort curves of the vehicle (Static requirements › Effort curves): tractive and braking effort, power and acceleration against speed.",
+    steps: [
+      ["Effort curves", "Effort and power at the wheel and acceleration for a load case and mode, with the acceleration requirements of that load and mode marked as crosses, one plot per gradient and traction available."],
+      ["Current limit and line voltages", "Set the catenary current limit of the train, the auxiliary power and a list of line voltages (e.g. 600, 750, 900): one dashed curve per voltage with the effort limited by the line current, as in the simulation, and a table of where the limit starts. The pass/fail of the requirements uses the curve without current limit."],
+    ],
+    needs: "vehicle and architecture",
+    produces: "the effort curves of the vehicle",
+  },
+  "perf.stopping": {
+    intro: "Stopping distances of every mode of the vehicle at each speed (EN 14531-1), emergency and service brake, with their limits.",
+    steps: [
+      ["Settings", "Delay and build-up times of the brake, speeds and limits; «Calculate» gives the table of every mode."],
+      ["Requirement", "To check one stopping distance with pass or fail, add a requirement of type «Stopping distance» in Static requirements › Requirements."],
+    ],
+    needs: "vehicle, brakes and modes",
+    produces: "a table of stopping distances by mode",
+  },
+
   "perf.lines": {
     intro: "Routes come from an Excel file with one sheet per route: stations, traffic lights, crossings, gradients, curves and speed limits.",
     steps: [
@@ -122,27 +140,51 @@ const GUIDES = {
     produces: "times, energy, currents, PDF and Excel reports",
   },
   "perf.results": {
-    intro: "Results of the simulation cases: one summary row per case, and the detail of the case you choose.",
+    intro: "Summary of the simulation cases (Simulations › Summary): one row per case; click a row to open it in Case analysis.",
     steps: [
-      ["Energy balance", "Each case shows where the energy of the sources goes: auxiliaries, losses of motor converters, motors and gearboxes (from their efficiencies), brake resistors, friction brake, running resistance and gradients, as a flow diagram and a table; the residual should be close to 0. Also in the PDF and the Excel."],
       ["Service profile", "Give each case a weight (share of the yearly km) and, if you want, the stabling hours and power and the yearly km: «Calculate» gives the weighted kWh/km, Wh/(t·km) and the yearly energy (approach of EN 50591)."],
+      ["Only what changed", "Running the cases again simulates only the cases whose data changed (vehicle, architecture, the case or its route); the others are reused, and the notice says how many. Run → «Run all cases again» simulates everything."],
+      ["Excel exports", "«Export results» gives every quantity versus time, one sheet per case; «Export motor cycles» the time, speed and torque of one motor per case. They carry the code of the latest revision only if the results have not changed since it."],
+      ["Temperatures of all cases", "Adds the highest winding and rotor temperatures of the traction motor and the cell temperature of the traction battery to every row, in red above their limits; «Export the temperatures» gives the curves in Excel."],
+    ],
+    needs: "run the cases",
+    produces: "the key results of every case and the Excel exports",
+  },
+  "perf.case": {
+    intro: "One case in detail (Simulations › Case analysis): key figures, 3D playback, plot, energy balance, battery and diesel, stations and the temperatures of the motor and the battery.",
+    steps: [
       ["Choose a case", "Click a row of the summary or use «Case to analyse». Nothing is run again unless the data changed."],
       ["3D playback", "«Play this case in 3D» runs the train of the project along the case from its results: speed, phase, power and energy, the speed curve with a cursor (click it to jump), ×5 to ×30. Particles show the energy from the line to the motors (blue) and back when braking (green); motors are coloured by load, or by winding temperature after Thermal has run that case; isolated motors of the mode are marked. «Compare with» runs another case of the same route on the next track, only on the part both cases run (a case on part of the route is compared on that part), both trains starting together there. The track rises and falls with the gradients of the route («Vertical scale» ×1 is true to scale, ×5 and ×10 exaggerate them) and every stop is shown: stations with a platform and their name, other stops with a signal; the elevation profile and the stations are drawn under the speed curve. Nothing is calculated again."],
       ["Interactive plot", "Pick the quantity of each axis. Speed shows the speed limit too. Drag a box to zoom, Shift+drag to pan, the wheel zooms the X axis, double click resets; hover to read the values. SVG and PNG download what is on screen."],
+      ["Energy balance", "Each case shows where the energy of the sources goes: auxiliaries, losses of motor converters, motors and gearboxes (from their efficiencies), brake resistors, friction brake, running resistance and gradients, as a flow diagram and a table; the residual should be close to 0. Also in the PDF and the Excel."],
       ["Timetables", "Only stations are listed. Scheduled arrival (timetable from the start of the route), actual arrival and departure at each station, and the running time from station to station (standstill at traffic lights included) against its target, always taken from the timetable (negative difference: early). Times are written as hh:mm:ss."],
-      ["Reports", "Simulation report (PDF) with fixed contents; you choose the cases and whether the power architecture diagram goes in (on its own landscape page). The report also evaluates all the static requirements (pass or fail, margin). PDF bookmarks for every section. Excel with the summary and the sections of every case."],
-      ["Preview", "«Report (PDF)…» → «Preview» builds the same PDF marked DRAFT and shows it here, without storing anything; from the preview, «Generate revision…» issues it."],
-      ["Only what changed", "Running the cases again simulates only the cases whose data changed (vehicle, architecture, the case or its route); the others are reused, and the notice says how many. Run → «Run all cases again» simulates everything."],
-      ["PowerPoint", "«PowerPoint…» writes a short deck for a meeting: title, key results of every case and the static requirements as editable tables, and the speed along each route, the energy per case and the effort curves as pictures."],
-      ["Compare", "«Compare…» → «Cases»: two to four cases side by side (key results with the difference to the first one) and their speed, effort, line power and energy on the same axes. «With a revision»: the key results now against a stored revision and what changed in the data, to compare variants of the vehicle."],
-      ["Check before issuing", "Before a revision is generated, a check lists what would make it wrong (wrong values, cases without route or load, requirements without a value, failed or out-of-date results) and what is only worth a look (notes missing, unsaved changes), each with «Go to». Red items are best fixed first; «Issue anyway» goes on."],
-      ["Revisions", "«Generate revision…» creates a new revision (--, A0, B0… then AA0): it shows its code and the changes against the previous one, asks for an optional description, and stores the PDF, the motor cycles and the full results of the same run in «<project>_revisions» next to the project file. The PDF lists every revision and the changes of each. The list of revisions opens their files; deleting the latest frees its code."],
       ["Traction battery", "If the architecture has a traction battery, every case shows it below the plot: SOC, voltage, current, losses, temperatures, energy, the power it cannot give or take and the warnings (limits reached, C-rate, validated range of the model). It is calculated after the run with the power of the train and does not limit the tractive effort in this version. A battery with a missing input (for example the cooling power) stops the case and says which field."],
-      ["Excel exports", "«Export results» gives every quantity versus time, one sheet per case; «Export motor cycles» the time, speed and torque of one motor per case. They carry the code of the latest revision only if the results have not changed since it."],
+      ["Temperatures", "Calculated by themselves for the case on screen (with the generic loss data while the motor has none of its own): winding, rotor, yoke and outlet air against their limits, every node of the network, the losses and the load of one motor and, with a traction battery, its cell and coolant. The ambient and the start are set in the group «Thermal» of the case; the defaults in Thermal › Settings."],
     ],
     needs: "run the cases",
-    produces: "the reports",
+    produces: "the analysis of one case",
   },
+  "perf.compare": {
+    intro: "Compare (Simulations › Compare): cases side by side, or the results now against a stored revision.",
+    steps: [
+      ["Compare", "«Cases»: two to four cases side by side (key results with the difference to the first one) and their speed, effort, line power and energy on the same axes. «With a revision»: the key results now against a stored revision and what changed in the data, to compare variants of the vehicle."],
+    ],
+    needs: "run the cases",
+    produces: "differences between cases or revisions",
+  },
+  "perf.report": {
+    intro: "Report (Simulations › Report): the PDF report of the simulations as numbered revisions, and a PowerPoint summary.",
+    steps: [
+      ["Reports", "Simulation report (PDF) with fixed contents; you choose the cases and whether the power architecture diagram goes in (on its own landscape page). The report also evaluates all the static requirements (pass or fail, margin). PDF bookmarks for every section. Excel with the summary and the sections of every case."],
+      ["Preview", "«Preview» builds the same PDF marked DRAFT and shows it here, without storing anything; from the preview, «Generate revision…» issues it."],
+      ["Check before issuing", "Before a revision is generated, a check lists what would make it wrong (wrong values, cases without route or load, requirements without a value, failed or out-of-date results) and what is only worth a look (notes missing, unsaved changes), each with «Go to». Red items are best fixed first; «Issue anyway» goes on."],
+      ["Revisions", "«Generate revision…» creates a new revision (--, A0, B0… then AA0): it shows its code and the changes against the previous one, asks for an optional description, and stores the PDF, the motor cycles and the full results of the same run in «<project>_revisions» next to the project file. The PDF lists every revision and the changes of each. The list of revisions opens their files; deleting the latest frees its code."],
+      ["PowerPoint", "«PowerPoint…» writes a short deck for a meeting: title, key results of every case and the static requirements as editable tables, and the speed along each route, the energy per case and the effort curves as pictures."],
+    ],
+    needs: "run the cases",
+    produces: "the PDF report, its revisions and the PowerPoint",
+  },
+
   "perf.sweep": {
     intro: "How the results change when one parameter changes (sensitivity study). The project is not changed: each value is simulated on a copy.",
     steps: [
@@ -356,33 +398,32 @@ const GUIDES = {
     produces: "voltage at every device and current in every wire",
   },
   "thermal.run": {
-    intro: "Each Performance case is a load profile: its efforts shared out over the motors that pull or brake in that mode give the torque and speed of one motor, and its losses heat the thermal network.",
+    intro: "Thermal › Settings: the defaults of the thermal validation of every simulation case, for the traction motor and the traction battery. Each case drives the thermal network with its efforts shared out over the motors.",
     steps: [
-      ["Family", "The switch Traction motor · Traction battery at the top of Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
-      ["Settings", "The defaults of the simulation: motor, ambient temperature, cold or given start, step (default 2 s). The load cycle is set in each case (Performance → Simulation cases; default one time). Below, read-only, the data of the motor (model, pulse pattern, braking voltage, limits): they are set only in its form in the power architecture («Edit in the power architecture»). The link «Advanced thermal-network settings…» opens the parameters of the network."],
-      ["Per simulation", "Each case can have its own ambient and initial state (cold, given winding·yoke·rotor, or the 8 nodes). The repetition (one time, N cycles, up to a duration) is set per case in Performance → Simulation cases."],
-      ["Run", "Maximum temperatures of the winding, rotor, yoke and outlet air of every case; click a case for the curves of every node, the losses and the load."],
-      ["Report", "The PDF report of Performance includes a section with these results; Export Excel gives the curves."],
+      ["Traction motor", "Motor, default ambient temperature, cold or given start and integration step (default 2 s). Below, read-only, its data (model, pulse pattern, braking voltage, limits): they are set only in its form in the power architecture."],
+      ["Traction battery", "The battery is defined in the power architecture (model, size, ESC, cooling, limits); here it is chosen when there are several."],
+      ["Per case", "The ambient, the start of the motor, the initial cell temperature and the load cycle (one time, N cycles, up to a duration) are set in each simulation case, group «Thermal»."],
+      ["Results", "The temperatures of a case are in Simulations › Case analysis; those of all the cases in Summary («Temperatures of all cases»). The PDF report includes them."],
     ],
-    needs: "motor loss data and Performance cases",
-    produces: "motor temperatures along the runs",
+    needs: "motor loss data or a traction battery; simulation cases",
+    produces: "the settings of every thermal run",
   },
+
   "thermal.profile": {
     intro: "A run from the time, speed and torque of one motor computed by another program, to compare with it.",
     steps: [
-      ["Family", "The switch Traction motor · Traction battery at the top of Simulations and External profile shows the same page for the traction battery (REQ-THERM-044)."],
+      ["Family", "The switch Traction motor · Traction battery at the top shows the same page for the traction battery (REQ-THERM-044)."],
       ["Template", "Columns time_s, speed_rpm and torque_Nm (+ traction, − braking); optional ambient temperature."],
-      ["Run", "The settings of Simulations apply (start, cycles, step)."],
+      ["Run", "The settings of Thermal › Settings apply (start, step); the load cycle is chosen here."],
     ],
     needs: "motor loss data",
     produces: "motor temperatures along that profile",
   },
   "thermal.battery": {
-    intro: "Traction battery (switch at the top of Simulations and External profile): the cell thermal node and the cooling of the battery model, driven by the battery power of every Performance case (the same calculation as the battery results of the cases) or by an external power profile.",
+    intro: "Traction battery (switch at the top of External profile): the cell thermal node and the cooling of the battery model, driven by an external power profile; the temperatures of the simulation cases are in Simulations › Case analysis.",
     steps: [
       ["Battery", "Model, size, ESC, cooling and temperature limits come from the form of the battery in the power architecture; «Edit in the power architecture» opens it. Without a cell limit, the upper bound of the validated range of the model is used."],
-      ["Per simulation", "Ambient (shared with the motor) and initial cell temperature of each case; empty: the values of the battery form. The repetition (one time, N cycles, up to a duration, up to steady state) is set in Performance → Simulation cases."],
-      ["Run", "The table gives cell and coolant maxima, the cell temperature at the end, the mean losses and the minimum SOC, in red above the limit. SOC, cell and coolant temperatures carry over from cycle to cycle; a SOC that drifts more than 1 % per cycle is reported."],
+      ["Cases", "Ambient and initial cell temperature of each case are set in the case (group «Thermal»); the cell and coolant maxima, the cell at the end, the mean losses and the minimum SOC of a case are in Simulations › Case analysis, and of all the cases in Summary («Temperatures of all cases»)."],
       ["External profile", "Excel with time_s and power_kW of the whole battery at its terminals (+ discharge), optional ambient_C: to compare with the software of the battery supplier."],
     ],
     more: "From the second cycle the battery repeats the power of the first one: an energy strategy is evaluated only in the first cycle. The PDF report and the Excel have a section for the battery after the motor.",

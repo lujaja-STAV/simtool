@@ -235,7 +235,9 @@ function pbRun(d) {
   return { t: s.t, x, v: s.v, vlim: s.vlim, P, E: s.E, Ft: s.F_trac, Fe: s.F_el, Ff: s.F_fric, line, grad: g, z };
 }
 function pbTemps(caseId) {
-  const th = S.cache["thermal.run"], det = th && !th.stale && th.data && th.data.detail;
+  /* REQ-PERF-084/090: the temperatures of Case analysis (calculated by themselves), or those of a full thermal run */
+  const tc = typeof TEMP_CASE !== "undefined" && TEMP_CASE[caseId], th = S.cache["thermal.run"];
+  const det = tc && tc.rev === S.rev && tc.motor ? { id: caseId, ...tc.motor } : th && !th.stale && th.data && th.data.detail;
   if (!det || det.id !== caseId || !det.series || !det.series.results || !det.series.results.winding) return null;
   return { t: det.series.t_min.map((m) => m * 60), T: det.series.results.winding };
 }

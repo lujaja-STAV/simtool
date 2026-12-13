@@ -36,6 +36,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   those of before.
 
 ### Changed
+- **Thermal is now part of Performance** (REQ-GEN-083, REQ-PERF-087…090, REQ-THERM-050): Performance has tabs and
+  sub-tabs: Static requirements (Requirements · Effort curves · Stopping distances), Simulations (Routes · Simulation
+  cases · Summary · Case analysis · Compare · Report), Sweeps and Thermal (Settings · External profile). The thermal
+  settings of each case are in the case; the temperatures of a case are calculated by themselves in Case analysis, and
+  those of all the cases are added to the Summary. The Thermal module and its start-screen card are gone.
 - **The guide no longer unfolds when changing page or tab** (REQ-GEN-081): folded or unfolded is one choice for the
   whole application, kept after closing simtool, as are the other settings of this computer (theme, zoom…).
 - **Progress bar of the loading screen** (REQ-GEN-071): a thin accent-colour bar that moves smoothly, with a glint

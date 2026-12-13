@@ -296,10 +296,14 @@ const PAGES = {};   // route → {title, render(el), layout}
 const MODULES = [
   { id: "vehicle", name: "Vehicle", long: "Vehicle and power architecture", text: "Layout, axle masses, motors, brakes, modes",
     pages: [["veh.layout", "Layout"], ["arch", "Power architecture"], ["veh.masses", "Axles and masses"], ["veh.modes", "Modes"], ["veh.energy", "Energy management"]] },
-  { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, PDF report",
-    pages: [["perf.static", "Static requirements"], ["perf.lines", "Routes"], ["perf.cases", "Simulation cases"], ["perf.results", "Results"], ["perf.sweep", "Sweeps"]] },
-  { id: "thermal", name: "Thermal", long: "Thermal validation", text: "Traction motor and traction battery temperatures along the runs",
-    pages: [["thermal.run", "Simulations"], ["thermal.profile", "External profile"], ["thermal.advanced", "Advanced", true]] },
+  { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, temperatures, PDF report",
+    /* [route, label, hidden, tab]: pages with the same tab are its sub-tabs (REQ-GEN-083, REQ-PERF-087); Thermal is a tab (REQ-PERF-088) */
+    pages: [["perf.static", "Requirements", false, "Static requirements"], ["perf.curves", "Effort curves", false, "Static requirements"],
+      ["perf.stopping", "Stopping distances", false, "Static requirements"],
+      ["perf.lines", "Routes", false, "Simulations"], ["perf.cases", "Simulation cases", false, "Simulations"], ["perf.results", "Summary", false, "Simulations"],
+      ["perf.case", "Case analysis", false, "Simulations"], ["perf.compare", "Compare", false, "Simulations"], ["perf.report", "Report", false, "Simulations"],
+      ["perf.sweep", "Sweeps"],
+      ["thermal.run", "Settings", false, "Thermal"], ["thermal.profile", "External profile", false, "Thermal"], ["thermal.advanced", "Network parameters", true, "Thermal"]] },
   { id: "aux", later: true, name: "Auxiliaries", long: "Auxiliary balance", text: "Loads per converter, modes × cases",
     pages: [["aux.diagram", "Diagram"], ["aux.table", "Load table"], ["aux.modes", "Modes and cases"], ["aux.results", "Results"]] },
   { id: "harm", later: true, name: "Harmonics & EMC", long: "Harmonics, network and EMC", text: "DC network, spectra, requirement sets, FFT",
@@ -310,6 +314,28 @@ const MODULES = [
   { id: "settings", name: "Settings", long: "Settings", text: "Company theme and about", pages: [["settings", "Company theme"], ["about", "About"]], hidden: true },
 ];
 const moduleOf = (route) => MODULES.find((m) => m.pages.some(([r]) => r === route));
+
+/* Tabs and sub-tabs of a module (REQ-GEN-083): the pages that name the same tab are its sub-tabs. */
+const tabOf = (p) => p[3] || p[1];
+function moduleTabs(m) {
+  const out = [];
+  for (const p of m.pages) {
+    let t = out.find((x) => x.name === tabOf(p));
+    if (!t) out.push(t = { name: tabOf(p), pages: [] });
+    t.pages.push(p);
+  }
+  return out;
+}
+const TAB_LAST = {};                              // tab → its sub-tab used last in this session
+function tabRoute(m, t) {
+  const last = TAB_LAST[m.id + "|" + t.name], vis = t.pages.filter((p) => !p[2]);
+  return (last && t.pages.some((p) => p[0] === last) ? last : (vis[0] || t.pages[0])[0]);
+}
+function worstState(routes) {
+  const sts = routes.map((r) => pageState(r)).filter(Boolean);
+  const k = ["error", "stale", "ok"].find((x) => sts.some((y) => y.k === x));
+  return k ? sts.find((y) => y.k === k) : null;
+}
 
 /* Modules of later versions (REQ-GEN-042): inhibited unless «Show modules in development» is on (this computer). */
 function devModules() { try { return localStorage.getItem("simtool.devModules") === "on"; } catch (_) { return false; } }
@@ -328,7 +354,7 @@ function setGuide(open) {
 }
 
 function renderGuide() {
-  const g = (typeof GUIDES !== "undefined" && GUIDES[S.ui.thFam === "battery" && /^thermal\.(run|profile)$/.test(S.route) && GUIDES["thermal.battery"] ? "thermal.battery" : S.route]) || null;
+  const g = (typeof GUIDES !== "undefined" && GUIDES[S.ui.thFam === "battery" && S.route === "thermal.profile" && GUIDES["thermal.battery"] ? "thermal.battery" : S.route]) || null;
   const box = $("guide");
   const split = typeof splitPrefs === "function" && splitPrefs().open && S.project && S.route !== "welcome";   // REQ-GEN-066
   document.body.classList.toggle("has-guide", !!g && guideOpen() && !split);
@@ -455,7 +481,7 @@ function histReset() {
 function histNext(label) { HIST.next = label; }
 
 function pageLabel(route = S.route) {
-  for (const m of MODULES) for (const [r, l] of m.pages) if (r === route) return `${m.name} → ${l}`;
+  for (const m of MODULES) for (const p of m.pages) if (p[0] === route) return `${m.name} → ${p[3] ? `${p[3]} › ${p[1]}` : p[1]}`;
   return (PAGES[route] && PAGES[route].title) || route;
 }
 
@@ -560,12 +586,12 @@ function renderStatus() {
 }
 
 /* State of the calculation of a page (REQ-GEN-060): ok, stale, error or none. */
-const CALC_PAGES = { "perf.static": "perf.static", "perf.sweep": "perf.sweep", "perf.cases": "perf.results", "perf.results": "perf.results", "thermal.run": "thermal.run",
+const CALC_PAGES = { "perf.static": "perf.static", "perf.stopping": "perf.stopping", "perf.sweep": "perf.sweep", "perf.cases": "perf.results", "perf.results": "perf.results", "perf.case": "perf.results",
   "thermal.profile": "thermal.profile", "harm.results": "harm.results", "harm.vehicle": "harm.vehicle", "harm.line": "harm.line",
   "harm.meas": "harm.meas", "sch.results": "sch.results" };
 function pageState(route) {
   /* the Thermal tabs show the family chosen with the switch (REQ-THERM-044) */
-  const key = S.ui.thFam === "battery" && route.startsWith("thermal.") ? { "thermal.run": "thermal.battery", "thermal.profile": "thermal.battery.profile" }[route] || CALC_PAGES[route] : CALC_PAGES[route];
+  const key = S.ui.thFam === "battery" && route.startsWith("thermal.") ? { "thermal.profile": "thermal.battery.profile" }[route] || CALC_PAGES[route] : CALC_PAGES[route];
   const c = S.cache[key];
   if (!c || !c.data) return null;
   const d = c.data, list = [d.cases, d.results, d.rows].find(Array.isArray) || [];
@@ -575,11 +601,7 @@ function pageState(route) {
   return { k: "ok", tip: "Calculated with the current data" };
 }
 function stateDot(st) { return st ? `<i class="sdot ${st.k}" title="${esc(st.tip)}" aria-label="${esc(st.tip)}"></i>` : ""; }
-function moduleState(m) {
-  const sts = m.pages.map(([r]) => pageState(r)).filter(Boolean);
-  const k = ["error", "stale", "ok"].find((x) => sts.some((y) => y.k === x));
-  return k ? sts.find((y) => y.k === k) : null;
-}
+function moduleState(m) { return worstState(m.pages.map(([r]) => r)); }
 
 function renderHeader() {
   renderStatus();
@@ -587,6 +609,7 @@ function renderHeader() {
   const bar = $("topbar");
   if (!bar || !S.info) return;
   bar.hidden = S.route === "welcome";
+  if (bar.hidden) $("subtabs").hidden = true;
   if (bar.hidden) { document.title = `${(S.theme && S.theme.product_name) || "SimTool"} ${S.info.version}`; return; }
   const prod = `${(S.theme && S.theme.product_name) || "simtool"} ${S.info.version}`;
   document.title = S.project && S.project.project.name ? `${S.project.project.name} · ${prod}` : prod;
@@ -595,17 +618,27 @@ function renderHeader() {
   const u = HIST.past[HIST.past.length - 1], r = HIST.future[HIST.future.length - 1];
   const undoRedo = S.project ? `<span class="undo-redo"><button type="button" class="btn ghost icon" data-act="undo" ${u ? "" : "disabled"} title="${esc(u ? `Undo: ${u.label} (Ctrl+Z)` : "Nothing to undo (Ctrl+Z)")}" aria-label="Undo">${ICON_UNDO}</button><button type="button" class="btn ghost icon" data-act="redo" ${r ? "" : "disabled"} title="${esc(r ? `Redo: ${r.label} (Ctrl+Y)` : "Nothing to redo (Ctrl+Y)")}" aria-label="Redo">${ICON_REDO}</button></span>` : "";
   const actions = `${undoRedo}<button type="button" class="btn primary" data-act="save" title="Save (Ctrl+S)">Save</button>`;
+  const sub = $("subtabs");
   if (!m) {
+    sub.hidden = true; sub.innerHTML = "";
     bar.className = "topbar is-hub";
     bar.innerHTML = `<button type="button" class="home-btn on" data-route="home" aria-label="Start screen" aria-current="page">${ICON_HOME}</button><span class="nav-title">Start screen</span>
       <span class="grow"></span>${S.project ? file : ""}${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
   } else {
     bar.className = "topbar is-module";
+    const tabs = moduleTabs(m), cur = tabs.find((t) => t.pages.some(([r]) => r === S.route));
+    TAB_LAST[m.id + "|" + cur.name] = S.route;
+    const subs = cur.pages.filter(([r, , hidden]) => !hidden || r === S.route);
+    sub.hidden = subs.length < 2;                 // a tab with one page has no second row (REQ-GEN-083)
+    sub.setAttribute("aria-label", `${cur.name} pages`);
+    sub.innerHTML = sub.hidden ? "" : subs.map(([r, l]) => `<button type="button" data-route="${r}" class="${r === S.route ? "on" : ""}" ${r === S.route ? 'aria-current="page"' : ""}>${esc(l)}${stateDot(pageState(r))}</button>`).join("");
     const hasGuide = typeof GUIDES !== "undefined" && GUIDES[S.route];
     bar.innerHTML = `<button type="button" class="home-btn" data-route="home" aria-label="Start screen">${ICON_HOME}</button>
       <label class="mod-switch"><span class="sr-only">Module</span><select id="modSwitch">${MODULES.filter((x) => (!x.hidden && moduleOpen(x)) || x === m).map((x) =>
         `<option value="${x.pages[0][0]}" ${x === m ? "selected" : ""}>${esc(x.name)}${x.later ? " (preview)" : ""}</option>`).join("")}</select></label>
-      <nav class="tabs-pill" aria-label="${esc(m.name)} pages">${m.pages.filter(([r, , hidden]) => !hidden || r === S.route).map(([r, l]) => `<button type="button" data-route="${r}" class="${r === S.route ? "on" : ""}" ${r === S.route ? 'aria-current="page"' : ""}>${esc(l)}${stateDot(pageState(r))}</button>`).join("")}</nav>
+      <nav class="tabs-pill" aria-label="${esc(m.name)} pages">${tabs.filter((t) => t.pages.some(([r, , hidden]) => !hidden || r === S.route)).map((t) => {
+        const on = t === cur;
+        return `<button type="button" data-route="${on ? S.route : tabRoute(m, t)}" class="${on ? "on" : ""}" ${on ? 'aria-current="page"' : ""}>${esc(t.name)}${stateDot(worstState(t.pages.map(([r]) => r)))}</button>`; }).join("")}</nav>
       <span class="grow"></span>${file}
       ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
     $("modSwitch").onchange = (ev) => go(ev.target.value);

@@ -71,7 +71,6 @@ function moduleStats(id) {
     case "perf": return `${(perf.tracks || []).length} routes · ${(perf.cases || []).length} cases · ${(perf.requirements || []).length} static requirements`;
     case "aux": return `${nodes.filter((n) => n.type === "aux_converter").length} converters · ${(aux.loads || []).filter((l) => !l.parent).length} loads · ${(aux.modes || []).length} modes × ${(aux.cases || []).length} cases`;
     case "harm": return h ? `${(h.elements || []).length} network elements · ${(P.emc.requirements || []).length} EMC requirements` : "no network defined yet";
-    case "thermal": { const ms = P.architecture.nodes.filter((n) => n.type === "traction_motor"); const w = ms.filter((n) => ((n.params || {}).loss_data || {}).motor).length; return ms.length ? `${w} of ${ms.length} motors with their own loss data · ${(P.performance.cases || []).length} cases` : "no traction motor yet"; }
     case "sch": { const s = P.schematics || {}, r = (s.revisions || []).slice(-1)[0]; return r ? `revision ${r.label} · ${new Set(r.files.map((f) => f.car)).size} cars · ${(s.loads || []).length} loads` : "no lists imported yet"; }
     default: return "";
   }
@@ -87,7 +86,7 @@ function gettingStarted() {
     ["Enter the axle masses", axles.some((a) => Object.values(a.mass_t || {}).some((m) => Number(m) > 0)), "veh.masses"],
     ["Load the routes (track data Excel)", (P.performance.tracks || []).length > 0, "perf.lines"],
     ["Define and run simulation cases", (P.performance.cases || []).length > 0, "perf.cases"],
-    ["Enter the motor loss data and check its temperatures", nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor), "thermal.run"],
+    ["Enter the motor loss data and check its temperatures", nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor), "perf.case"],
     ...(devModules() ? [["Fill in the auxiliary loads", ((P.auxiliaries || {}).loads || []).length > 0, "aux.table"]] : []),
     ["Add your company logo and colours", !!S.hasLogo, "settings"],
     ["Connect simtool to Claude (optional)", !!(S.claude && S.claude.connected), "claude"],
@@ -221,7 +220,7 @@ function recentRender(list) {
 /* ================================================================== start screen of a project (REQ-GEN-068) */
 /* The project at a glance: a banner with the vehicle, one card per module with its state and key results, then the
    getting-started list, the Claude assistant, the recent projects and the project data. */
-const HOME_TINT = { vehicle: "var(--primary)", perf: "var(--bond, #12866B)", thermal: "#B4531F" };
+const HOME_TINT = { vehicle: "var(--primary)", perf: "var(--bond, #12866B)" };
 
 function homeBars(vals, hi) {
   const w = 240, h = 42, m = Math.max(...vals, 1e-9), bw = w / vals.length;
@@ -238,7 +237,6 @@ function homeState(m, steps) {
     const ok = steps.slice(0, 3).every((x) => x[1]);
     return ok ? ["ok", "Complete"] : ["warn", "To complete"];
   }
-  if (m.id === "thermal" && !S.project.architecture.nodes.some((n) => n.type === "traction_motor" && ((n.params || {}).loss_data || {}).motor)) return ["warn", "Needs the motor loss data"];
   if (!st) return ["na", "Not run yet"];
   if (st.k === "error") return ["bad", "Results with errors"];
   if (st.k === "stale") return ["warn", "Out of date: the data changed"];
@@ -260,17 +258,13 @@ function homeFigures(id) {
     const E = ok.map((c) => c.E_line_net_kWh || 0), I = ok.map((c) => c.I_line_max_A || 0);
     const iE = E.indexOf(Math.max(...E)), iI = I.indexOf(Math.max(...I)), lim = ok[iI].I_limit_A;
     const pct = lim ? Math.round(100 * I[iI] / lim) : null;
-    return { nums: [req, [fmt(E[iE], 0), `kWh highest (${ok[iE].id})`], [fmt(I[iI], 0), pct != null ? `A highest, ${pct} % of the limit` : "A highest line current", pct != null && pct > 100 ? "bad" : ""]],
+    /* REQ-PERF-088: the highest winding temperature, once the temperatures of all cases have been calculated */
+    const th = S.cache["thermal.run"], tc = th && th.data && !th.stale ? (th.data.cases || []).filter((c) => !c.error && c.winding_max_C != null) : [];
+    const wT = tc.map((c) => c.winding_max_C), iw = wT.indexOf(Math.max(...wT)), wl = th && th.data ? (th.data.limits || {}).winding : null;
+    const temp = tc.length ? [[fmt(wT[iw], 0), `°C highest winding (${tc[iw].id})${wl != null ? `, limit ${fmt(wl, 0)}` : ""}`, wl != null && wT[iw] > wl ? "bad" : ""]] : [];
+    const energy = temp.length ? [] : [[fmt(E[iE], 0), `kWh highest (${ok[iE].id})`]];      // one row of three (REQ-GEN-056): the chart keeps the energy
+    return { nums: [req, ...energy, [fmt(I[iI], 0), pct != null ? `A highest, ${pct} % of the limit` : "A highest line current", pct != null && pct > 100 ? "bad" : ""], ...temp],
       chart: `<div class="hm-chart"><span>Net line energy per case</span>${homeBars(E, iE)}</div>` };
-  }
-  if (id === "thermal") {
-    const withData = motors.filter((n) => ((n.params || {}).loss_data || {}).motor).length;
-    const th = S.cache["thermal.run"], cs = th && th.data ? (th.data.cases || []).filter((c) => !c.error && c.winding_max_C != null) : [];
-    if (!cs.length) return { nums: [[motors.length, "traction motors"], [withData, "with loss data"], ["—", "highest winding °C"]],
-      note: withData ? "Run the thermal cases to see the temperatures here." : "Enter the loss data of the motors to check their temperatures." };
-    const w = cs.map((c) => c.winding_max_C), i = w.indexOf(Math.max(...w)), lim = (th.data.limits || {}).winding;
-    return { nums: [[motors.length, "traction motors"], [cs.filter((c) => (c.over || []).length).length, "cases above a limit", cs.some((c) => (c.over || []).length) ? "bad" : ""],
-      [fmt(w[i], 0), `°C highest winding (${cs[i].id})${lim != null ? `, limit ${fmt(lim, 0)}` : ""}`, lim != null && w[i] > lim ? "bad" : ""]] };
   }
   return { nums: [] };
 }
@@ -303,7 +297,7 @@ page("home", {
           <span class="hm-mod-tt"><b>${esc(m.long)}</b><span>${esc(m.text)}</span><span class="hm-state ${k}"><i></i>${esc(txt)}</span></span></button>
         <div class="hm-nums">${f.nums.map(([v, l, c]) => `<div class="${c || ""}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
         ${f.chart || ""}${f.note ? `<p class="hm-note">${esc(f.note)}</p>` : ""}
-        <nav class="hm-links" aria-label="Pages of ${esc(m.name)}">${m.pages.map(([r, l]) => `<button type="button" data-route="${r}">${esc(l)}${stateDot(pageState(r))}</button>`).join("")}</nav></article>`;
+        <nav class="hm-links" aria-label="Pages of ${esc(m.name)}">${moduleTabs(m).filter((t) => t.pages.some((p) => !p[2])).map((t) => `<button type="button" data-route="${tabRoute(m, t)}">${esc(t.name)}${stateDot(worstState(t.pages.map(([r]) => r)))}</button>`).join("")}</nav></article>`;
     };
     el.innerHTML = `<section class="hm-hero" aria-label="Project">
         <div class="hm-hero-main">

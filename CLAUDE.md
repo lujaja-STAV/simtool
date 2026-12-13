@@ -78,8 +78,10 @@ planning each version), `docs/PLATFORM.md`
   `motor`), `library.py` (motor thermal models imported as YAML into the user folder, copied into the motor
   component), `report.py` (figures, PDF section, Excel).
   `battery.py`: thermal validation of the traction battery (REQ-THERM-038…043), the cell node of `battery/model.py` with
-  the battery result of each case as first cycle, cycles chained with the state carried over; shown in the same Thermal tabs as the motor through the family switch
-  `thFam()` of `m_thermal.js` (REQ-THERM-044: `tbDataRender`, `tbRunRender`, `tbProfileRender`).
+  the battery result of each case as first cycle, cycles chained with the state carried over. The thermal UI is part of
+  Performance (REQ-PERF-087…090): `m_thermal.js` has the Thermal tab (`thermal.run` = settings, `thermal.profile` with the
+  family switch `thFam()`, `thermal.advanced`), the per-case fields shown in the case form (`thCaseFields`, stored in
+  `project.thermal.cases`) and the temperatures of Case analysis/Summary (`perfTempCaseHtml`, `perfTempAll`, `TEMP_CASE`).
 - `src/simtool/core/strictyaml.py` (model files: UTF-8/BOM, safe YAML, duplicated keys rejected, one clear error) and
   `core/builtin.py` (read-only built-in library inside the executable, `SIMTOOL_BUILTIN_LIBRARY` in tests; REQ-VEH-047).
   The thermal motor model file has its own complete checker, `thermal/modelfile.py` (REQ-VEH-046); the motor form is
@@ -121,7 +123,7 @@ planning each version), `docs/PLATFORM.md`
   layers: company palette, optional installed brand folder, user settings; recent projects in the user
   folder; `SIMTOOL_USER_DIR` and `SIMTOOL_COMPANY_BRANDING` in tests), `static/` (dependency-free
   HTML/CSS/JS, bundled fonts): `js/core.js` (state, `MODULES` and navigation: start screen, then module pages as
-  tabs; bound forms with `help`), `js/guides.js` (in-app guide of every page: keep it updated with each feature),
+  tabs; a 4th item `[route, label, hidden, tab]` groups pages as sub-tabs of one tab, REQ-GEN-083; bound forms with `help`), `js/guides.js` (in-app guide of every page: keep it updated with each feature),
   `js/icons.js` (component icons), `js/diagram.js` (diagram editor, vertical mode), `js/m_*.js` (pages of each
   module: general, vehicle, perf, aux, harm, sch, thermal). The UI works on the same dictionary as the project YAML.
 - No user manual: every new page or feature gets its guide in `guides.js` and «?» help on the fields that need it.
