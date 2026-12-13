@@ -40,8 +40,7 @@ def fake_splash(monkeypatch):
     monkeypatch.setattr(splash, "_closed", False)
     monkeypatch.setattr(splash, "_mod", None)
     monkeypatch.setattr(splash, "SAFETY_S", 3600)
-    for name, value in (("_ticker", None), ("_label", ""), ("_target", 0.0), ("_shown", 0.0), ("TICK_S", 3600), ("_stop", threading.Event())):
-        monkeypatch.setattr(splash, name, value)
+    monkeypatch.setattr(splash, "_target", 0.0)
     monkeypatch.setenv("SIMTOOL_SPLASH_LOG", "1")
     monkeypatch.delenv("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", raising=False)   # restored after main() sets it
     return m
@@ -107,11 +106,8 @@ def test_progress_then_closed_when_the_page_has_loaded(fake_splash, monkeypatch)
     monkeypatch.setattr(splash, "close_later", lambda s: seen.setdefault("later", []).append(s))
     fake_webview(monkeypatch, run)
     launcher._app(False, 0)
-    labels = [t.split("     ", 1)[1] for t in fake_splash.texts]
-    assert labels == ["Loading the calculation libraries\u2026", "Starting the local server\u2026",
-                      "Opening the window\u2026"]
-    assert fake_splash.texts[0].startswith("\u25cb")           # the bar starts empty…
-    assert fake_splash.texts[-1].count("\u25cf") > 0           # …and has moved by the last step
+    assert fake_splash.texts == ["65|Loading the calculation libraries\u2026", "75|Starting the local server\u2026",
+                                 "100|Opening the window\u2026"]
     assert seen["before"] == 0 and seen["after"] == 1
     assert seen["later"] == [splash.SAFETY_S]           # safety close armed when the screen is first reached
     splash.close()
@@ -239,22 +235,54 @@ def test_every_step_is_logged(fake_splash, monkeypatch, tmp_path):
         assert step in log, (step, log)
 
 
-def test_progress_bar_keeps_moving_and_stops_when_closed(fake_splash, monkeypatch):
-    """REQ-GEN-071: the bar (drawn as text) moves during a long step, and nothing is sent after the screen closed."""
+def test_progress_bar_is_drawn_and_moves_in_tcl_tk():
+    """REQ-GEN-071: the bar is drawn by the loading screen's own Tcl/Tk script and eases towards the percentage it is
+    sent, with the text and the percentage shown. Runs where Tk and a display exist (Windows)."""
+    templates = pytest.importorskip("PyInstaller.building.splash_templates")
+    tkinter = pytest.importorskip("tkinter")
+    import base64
     import time
-    monkeypatch.setattr(splash, "TICK_S", 0.01)
-    splash.update("Loading", 0.65)
-    time.sleep(0.4)
-    bars = [t.split("     ")[0] for t in fake_splash.texts]
-    assert len(set(bars)) > 2                                  # it changes, not stuck on one picture
-    assert all(b.count("\u25cf") <= round(0.65 * splash.BAR_CELLS) + 1 for b in bars)   # never past the step
-    splash.close("test")
-    n = len(fake_splash.texts)
-    time.sleep(0.1)
-    assert len(fake_splash.texts) == n
+    ms = _make_splash_module()
+    try:
+        tcl = tkinter.Tcl()
+        tcl.eval("package require Tk")
+    except tkinter.TclError as exc:
+        pytest.skip(f"no Tk display: {exc}")
+    original = templates.build_script
+    try:
+        ms.install_progress_bar(templates)
+        png = ROOT / "packaging" / "_test_splash_bar.png"
+        try:
+            ms.make_splash(png, version="1.2.3")
+            tcl.eval("set _image_data [binary decode base64 {%s}]" % base64.b64encode(png.read_bytes()).decode())
+        finally:
+            png.unlink(missing_ok=True)
+        script = templates.build_script(text_options={
+            "pad_x": ms.TEXT_POS[0], "pad_y": ms.TEXT_POS[1], "color": ms.TEXT_COLOR, "font": "TkDefaultFont",
+            "font_size": ms.TEXT_SIZE, "default_text": ms.TEXT_DEFAULT}, always_on_top=True)
+        # the same minification as PyInstaller: stripped lines, no comment lines, single spaces
+        import re
+        script = re.sub(" +", " ", "\n".join(x.strip() for x in script.splitlines() if x.strip() and not x.strip().startswith("#")))
+        tcl.eval(script)
+        tcl.eval("set status_text {%s}" % splash.message("Loading the calculation libraries\u2026", 0.65))
+        assert tcl.eval(".root.canvas itemcget vartext -text") == "Loading the calculation libraries\u2026"
+        widths = []
+        for _ in range(4):
+            t = time.monotonic()
+            while time.monotonic() - t < 0.25:
+                tcl.eval("update")
+            x = [float(v) for v in tcl.eval(".root.canvas coords sp_fill").split()]
+            widths.append(x[2] - x[0])
+        assert widths == sorted(widths) and widths[-1] > widths[0] > 0          # it moves, forwards
+        assert widths[-1] <= 0.65 * (ms.BAR["x1"] - ms.BAR["x0"]) + 1          # never past the step
+        assert tcl.eval(".root.canvas itemcget sp_pct -text").endswith("%")
+        tcl.eval("set status_text {Plain text}")                                 # text without percentage still works
+        assert tcl.eval(".root.canvas itemcget vartext -text") == "Plain text"
+    finally:
+        templates.build_script = original
+        tcl.eval("catch {unset env(_PYI_SPLASH_IPC)}; catch {close $server_socket}; destroy .")
 
 
-def test_bar():
-    assert splash.bar(0) == " ".join(["\u25cb"] * splash.BAR_CELLS)
-    assert splash.bar(1) == " ".join(["\u25cf"] * splash.BAR_CELLS)
-    assert splash.bar(0.5, blink=True).count("\u25cf") == splash.BAR_CELLS // 2 + 1
+def test_message():
+    assert splash.message("Loading", 0.654) == "65|Loading"
+    assert splash.message("Done", 2) == "100|Done"

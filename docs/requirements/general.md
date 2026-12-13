@@ -179,4 +179,4 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 - 2026-12-13: REQ-GEN-078…080 (project's train on the start screen and recent projects, vehicle picture on report covers and title slides, bundled 3D library), asked by the author after the 3D prototype.
 - 2026-12-13: REQ-GEN-078…080 done in 0.1.0.
 - 2026-12-13: REQ-GEN-081 (one folded/unfolded state of the guide, kept when changing tab and after a restart), asked by the author; replaces REQ-GEN-055; done.
-- 2026-12-13: REQ-GEN-071 (author: the progress bar of dots does not look good; of three designs the accent-colour bar with glint and percentage was proposed): drawn, smoothly animated progress bar.
+- 2026-12-13: REQ-GEN-071 (author: the progress bar of dots does not look good; of three designs the author chose the accent-colour bar with glint and percentage): drawn, smoothly animated progress bar; done.

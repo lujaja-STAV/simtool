@@ -30,6 +30,77 @@ TEXT_SIZE = 10
 TEXT_DEFAULT = "Starting simtool..."   # in the Tcl script itself: plain ASCII (the bar comes with the first update)
 
 
+# Progress bar (REQ-GEN-071): drawn and animated by the Tcl/Tk script of the loading screen itself, so it moves
+# smoothly even while Python is busy importing. The application sends «<percent>|<text>» (``app/splash.py``): the bar
+# eases towards that percentage, a glint runs along its filled part and the percentage is shown at its right end.
+BAR = {"x0": 40, "x1": 600, "y": 338, "width": 4, "track": "#24507F", "fill": "#A8AD00", "glint": "#DDE25C",
+       "pct": "#D5DA3A", "pct_y": 322}
+PROGRESS_TCL = """
+set sp_cur 0.0
+set sp_target 0.0
+set sp_glint 0
+.root.canvas create line {x0} {y} {x1} {y} -width {width} -capstyle round -fill {track} -tags sp_track
+.root.canvas create line {x0} {y} {x0} {y} -width {width} -capstyle round -fill {fill} -tags sp_fill -state hidden
+.root.canvas create line {x0} {y} {x0} {y} -width {width} -capstyle round -fill {glint} -tags sp_glint -state hidden
+font create sp_font {{*}}[font actual myFont]
+font configure sp_font -weight bold
+.root.canvas create text {x1} {pct_y} -anchor se -fill {pct} -font sp_font -text "" -tags sp_pct
+proc sp_status {{args}} {{
+    global status_text sp_target
+    set label $status_text
+    if {{[regexp {{^([0-9]+)[|](.*)$}} $status_text -> p label]}} {{
+        set sp_target [expr {{min(1.0, $p / 100.0)}}]
+    }}
+    .root.canvas itemconfigure vartext -text $label
+}}
+trace remove variable status_text write [list canvas_text_update .root.canvas vartext]
+trace add variable status_text write sp_status
+sp_status
+proc sp_tick {{}} {{
+    global sp_cur sp_target sp_glint
+    set gap [expr {{$sp_target - $sp_cur}}]
+    if {{$gap > 0}} {{
+        set sp_cur [expr {{min($sp_target, $sp_cur + max(0.0008, $gap * 0.025))}}]
+    }}
+    set xe [expr {{{x0} + ({x1} - {x0}) * $sp_cur}}]
+    if {{$xe - {x0} < 1}} {{
+        .root.canvas itemconfigure sp_fill -state hidden
+        .root.canvas itemconfigure sp_glint -state hidden
+    }} else {{
+        .root.canvas coords sp_fill {x0} {y} $xe {y}
+        .root.canvas itemconfigure sp_fill -state normal
+        set sp_glint [expr {{($sp_glint + 5) % int($xe - {x0} + 120)}}]
+        set g1 [expr {{max({x0}, {x0} + $sp_glint - 40)}}]
+        set g2 [expr {{min($xe, {x0} + $sp_glint)}}]
+        if {{$g2 - $g1 > 2}} {{
+            .root.canvas coords sp_glint $g1 {y} $g2 {y}
+            .root.canvas itemconfigure sp_glint -state normal
+        }} else {{
+            .root.canvas itemconfigure sp_glint -state hidden
+        }}
+    }}
+    .root.canvas itemconfigure sp_pct -text "[expr {{int(round($sp_cur * 100))}}]%"
+    after 16 sp_tick
+}}
+sp_tick
+""".format(**BAR)
+
+
+def install_progress_bar(templates=None):
+    """Adds the progress bar to the Tcl/Tk script PyInstaller writes for the loading screen (called by the spec)."""
+    if templates is None:
+        from PyInstaller.building import splash_templates as templates
+    if getattr(templates.build_script, "simtool_bar", False):
+        return templates
+    original = templates.build_script
+
+    def build_script(*args, **kwargs):
+        return original(*args, **kwargs) + "\n" + PROGRESS_TCL
+    build_script.simtool_bar = True
+    templates.build_script = build_script
+    return templates
+
+
 def _font(name: str, px: int):
     from PIL import ImageFont
     try:

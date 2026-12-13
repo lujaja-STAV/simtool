@@ -34,6 +34,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ### Changed
 - **The guide no longer unfolds when changing page or tab** (REQ-GEN-081): folded or unfolded is one choice for the
   whole application, kept after closing simtool, as are the other settings of this computer (theme, zoom…).
+- **Progress bar of the loading screen** (REQ-GEN-071): a thin accent-colour bar that moves smoothly, with a glint
+  and the percentage.
 - The local build script (`packaging\build_windows.bat`) no longer runs the tests, which GitHub runs on every push;
   `build_windows.bat --tests` runs them first (REQ-GEN-071).
 - **Load cycle only per case** (REQ-THERM-049): Thermal → Simulations no longer has a default load cycle; each

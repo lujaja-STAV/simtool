@@ -44,7 +44,8 @@ planning each version), `docs/PLATFORM.md`
   `homeState`/`homeFigures` (add a case there for each new module). Page animation (REQ-GEN-069) is `pg-enter` in
   `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`.
 - Loading screen of the executable (REQ-GEN-071): `packaging/make_splash.py` draws it (the spec builds it, Splash
-  target; skipped where Tcl/Tk is missing); `app/splash.py` writes the progress and closes it when the page has loaded.
+  target; skipped where Tcl/Tk is missing); `app/splash.py` sends «percent|text» and closes it when the window shows; the
+  progress bar is Tcl drawn and animated by the screen itself (`make_splash.PROGRESS_TCL`, added by `install_progress_bar()`).
   The train icon is drawn by `app/appicon.py` (`make_icon.py` saves it for the .exe; `window_icon()` for the window, REQ-GEN-074).
 - 3D (REQ-VEH-087…091, REQ-GEN-078…080, REQ-PERF-084): `vehicle/types.py` (vehicle types, typical layouts, `guess`);
   `static/vendor/three3d.js` (bundled three.js, lazy-loaded; rebuild in `docs/PLATFORM.md`); `js/train3d.js` (`T3D`:

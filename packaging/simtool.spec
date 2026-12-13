@@ -83,6 +83,7 @@ def loading_screen():
         sys.path.insert(0, os.path.join(ROOT, "packaging"))
         import make_splash
         png = make_splash.make_splash(version=__version__)
+        make_splash.install_progress_bar()          # drawn, animated progress bar (REQ-GEN-071)
         return Splash(
             str(png), binaries=a.binaries, datas=a.datas,
             text_pos=make_splash.TEXT_POS, text_size=make_splash.TEXT_SIZE,
