@@ -195,6 +195,19 @@ async function homeTrain3d(box, info) {
     return true;
   } catch (_) { return false; }
 }
+/* Welcome screen without images (REQ-GEN-082): the 3D picture of the last recent project's vehicle, or of a generic
+   regional unit in the company livery when there is none; nothing (the gradient alone) without 3D. */
+async function welcomeTrain3d(box, list) {
+  if (!T3D.supported() || !box) return;
+  const last = list.find((x) => x.thumb && Array.isArray(x.thumb.axles) && x.thumb.axles.length);
+  const th = last ? last.thumb : { axles: [[[1, 1]], [[0, 0]], [[1, 1]]], type: "emu-single" };
+  try {
+    const url = await shot(T3D.specFromThumb(th), 1500, 560, { transparent: true, keep: true });
+    if (!url || !box.isConnected || box.querySelector(".wl-photo")) return;
+    box.innerHTML = `<img class="wl-train" src="${url}" alt="">`;
+    if (last) box.insertAdjacentHTML("beforeend", `<span class="wl-cap">${esc(last.name)}</span>`);
+  } catch (_) { /* the gradient alone */ }
+}
 async function recentThumbs3d(box, list) {
   if (!T3D.supported()) return;
   for (const x of list) {

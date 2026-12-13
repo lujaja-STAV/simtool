@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **A welcome screen with life** (REQ-GEN-082): the welcome images fill a band across the whole width, blended into
+  the primary colour and slowly drifting (several images take turns); without images the band shows the 3D train of
+  the last project. The three actions are cards with icons over the band and the recent projects are cards with their
+  3D picture.
 - **Vehicle type chosen when the project is created** (REQ-VEH-087…089): Locomotive (single cab, double cab, central
   cab), EMU (metro, single-deck regional, double-deck regional) and LRV (tram-train, low-floor tram), as cards with a
   3D picture; each starts with its typical layout. The layout can now share a bogie between two cars and have modules

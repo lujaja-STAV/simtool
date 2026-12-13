@@ -998,25 +998,6 @@ ul.circ .seg { display: block; font-size: 11.5px; font-family: var(--mono); }
 ul.circ li.blocking > .dev b { color: var(--bad, #B42318); }
 
 /* Welcome screen (REQ-GEN-039) */
-.page.welcome { display: flex; align-items: flex-start; justify-content: center; padding-top: 6vh; }
-.welcome-box { width: 100%; max-width: 760px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.welcome-mark { width: 72px; height: 72px; border-radius: 22px; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 8px; }
-.welcome-mark svg { width: 40px; height: 40px; }
-.welcome-logo { max-height: 90px; margin-bottom: 8px; }
-.welcome-logo img, .welcome-logo svg { max-height: 90px; max-width: 320px; }
-.welcome-box h1 { font-size: 44px; margin: 0; letter-spacing: -0.5px; }
-.welcome-ver { margin: 0; color: var(--muted); font-family: var(--mono, monospace); }
-.welcome-sub { margin: 6px 0 22px; color: var(--muted); font-size: 15px; }
-.welcome-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; }
-.welcome-btn { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 20px 18px; border-radius: var(--r-card, 16px); border: 1px solid var(--line); background: var(--surface); cursor: pointer; font: inherit; color: var(--ink); min-height: 110px; }
-.welcome-btn b { font-size: 16px; }
-.welcome-btn span { color: var(--muted); font-size: 13px; }
-.welcome-btn:hover { border-color: var(--primary); box-shadow: 0 4px 16px rgba(0, 0, 0, .06); }
-.welcome-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.welcome-btn.primary span { color: rgba(255, 255, 255, .85); }
-.welcome-recent { width: 100%; text-align: left; margin-top: 26px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card, 16px); padding: 12px 8px 4px; }
-.welcome-recent .section-title { margin: 0 12px 4px; }
-@media (max-width: 720px) { .welcome-actions { grid-template-columns: 1fr; } }
 
 /* Read-only side panel and edit window (REQ-GEN-040) */
 .ro-source { display: none !important; }
@@ -1034,10 +1015,6 @@ ul.circ li.blocking > .dev b { color: var(--bad, #B42318); }
 .edit-dlg .edit-host { overflow: auto; padding: 4px 6px 10px; }
 .edit-dlg .edit-host > .panel { max-width: none; border: 0; flex: 1 1 auto; }
 .help-pop { z-index: 95; }
-.page.welcome { width: 100%; justify-content: flex-start; }
-/* centred while it fits; when the recent projects make it taller than the window it starts at the top and the page
-   scrolls, so the logo or the images are never cut off (REQ-GEN-046) */
-.page.welcome .welcome-box { margin: auto; flex-shrink: 0; }
 
 /* Car columns and bogies of the power architecture (REQ-VEH-037, REQ-VEH-039) */
 svg.diagram .band.nocar { fill: rgba(255, 244, 229, .7); stroke: #D9822B; stroke-dasharray: 8 5; }
@@ -1049,11 +1026,6 @@ svg.diagram .bogie text { font: 600 11px var(--sans); fill: var(--muted); cursor
 .rev-changes ul { padding-left: 16px; color: var(--muted); }
 
 /* Welcome images (REQ-GEN-041) */
-.welcome-images { display: flex; gap: 18px; justify-content: center; align-items: flex-end; width: 100%; margin-bottom: 14px; }
-.welcome-images img { max-height: 230px; max-width: 100%; object-fit: contain; flex: 1 1 0; min-width: 0; }
-.welcome-images.n1 img { max-height: 280px; }
-.page.welcome:has(.has-images) { padding-top: 3vh; }
-.welcome-box.has-images { max-width: 980px; }
 .welcome-thumbs { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
 .welcome-thumbs figure { margin: 0; width: 190px; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: var(--surface); }
 .welcome-thumbs img { width: 100%; height: 100px; object-fit: contain; display: block; background: repeating-conic-gradient(#f2f3f5 0 25%, #fff 0 50%) 0 0 / 14px 14px; border-radius: 8px; }
@@ -1966,3 +1938,64 @@ tr.sel-car td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 .t3d-bar label { flex-direction: row !important; margin: 0; }
 .t3d-bar input[type=checkbox], td.center input[type=checkbox] { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0; }
 td.center { text-align: center; }
+
+/* ------------------------------------------------------------------ welcome screen (REQ-GEN-039, REQ-GEN-082) */
+.page.welcome { display: block; width: 100%; max-width: none; padding: 0; }
+.wl-hero { position: relative; height: clamp(300px, 46vh, 460px); overflow: hidden; color: #fff;
+  background: radial-gradient(110% 90% at 72% 38%, color-mix(in srgb, var(--primary) 70%, white 14%) 0%, var(--primary) 48%, color-mix(in srgb, var(--primary) 68%, black) 100%); }
+.wl-hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); z-index: 3; }
+.wl-media { position: absolute; inset: 0; }
+.wl-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 55%; opacity: 0;
+  transition: opacity 1.6s ease; animation: wl-drift 32s ease-in-out infinite alternate; }
+.wl-photo.on { opacity: 1; }
+@keyframes wl-drift { from { transform: scale(1.03) translateX(0); } to { transform: scale(1.13) translateX(-2%); } }
+.wl-shade { position: absolute; inset: 0; pointer-events: none; }
+.wl-hero.has-photo .wl-shade { background:
+  linear-gradient(90deg, color-mix(in srgb, var(--primary) 96%, transparent) 0%, color-mix(in srgb, var(--primary) 86%, transparent) 30%,
+                         color-mix(in srgb, var(--primary) 32%, transparent) 62%, color-mix(in srgb, var(--primary) 4%, transparent) 100%),
+  linear-gradient(0deg, color-mix(in srgb, var(--primary) 60%, transparent) 0%, transparent 45%); }
+.wl-train { position: absolute; right: -6%; top: 12%; width: min(1150px, 78%); filter: drop-shadow(0 28px 28px rgba(0, 0, 0, .35));
+  -webkit-mask-image: linear-gradient(90deg, transparent 2%, #000 22%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 2%, #000 22%, #000 86%, transparent 100%); animation: wl-float 9s ease-in-out infinite alternate; }
+@keyframes wl-float { from { transform: translateY(0); } to { transform: translateY(-8px); } }
+.wl-cap { position: absolute; right: 28px; bottom: 82px; font-size: 12px; color: rgba(255, 255, 255, .7); }
+.wl-cap::before { content: "Last opened · "; }
+.wl-text { position: absolute; z-index: 2; left: max(40px, calc(50% - 560px)); top: 50%; transform: translateY(-62%); max-width: 520px; }
+.wl-text h1 { font-size: clamp(44px, 5vw, 64px); line-height: 1; margin: 0; letter-spacing: -1px; font-weight: 800; }
+.wl-sub { font-size: 17px; line-height: 1.45; margin: 14px 0 0; opacity: .9; }
+.wl-ver { display: inline-block; margin-top: 18px; font-family: var(--mono, monospace); font-size: 12px; padding: 4px 10px; border-radius: 99px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .28); }
+.wl-logo { position: absolute; z-index: 2; right: 24px; top: 20px; background: #fff; border-radius: 12px; padding: 8px 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+.wl-logo img, .wl-logo svg { display: block; max-height: 40px; max-width: 180px; }
+.wl-body { position: relative; z-index: 4; max-width: 1120px; margin: -64px auto 0; padding: 0 24px 40px; }
+.wl-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.wl-act { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: auto auto; column-gap: 14px; row-gap: 3px; align-items: center; text-align: left;
+  padding: 18px; border-radius: var(--r-card, 16px); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer;
+  min-height: 104px; box-shadow: 0 10px 30px color-mix(in srgb, var(--primary) 14%, transparent); transition: transform .15s ease, box-shadow .15s ease; }
+.wl-act:hover { transform: translateY(-2px); box-shadow: 0 14px 34px color-mix(in srgb, var(--primary) 22%, transparent); border-color: var(--primary); }
+.wl-act:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.wl-ic { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--primary-soft); color: var(--primary); }
+.wl-act b { font-size: 16px; align-self: end; }
+.wl-act > span:last-child { font-size: 13px; color: var(--muted); align-self: start; }
+.wl-act.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.wl-act.primary > span:last-child { color: rgba(255, 255, 255, .82); }
+.wl-act.primary .wl-ic { background: rgba(255, 255, 255, .15); color: #fff; }
+.page.welcome .welcome-tour { margin: 18px 0 0; }
+.welcome-recent { margin-top: 30px; }
+.wl-h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 2px 10px; font-weight: 700; }
+.welcome-recent .recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; padding: 0; }
+.welcome-recent .recent li { position: relative; }
+.welcome-recent .recent li + li button { border-top: 0; }
+.welcome-recent .recent button.has-thumb { display: flex; flex-direction: column; align-items: stretch; gap: 2px; height: 100%; padding: 10px 12px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; transition: transform .15s ease, border-color .15s ease; }
+.welcome-recent .recent button.has-thumb:hover { background: var(--surface); border-color: var(--primary); transform: translateY(-2px); }
+.welcome-recent .recent button.has-thumb .r-thumb { width: 100%; height: 92px; margin-bottom: 6px; border-radius: 10px; object-fit: contain;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 7%, var(--surface)), var(--surface)); }
+.welcome-recent .recent button.has-thumb svg.r-thumb { padding: 22px 16px; box-sizing: border-box; }
+.welcome-recent .recent .r-x { top: 16px; right: 16px; transform: none; background: var(--surface); }
+@media (max-width: 860px) { .wl-acts { grid-template-columns: 1fr; } .wl-train { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .wl-photo, .wl-train { animation: none; } .wl-photo { transition: none; } }
+/* the band is turned back as a whole (no-invert): its pictures must not be turned back a second time */
+html[data-theme="dark"] .wl-hero img.wl-photo, html[data-theme="dark"] .wl-hero .wl-logo img { filter: none; }
+html[data-theme="dark"] .wl-hero img.wl-train { filter: drop-shadow(0 28px 28px rgba(0, 0, 0, .35)); }
+.welcome-recent .recent button.has-thumb > span { align-self: stretch; text-align: left; }

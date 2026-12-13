@@ -102,26 +102,58 @@ function relTime(t) {
   return new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/* ================================================================== welcome screen (REQ-GEN-039) */
+/* ================================================================== welcome screen (REQ-GEN-039, REQ-GEN-082) */
+/* A band across the whole width: the welcome images fill it edge to edge, blended into the primary colour from the
+   left where the name sits (one after another with a cross-fade when there are several); without images, the 3D
+   picture of the last recent project's vehicle. The three actions overlap its lower edge; the recent projects follow
+   as cards. */
+const WELCOME_ICONS = {
+  open: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  example: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+  new: '<path d="M12 5v14M5 12h14"/>',
+};
+function welcomeAct(act, title, text, primary) {
+  return `<button type="button" class="wl-act${primary ? " primary" : ""}" data-act="${act}">
+    <span class="wl-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${WELCOME_ICONS[act]}</svg></span>
+    <b>${title}</b><span>${text}</span></button>`;
+}
 page("welcome", {
   render(el) {
     const t = S.theme || {}, name = t.product_name || "SimTool";
-    const imgs = (S.welcome || []).slice(0, 3);
-    el.innerHTML = `<section class="welcome-box${imgs.length ? " has-images" : ""}" aria-label="Welcome">
-        ${imgs.length ? `<div class="welcome-images n${imgs.length}">${imgs.map((n) => `<img src="/branding/welcome/${encodeURIComponent(n)}?v=${S.logoV || 0}" alt="">`).join("")}</div>` : ""}
-        ${S.hasLogo ? `<div class="welcome-logo">${logoHtml()}</div>` : imgs.length ? "" : `<span class="welcome-mark" aria-hidden="true">${ICON_MARK}</span>`}
-        <h1>${esc(name)}</h1><p class="welcome-ver">Version ${esc(S.info.version)}</p>
-        <p class="welcome-sub">Electrical modelling of railway vehicles: one vehicle model, every analysis.</p>
-        <div class="welcome-actions">
-          <button type="button" class="welcome-btn primary" data-act="open"><b>Open existing project</b><span>A project file (.simtool, or .yaml of earlier versions) on this computer</span></button>
-          <button type="button" class="welcome-btn" data-act="example"><b>Open example project</b><span>A complete invented vehicle to try every module</span></button>
-          <button type="button" class="welcome-btn" data-act="new"><b>Create new project</b><span>Start from an empty vehicle</span></button>
+    const imgs = S.welcome || [];
+    clearInterval(S.welcomeT);
+    el.innerHTML = `<section class="wl-hero no-invert${imgs.length ? " has-photo" : ""}" aria-label="Welcome">
+        <div class="wl-media" id="wlMedia">${imgs.map((n, i) => `<img class="wl-photo${i === 0 ? " on" : ""}" src="/branding/welcome/${encodeURIComponent(n)}?v=${S.logoV || 0}" alt="">`).join("")}</div>
+        <div class="wl-shade" aria-hidden="true"></div>
+        <div class="wl-text">
+          <h1>${esc(name)}</h1>
+          <p class="wl-sub">Electrical modelling of railway vehicles: one vehicle model, every analysis.</p>
+          <span class="wl-ver">Version ${esc(S.info.version)}</span>
+        </div>
+        ${S.hasLogo ? `<div class="wl-logo">${logoHtml()}</div>` : ""}
+      </section>
+      <div class="wl-body">
+        <div class="wl-acts">
+          ${welcomeAct("open", "Open existing project", "A project file (.simtool, or .yaml of earlier versions) on this computer", true)}
+          ${welcomeAct("example", "Open example project", "A complete invented vehicle to try every module")}
+          ${welcomeAct("new", "Create new project", "Choose the vehicle type and start from it")}
         </div>
         ${typeof tourOffered === "function" && tourOffered() ? `<div class="welcome-tour"><span><b>New to simtool?</b> A five-step tour on the example project shows the essentials.</span>
           <button type="button" class="btn primary" data-act="tour">Take the tour</button><button type="button" class="btn ghost" data-act="tour-no">No, thanks</button></div>` : ""}
-        <div class="welcome-recent"><h2 class="section-title">Recent projects</h2><div id="recentBox"><p class="hint">Loading…</p></div></div>
-      </section>`;
-    recentList();
+        <div class="welcome-recent"><h2 class="wl-h2">Recent projects</h2><div id="recentBox"><p class="hint">Loading…</p></div></div>
+      </div>`;
+    if (imgs.length > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      let k = 0;
+      S.welcomeT = setInterval(() => {
+        const ph = document.querySelectorAll("#wlMedia .wl-photo");
+        if (!ph.length) { clearInterval(S.welcomeT); return; }
+        ph[k % ph.length].classList.remove("on"); k++; ph[k % ph.length].classList.add("on");
+      }, 8000);
+    }
+    recentList().then((list) => {
+      if (imgs.length || !$("wlMedia")) return;
+      if (typeof welcomeTrain3d === "function") welcomeTrain3d($("wlMedia"), list || []);
+    });
   },
 });
 
@@ -152,7 +184,8 @@ function recentFolder(path) {
   return i > 0 ? path.slice(0, i) : path;
 }
 function recentList() {
-  api("/api/recent").then((r) => recentRender(r.recent)).catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; });
+  return api("/api/recent").then((r) => { recentRender(r.recent); return r.recent; })
+    .catch(() => { const box = $("recentBox"); if (box) box.innerHTML = '<p class="hint">Not available.</p>'; return []; });
 }
 /* Recent projects (REQ-GEN-036/070/075): thumbnail, name, folder of the file, summary, when; «×» removes it from the
    list (the file itself is never deleted) with «Undo». */
@@ -1060,10 +1093,10 @@ page("settings", {
           <label class="field"><span>Name in the project history</span><input type="text" id="userName" value="${esc(S.userName || "")}" placeholder="${esc(S.computerUser || "")}" maxlength="80"></label></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Modules in development</span>${helpBtn("Auxiliaries, Battery, Schematics and Harmonics & EMC are not part of this version: they are hidden from the menus. Turn this on, on this computer only, to use them as a preview.")}</div><div class="card-body">
           <label class="check"><input type="checkbox" id="devMods" ${devModules() ? "checked" : ""}> Show modules in development (preview)</label></div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Welcome screen images</span>${helpBtn("Images shown large on the welcome screen, side by side (up to three), e.g. vehicles of the company. PNG with a transparent background looks best; PNG, JPEG or WebP up to 8 MB. They stay on this computer (or in the company brand folder «branding/welcome» next to the executable), never in the repository.")}</div><div class="card-body">
+        <div class="card"><div class="card-head"><span class="card-title">Welcome screen images</span>${helpBtn("Images that fill the band at the top of the welcome screen, blended into the primary colour, one after another when there are several (e.g. vehicles of the company). A wide landscape photo, at least 1600 px wide, looks best; PNG, JPEG or WebP up to 8 MB. They stay on this computer (or in the company brand folder «branding/welcome» next to the executable), never in the repository.")}</div><div class="card-body">
           <div class="welcome-thumbs">${(S.welcome || []).map((n, i) => `<figure><img src="/branding/welcome/${encodeURIComponent(n)}?v=${S.logoV || 0}" alt=""><figcaption><span class="ell">${esc(n)}</span>
             <button type="button" class="btn small icon" data-wmove="${i}:-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(n)} left">◀</button><button type="button" class="btn small icon" data-wmove="${i}:1" ${i === S.welcome.length - 1 ? "disabled" : ""} aria-label="Move ${esc(n)} right">▶</button>
-            <button type="button" class="btn small danger" data-wdel="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></figcaption></figure>`).join("") || '<p class="hint">No images: the welcome screen shows the product mark.</p>'}</div>
+            <button type="button" class="btn small danger" data-wdel="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></figcaption></figure>`).join("") || '<p class="hint">No images: the welcome screen shows the 3D picture of the vehicle of the last project.</p>'}</div>
           <div class="row"><button type="button" class="btn" id="welUp">Add image…</button></div></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Company and colours</span></div><div class="form">
           <label class="field"><span>Company name ${helpBtn("Shown on the start screen, the PDF cover and the page footers of the reports.")}</span><input type="text" id="coName" value="${esc(t.company || "")}"></label>

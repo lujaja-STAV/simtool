@@ -406,7 +406,7 @@ const GUIDES = {
       ["Plot series", "Eight colours used in order by every plot with several curves."],
       ["Share", "Export the theme to a file and import it on another computer."],
       ["Cable library", "Types of the power cables: section, material, rated voltage, shielded, R' at 20 °C, C' for shielded cables. Your own types are kept on this computer."],
-      ["Welcome screen images", "Images shown large on the welcome screen (e.g. vehicles of the company): PNG with a transparent background looks best. They stay on this computer, or in «branding/welcome» next to the executable for everyone."],
+      ["Welcome screen images", "Photos that fill the band at the top of the welcome screen, blended into the primary colour, one after another when there are several (e.g. vehicles of the company): a wide landscape photo, at least 1600 px wide, looks best. They stay on this computer, or in «branding/welcome» next to the executable for everyone."],
       ["Modules in development", "Auxiliaries, Battery, Schematics and Harmonics & EMC are not part of this version. «Show modules in development» (this computer only) makes them usable as a preview."],
     ],
   },

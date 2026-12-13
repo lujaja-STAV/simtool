@@ -42,7 +42,8 @@ planning each version), `docs/PLATFORM.md`
   `renderHeader()`. Welcome tour (REQ-GEN-067): `js/tour.js` (`TOUR_STEPS`; keep its targets when pages change).
 - Start screen (REQ-GEN-068): `page("home")` in `m_general.js`; a module's state and key figures come from
   `homeState`/`homeFigures` (add a case there for each new module). Page animation (REQ-GEN-069) is `pg-enter` in
-  `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`.
+  `go()`; recent-project thumbnails (REQ-GEN-070) are `api.recent_list` + `trainThumb`. Welcome screen (REQ-GEN-082): `page("welcome")`
+  (band `.wl-hero` with the welcome images, else `welcomeTrain3d` in `vehicle3d.js`).
 - Loading screen of the executable (REQ-GEN-071): `packaging/make_splash.py` draws it (the spec builds it, Splash
   target; skipped where Tcl/Tk is missing); `app/splash.py` sends «percent|text» and closes it when the window shows; the
   progress bar is Tcl drawn and animated by the screen itself (`make_splash.PROGRESS_TCL`, added by `install_progress_bar()`).
