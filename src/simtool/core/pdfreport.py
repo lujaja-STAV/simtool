@@ -105,6 +105,32 @@ def _drop_pool():
             pass
 
 
+def render_bytes(project: dict | None) -> bytes | None:
+    """The 3D picture of the vehicle that the application adds to the project it sends for a report (REQ-GEN-079):
+    ``_render_png``, a PNG as base64 or as a data URL; None when there is none or it is not a PNG."""
+    import base64
+    raw = (project or {}).get("_render_png") if isinstance(project, dict) else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        data = base64.b64decode(raw.split(",", 1)[1] if raw.startswith("data:") else raw, validate=False)
+    except (ValueError, IndexError):
+        return None
+    return data if data[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def render_png(project: dict | None):
+    """The picture of :func:`render_bytes` as an image array for matplotlib, or None."""
+    import io
+    data = render_bytes(project)
+    if data is None:
+        return None
+    try:
+        return plt.imread(io.BytesIO(data), format="png")
+    except Exception:                                    # noqa: BLE001  a broken picture leaves the cover as before
+        return None
+
+
 class PdfReport:
     def __init__(self, title: str, project: dict, theme: dict | None = None, description: str = "",
                  author: str | None = None, revision: str | None = None, draft: bool = False):
@@ -126,6 +152,7 @@ class PdfReport:
             "revision": revision,                  # code of the report revision (REQ-PERF-048), on the cover and every footer
         }
         self.draft = bool(draft)                   # preview (REQ-PERF-069): «DRAFT» on every page, no revision
+        self.render = render_png(self.project)     # REQ-GEN-079: 3D picture of the vehicle for the cover
         c = self.theme.get("colors") or {}
         self.primary, self.accent = c.get("primary", "#0B3F75"), c.get("accent", "#A8AD00")
         self.items: list[dict] = []
@@ -439,6 +466,15 @@ class PdfReport:
             fig.text(M / w, yy, lab, fontsize=9, color=MUTED, va="center")
             fig.text((M + 2.0) / w, yy, val or "—", fontsize=10, color=INK, va="center")
             fig.add_artist(plt.Line2D([M / w, 1 - M / w], [yy - 0.17 / h] * 2, color=LINE, lw=0.6))
+        if self.render is not None:                      # REQ-GEN-079: the vehicle under the table
+            top, bottom = y0 - len(rows) * 0.34 - 0.15, 0.95
+            ih, iw = self.render.shape[:2]
+            bw, bh = w - 2 * M, max(0.5, top - bottom)
+            k = min(bw / iw, bh / ih)
+            dw, dh = iw * k, ih * k
+            ax = fig.add_axes([(M + (bw - dw) / 2) / w, (bottom + (bh - dh) / 2) / h, dw / w, dh / h])
+            ax.imshow(self.render, interpolation="antialiased")
+            ax.set_axis_off()
         fig.add_artist(plt.Rectangle((0, 0), 1, 0.7 / h, color=self.primary, lw=0))
         fig.text(M / w, 0.35 / h, "simtool · Electrical modelling of railway vehicles", fontsize=8.5, color="white",
                  va="center")

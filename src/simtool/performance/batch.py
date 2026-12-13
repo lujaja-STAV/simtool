@@ -72,7 +72,8 @@ def case_key(project: dict, case: dict) -> str:
     arch = dict(project.get("architecture") or {})
     arch["nodes"] = [{k: v for k, v in n.items() if k not in ("x", "y", "rot", "tags")} for n in arch.get("nodes") or []
                      if isinstance(n, dict)]
-    sub = {"vehicle": project.get("vehicle"), "architecture": arch, "track": track,
+    veh = {k: v for k, v in (project.get("vehicle") or {}).items() if k not in ("livery", "type")}   # REQ-VEH-090: looks only
+    sub = {"vehicle": veh, "architecture": arch, "track": track,
            "case": {k: v for k, v in case.items() if k not in _NOT_INPUTS}}
     return hashlib.sha1(json.dumps(sub, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -813,6 +814,7 @@ def pptx_summary(project: dict, results: list, theme: dict | None = None, logo_p
     from ..core import progress
     from ..core.pdfreport import _png
     from ..core.pptx import Deck
+    from ..core.pdfreport import render_bytes
     from .static import REQUIREMENT_TYPES, evaluate
     ok = [r for r in results if "error" not in r]
     if not ok:
@@ -826,7 +828,7 @@ def pptx_summary(project: dict, results: list, theme: dict | None = None, logo_p
     deck.title_slide(p.get("name") or "Project", f"Performance summary · {veh.get('name') or 'Vehicle'}",
                      [f"{len(ok)} simulation case{'s' if len(ok) != 1 else ''} on {len(routes)} route{'s' if len(routes) != 1 else ''}",
                       f"{today} · simtool {__version__}"] + ([(theme or {}).get("company")] if (theme or {}).get("company") else []),
-                     logo_png)
+                     logo_png, picture_png=render_bytes(project))          # REQ-GEN-079
     progress.step(1, 6, "PowerPoint: key results")
 
     def f(x, nd=1):

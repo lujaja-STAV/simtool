@@ -53,6 +53,7 @@ def snapshot(project: dict, results: list[dict], thermal_max: dict | None = None
     cases = {c.get("id"): {k: v for k, v in c.items() if k != "id"} for c in perf.get("cases") or [] if c.get("id") in ids}
     veh = dict(project.get("vehicle") or {})
     modes = veh.pop("modes", None)
+    veh.pop("livery", None)                               # REQ-VEH-090: the colours of the 3D view are not an input
     arch = {n.get("name") or n.get("id"): n.get("params") or {} for n in (project.get("architecture") or {}).get("nodes") or []}
     routes = {}
     for t in perf.get("tracks") or []:

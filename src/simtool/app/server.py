@@ -23,7 +23,8 @@ API_LOCK = threading.RLock()
 
 #: POST routes that return JSON: route → function(body)
 JSON_ROUTES = {
-    "/api/new": lambda b: api.new_project(),
+    "/api/new": lambda b: api.new_project(b.get("type")),
+    "/api/vehicle/types": lambda b: api.vehicle_types(b.get("project")),
     "/api/example": lambda b: api.load_example(b.get("file", "")),
     "/api/open": lambda b: api.open_project(b.get("text", "")),
     "/api/parse": lambda b: {"value": api.parse_yaml(b.get("text", ""))},
@@ -279,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
         if STATIC not in f.parents or not f.is_file():
             return self._send(404, b"Not found", "text/plain; charset=utf-8")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if f.suffix in (".js", ".mjs"):                     # REQ-GEN-080: never what the Windows registry says
+            ctype = "text/javascript"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
         self._send(200, f.read_bytes(), ctype)

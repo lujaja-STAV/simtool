@@ -136,8 +136,20 @@ def cable_types_save(types: list) -> dict:
     return {"cables": _user(save_user_types, types)}
 
 
-def new_project() -> dict:
-    return {"project": empty_project(tracks=True), "filename": "project.yaml", "notes": []}
+def new_project(vtype: str | None = None) -> dict:
+    """A new project; with a vehicle type (REQ-VEH-087) its vehicle starts with the typical layout of the type."""
+    from ..vehicle import types as vtypes
+    if vtype and vtype not in vtypes.TYPES:
+        raise UserError(f"Unknown vehicle type «{vtype}»")
+    return {"project": empty_project(tracks=True, vtype=vtype), "filename": "project.yaml", "notes": []}
+
+
+def vehicle_types(project: dict | None = None) -> dict:
+    """The vehicle types for «New project» and the Vehicle pages (REQ-VEH-087), with the one that best fits the
+    layout of the project when it has no type yet."""
+    from ..vehicle import types as vtypes
+    lay = ((project or {}).get("vehicle") or {}).get("layout")
+    return {"types": vtypes.listing(), "guess": vtypes.guess(lay) if lay else None}
 
 
 def _opened(d) -> dict:
@@ -204,7 +216,7 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
             bid = f"{c}.{b}"
             bog.append({"id": bid, "friction": braked.get(bid), "axles": [
                 {"id": f"{bid}.{a}", "motor": motored.get(f"{bid}.{a}")} for a in range(1, int(n) + 1)]})
-        cars.append({"index": c, "name": names[c - 1], "bogies": bog,
+        cars.append({"index": c, "name": names[c - 1], "bogies": bog, "shared_next": bool(car.get("shared_next")),
                      "components": [n["name"] for n in g.nodes.values() if str(n["params"].get("car", "")) == str(c)
                                     and n["type"] in ("pantograph", "aux_converter")]})
     mass = []
@@ -219,7 +231,19 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
     for d in ds:
         if d.axle not in ax_ids:
             errors.append(f"Motor «{d.name}» drives axle {d.axle}, which is not in the layout")
+    # REQ-VEH-091: the axles whose motor is out of traction in each mode (motors shown isolated in the 3D view)
+    from ..vehicle.powertrain import availability
+    off = {}
+    if ds:
+        for m in veh.get("modes") or []:
+            try:
+                av = availability(g, set(m.get("failed") or []), {"line", "ess", "diesel"})
+                off[str(m.get("id"))] = sorted(d.axle for d in ds if d.id not in av.traction)
+            except Exception:                                   # noqa: BLE001  a broken architecture shows no mode
+                pass
     return {"cars": cars, "masses": mass, "axles": [a.id for a in axles_of(veh.get("layout"))],
+            "type": veh.get("type"), "modes_off": off,
+            "modes": [{"id": m.get("id"), "name": m.get("name")} for m in veh.get("modes") or []],
             "bogies": bogies_of(veh.get("layout")), "car_names": names,
             "motors": [{"id": d.id, "name": d.name, "axle": d.axle, "inverter": (g.nodes.get(d.inverter) or {}).get("name"),
                         "ratio": d.ratio, "D_mm": d.D * 1e3, "v_max_kmh": _num(d.v_max * KMH, 1)} for d in ds],
@@ -1230,18 +1254,22 @@ def settings_import(text: str) -> dict:
     return settings_save(d.get("company"), d.get("colors"), d.get("series"), d.get("logo_size"))
 
 
-def _thumb(text: str) -> list:
-    """Vehicle of a project file as a thumbnail (REQ-GEN-070): per car, per bogie, 1 for a motored axle, 0 otherwise."""
+def _thumb(text: str) -> dict:
+    """Vehicle of a project file as a thumbnail (REQ-GEN-070, 078): per car, per bogie, 1 for a motored axle, 0
+    otherwise (``axles``), with the type, the livery and the shared bogies for the 3D picture."""
     project = open_project(text)["project"]
     info = vehicle_info(project)
-    return [[[1 if a.get("motor") else 0 for a in b["axles"]] for b in c["bogies"]] for c in info["cars"]]
+    veh = project.get("vehicle") or {}
+    return {"axles": [[[1 if a.get("motor") else 0 for a in b["axles"]] for b in c["bogies"]] for c in info["cars"]],
+            "type": veh.get("type"), "livery": veh.get("livery") or {},
+            "shared": [bool(c.get("shared_next")) for c in info["cars"]], "names": [c["name"] for c in info["cars"]]}
 
 
 def recent_list() -> dict:
     """Recent projects with the thumbnail of their vehicle, worked out once per entry and kept in the index."""
     out, new = [], {}
     for r in branding.recent():
-        if "thumb" not in r:
+        if not isinstance(r.get("thumb"), dict):                 # REQ-GEN-078: older entries kept only the axles
             try:
                 r["thumb"] = _thumb(branding.recent_text(r["file"]))
             except Exception:                                   # noqa: BLE001  an unreadable copy has no thumbnail

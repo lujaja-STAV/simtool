@@ -6,6 +6,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Vehicle type chosen when the project is created** (REQ-VEH-087…089): Locomotive (single cab, double cab, central
+  cab), EMU (metro, single-deck regional, double-deck regional) and LRV (tram-train, low-floor tram), as cards with a
+  3D picture; each starts with its typical layout. The layout can now share a bogie between two cars and have modules
+  without running gear. Older projects ask for the type once (project format 13).
+- **The vehicle in 3D** (REQ-VEH-090, 091, REQ-GEN-080): *Vehicle → Layout* shows a live 3D twin of the vehicle
+  (hover details, click a car to select it, motors isolated in a degraded mode, exploded view) and its colours, chosen
+  with pickers, presets or found from a side photo on this computer. three.js is bundled; nothing uses the network.
+- **3D playback of a simulation case** (REQ-PERF-084): energy flow from the line to the motors and back, motors by
+  load or winding temperature, isolated motors, speed curve with a cursor, and another case on the next track.
+- **The project's own train** on the start screen, in recent projects and on the cover of PDF reports and the title
+  slide of PowerPoint (REQ-GEN-078, 079).
 - **Energy strategies edited in the application** (REQ-VEH-079…084): *Vehicle → Energy management* is now an editor in
   four steps, with no file text to write: states as cards with their energy flow (who feeds traction and auxiliaries,
   battery gives / charges / idle), named conditions built from lists («SOC of Traction battery 1 below 80 %», held for a

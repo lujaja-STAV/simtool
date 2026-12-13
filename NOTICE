@@ -4,3 +4,10 @@ Copyright (c) 2026 the author. All rights reserved.
 This software and its documentation are the property of its author. No licence
 to use, copy, modify or distribute it is granted without the written
 permission of the author.
+
+Third-party components bundled with the application
+---------------------------------------------------
+- three.js r187 with OrbitControls and RoomEnvironment (src/simtool/app/static/vendor/three3d.js),
+  MIT License, Copyright © 2010-2026 three.js authors; licence text in
+  src/simtool/app/static/vendor/LICENSE-three.txt.
+- IBM Plex Sans and IBM Plex Mono fonts (src/simtool/app/static/fonts), SIL Open Font License 1.1.

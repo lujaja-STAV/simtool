@@ -42,7 +42,23 @@ function scalar(raw, old) {
 }
 
 /* ------------------------------------------------------------------ API */
+/* Routes that make a report: the project they send carries the 3D picture of the vehicle for the cover and the
+   title slide (REQ-GEN-079), drawn here; without 3D the report is as before. */
+const RENDER_ROUTES = new Set(["/api/perf/pdf", "/api/perf/pptx", "/api/aux/pdf", "/api/sch/pdf", "/api/line/pdf",
+  "/api/perf/revision_create", "/api/perf/revision_preview", "/api/thermal/pdf"]);
+async function withRender(path, body) {
+  const inner = path === "/api/job/start" && body && body.body ? body.body : body;
+  const route = path === "/api/job/start" && body ? body.path : path;
+  if (!RENDER_ROUTES.has(route) || !inner || !inner.project || typeof vehicleRender !== "function") return body;
+  let png = null;
+  try { png = await vehicleRender(1400, 520); } catch (_) { png = null; }
+  if (!png) return body;
+  const p2 = { ...inner, project: { ...inner.project, _render_png: png } };
+  return inner === body ? p2 : { ...body, body: p2 };
+}
+
 async function api(path, body) {
+  body = await withRender(path, body);
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
   if (!r.ok) {
     let msg = r.statusText;
@@ -1235,7 +1251,9 @@ async function openFile() {
 
 async function newProject() {
   if (!confirmDiscard()) return;
-  const r = await busy("Creating project…", () => api("/api/new"));
+  const type = await pickVehicleType(null, "New project: choose the vehicle");     // REQ-VEH-087
+  if (!type) return;
+  const r = await busy("Creating project…", () => api("/api/new", { type }));
   if (r) { setProject(r.project, r.filename); go("veh.layout"); }
 }
 

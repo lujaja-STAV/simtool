@@ -46,3 +46,22 @@ time-domain solver (transients, inrush, intermodulation through saturation).
 - **Harmonics by snapshots** (fixed operating points), not along the run.
 - **Performance by sections between stops** on a distance mesh; scheduled driving by bisection per section.
 - **External visual theme:** colours and logo are set in Settings or loaded from `branding/`.
+- **3D views with three.js, bundled** (REQ-GEN-080): one file `static/vendor/three3d.js`, loaded the first time a 3D
+  view is shown; no network. The vehicle is drawn by `static/js/train3d.js` from its type, layout, architecture and
+  livery; where WebGL is missing every view falls back to the 2D drawing.
+
+### 3D library
+
+`static/vendor/three3d.js` is three.js (npm package `three`, r187) with `OrbitControls` and `RoomEnvironment`,
+bundled as one classic script that sets `window.THREE`. To rebuild it (only when updating three.js), with Node and
+the npm packages `three` and `esbuild`, from an entry file
+
+```js
+import * as THREE_ from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+window.THREE = Object.assign({}, THREE_, { OrbitControls, RoomEnvironment });
+```
+
+run `esbuild entry.js --bundle --minify --format=iife --outfile=three3d.js`, put back the licence comment at the top
+and update the version in `NOTICE` and `vendor/LICENSE-three.txt`.

@@ -18,7 +18,10 @@ page("veh.masses", {
       syncAxles(v);
       const tot = Object.fromEntries(L.map((l) => [l, info.axles.reduce((s, a) => s + Number(((v.axles[a] || {}).mass_t || {})[l] || 0), 0)]));
       const axOfCar = (ci) => info.axles.filter((a) => Number(a.split(".")[0]) === ci);
-      const carSum = (ci, f) => axOfCar(ci).reduce((s, a) => s + Number(f(v.axles[a] || {}) || 0), 0);
+      // REQ-VEH-089: the axles of a bogie shared by two cars count half in each car's total
+      const shareOf = (ci) => { const c = info.cars[ci - 1]; return c && c.shared_next && c.bogies.length ? new Set(c.bogies.at(-1).axles.map((a) => a.id)) : new Set(); };
+      const carW = (ci) => [...axOfCar(ci).map((a) => [a, shareOf(ci).has(a) ? 0.5 : 1]), ...[...shareOf(ci - 1)].map((a) => [a, 0.5])];
+      const carSum = (ci, f) => carW(ci).reduce((s, [a, w]) => s + w * Number(f(v.axles[a] || {}) || 0), 0);
       const lastOfCar = new Set(info.cars.map((c) => axOfCar(c.index).slice(-1)[0]).filter(Boolean));
       const subtotal = (a) => {
         const ci = Number(a.split(".")[0]);
@@ -66,7 +69,9 @@ page("veh.masses", {
         const t = Number(inp.value.trim().replace(",", ".")), ax = axOfCar(Number(ci));
         if (inp.value.trim() === "" || !(t >= 0) || !ax.length) { toast("Type the total mass of the car in tonnes", true); refresh(); return; }
         histNext(`mass of ${info.car_names[Number(ci) - 1]} in ${l}`);
-        for (const a of ax) v.axles[a].mass_t[l] = Math.round(t / ax.length * 1000) / 1000;
+        const own = carW(Number(ci)).filter(([a]) => ax.includes(a)), fixed = carW(Number(ci)).filter(([a]) => !ax.includes(a)).reduce((s, [a, w]) => s + w * Number(((v.axles[a] || {}).mass_t || {})[l] || 0), 0);
+        const m = Math.max(0, t - fixed) / own.reduce((s, [, w]) => s + w, 0);
+        for (const a of ax) v.axles[a].mass_t[l] = Math.round(m * 1000) / 1000;
         markDirty("");
         refresh();
       }));

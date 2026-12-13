@@ -689,6 +689,7 @@ function perfCaseHtml(r) {
       ${(d.no_catenary_km || []).length ? fact("Without catenary", d.no_catenary_km.map(([a, b]) => `${fmt(a, 2)}–${fmt(b, 2)} km`).join(", ")) : ""}</div>
       ${perfSupplementHtml(c)}
       ${(d.notes || []).length ? `<ul class="bad-list">${d.notes.map((x) => `<li class="bad-text">⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}</div>
+    ${typeof perfPlaybackHtml === "function" ? perfPlaybackHtml(r) : ""}
     <div class="card"><div class="card-head"><span class="card-title">Plot</span><span class="muted">Choose the quantity on each axis</span></div>
       <div class="plot-ctl"><label class="field"><span>X axis</span><select id="prX">${PR_X.map(([k, l]) => `<option value="${k}" ${k === X ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="field"><span>Y axis</span><select id="prY">${PR_Y.filter(([k]) => k !== X).map(([k, l]) => `<option value="${k}" ${k === Y ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
@@ -732,6 +733,7 @@ function perfCaseBind() {
   const c = S.cache["perf.results"];
   if (c && c.data && c.data.detail) {
     const redraw = () => { $("prCase").innerHTML = perfCaseHtml(c.data); perfCaseBind(); };
+    if (typeof perfPlaybackBind === "function") perfPlaybackBind(c.data);      // REQ-PERF-084
     batCaseBind(c.data.detail, redraw);
     genCaseBind(c.data.detail, redraw);
   }

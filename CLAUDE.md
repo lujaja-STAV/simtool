@@ -46,6 +46,12 @@ planning each version), `docs/PLATFORM.md`
 - Loading screen of the executable (REQ-GEN-071): `packaging/make_splash.py` draws it (the spec builds it, Splash
   target; skipped where Tcl/Tk is missing); `app/splash.py` writes the progress and closes it when the page has loaded.
   The train icon is drawn by `app/appicon.py` (`make_icon.py` saves it for the .exe; `window_icon()` for the window, REQ-GEN-074).
+- 3D (REQ-VEH-087…091, REQ-GEN-078…080, REQ-PERF-084): `vehicle/types.py` (vehicle types, typical layouts, `guess`);
+  `static/vendor/three3d.js` (bundled three.js, lazy-loaded; rebuild in `docs/PLATFORM.md`); `js/train3d.js` (`T3D`:
+  `spec(info, vehicle)`, `viewer`, `snapshot`, `playback`, `analysePhoto`; body shapes per type in `SHAPES`);
+  `js/vehicle3d.js` (type picker, Layout twin and livery, start screen and recent pictures, `vehicleRender()` sent as
+  `_render_png` to the report routes of `RENDER_ROUTES` in `core.js`, playback card of a case). The livery and the type
+  never change results (`case_key` ignores them).
 - `src/simtool/vehicle/`: the single vehicle from the architecture: `layout.py` (cars, bogies, axles, masses),
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,

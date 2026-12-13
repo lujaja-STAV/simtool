@@ -127,6 +127,7 @@ page("welcome", {
 
 /* Thumbnail of a vehicle (REQ-GEN-070): per car, per bogie, 1 = motored axle. */
 function trainThumb(th) {
+  if (th && !Array.isArray(th)) th = th.axles;                     // REQ-GEN-078: {axles, type, livery, …}
   if (!Array.isArray(th) || !th.length) return `<span class="r-thumb none" aria-hidden="true">${modIcon("vehicle", 18)}</span>`;
   const cw = (c) => Math.max(34, c.reduce((n, b) => n + b.length, 0) * 9 + (c.length + 1) * 6);
   const W = th.reduce((w, c) => w + cw(c) + 3, 1), H = 30;
@@ -168,6 +169,7 @@ function recentRender(list) {
       <button type="button" class="r-x" data-recent-x="${esc(x.file)}" title="Remove from the list (the file is not deleted)" aria-label="Remove ${esc(x.name)} from the recent projects">×</button></li>`;
   }).join("")}</ul>`
     : '<p class="hint">Projects you open or save appear here.</p>';
+  if (list.length && typeof recentThumbs3d === "function") recentThumbs3d(box, list);
   box.querySelectorAll("[data-recent]").forEach((b) => b.onclick = async () => {
     if (!confirmDiscard()) return;
     const o = await busy("Opening…", () => api("/api/recent/open", { file: b.dataset.recent }));
@@ -299,7 +301,11 @@ page("home", {
           <p class="hint">${S.path || S.handle ? `File: <span class="mono">${esc(S.path || S.filename)}</span>. Save (Ctrl+S) writes back to it; autosave does it a few seconds after each change.` : "Not saved to a file yet: Save (Ctrl+S) asks once where to keep it, and from then on writes back to that file. Until then a recovery copy is kept on this computer."}</p></div></div>
       </div>`;
     recentList();
-    vehicleInfo().then((info) => { if (info && $("hmTrain")) $("hmTrain").innerHTML = trainSvg(info, { legend: false }); }).catch(() => { if ($("hmTrain")) $("hmTrain").innerHTML = ""; });
+    vehicleInfo().then(async (info) => {
+      const box = $("hmTrain");
+      if (!info || !box) return;
+      if (!(await homeTrain3d(box, info)) && box.isConnected) box.innerHTML = trainSvg(info, { legend: false });   // REQ-GEN-078
+    }).catch(() => { if ($("hmTrain")) $("hmTrain").innerHTML = ""; });
     if ($("hmRun")) $("hmRun").onclick = async () => { await perfRun(); if (S.route === "home") refresh(); };
     // the static requirements are quick: evaluate them once, quietly, so the card shows how many are met
     if (S.cache["perf.static"] === undefined && (perf.requirements || []).length && !S.ui.homeStatic) {
@@ -315,22 +321,35 @@ page("veh.layout", {
     const v = S.project.vehicle;
     const cars = v.layout.cars;
     el.innerHTML = pageHead("Vehicle layout", "One vehicle per project, defined once and used by every module") + `
+      ${v.type ? "" : `<div class="banner info" id="typeAsk"><span>This project has no vehicle type yet. The type gives the 3D shape of the vehicle and what the pages offer first; your data is not changed.</span>
+        <button type="button" class="btn small primary" id="typeAskBtn">Choose the type…</button></div>`}
       <div class="card"><div class="card-head"><span class="card-title">Side view</span><span class="muted" id="trainSub"></span></div>
-        <div class="card-body" id="trainBox"><p class="empty">Drawing…</p></div></div>
+        <div class="card-body"><div id="trainBar"></div><div id="trainBox"><p class="empty">Drawing…</p></div></div></div>
       <div class="grid-2">
         <div class="card"><div class="card-head"><span class="card-title">Cars</span><span class="grow"></span>
             <button type="button" class="btn small" id="carAdd">Add car</button></div>
           <div class="form">${bound("veh", "name", "Vehicle name")}
-          <div class="table-wrap"><table class="table edit"><thead><tr><th>#</th><th>Car name</th><th>Letter ${helpBtn("Schematic car letter (A, B, C…): the letter that starts the zone codes of the schematic lists, so the cars of the power diagram and of Schematics are the same. Unique in the vehicle.")}</th><th>Bogies</th><th>Axles per bogie ${helpBtn("Axles of each bogie as a list: «2, 2» is two bogies of two axles; «2, 0, 2» is not valid, remove the bogie instead.")}</th><th></th></tr></thead><tbody>
+          <div class="table-wrap"><table class="table edit"><thead><tr><th>#</th><th>Car name</th><th>Letter ${helpBtn("Schematic car letter (A, B, C…): the letter that starts the zone codes of the schematic lists, so the cars of the power diagram and of Schematics are the same. Unique in the vehicle.")}</th><th>Bogies</th><th>Axles per bogie ${helpBtn("Axles of each bogie as a list: «2, 2» is two bogies of two axles; «2, 0, 2» is not valid, remove the bogie instead. A module without running gear (suspended between its neighbours) has 0 bogies.")}</th><th>Shared ${helpBtn("Articulated joint: the last bogie of this car carries the end of the next car too (one bogie shared by two cars). Its mass counts half in each car's total.")}</th><th></th></tr></thead><tbody>
           ${cars.map((c, i) => `<tr><td class="mono">${i + 1}</td><td><input type="text" data-car="${i}|name" value="${esc(c.name)}" aria-label="Name of car ${i + 1}"></td>
             <td><input type="text" data-car="${i}|letter" value="${esc(c.letter || "")}" maxlength="3" style="width:52px;text-transform:uppercase" aria-label="Schematic letter of car ${i + 1}"></td>
             <td><input type="number" min="0" max="6" data-car="${i}|nb" value="${c.bogies.length}" style="width:64px" aria-label="Bogies of car ${i + 1}"></td>
             <td><input type="text" data-car="${i}|ax" value="${esc(c.bogies.join(", "))}" style="width:110px" aria-label="Axles of each bogie of car ${i + 1}"></td>
+            <td class="center"><input type="checkbox" data-car="${i}|sh" ${c.shared_next ? "checked" : ""} ${i === cars.length - 1 || !c.bogies.length ? "disabled" : ""} title="The last bogie of this car is shared with the next car" aria-label="Car ${i + 1} shares its last bogie with the next car"></td>
             <td class="nowrap"><button type="button" class="btn small" data-cardup="${i}" title="Add a copy of this car at the end" aria-label="Duplicate car ${i + 1}">Duplicate</button>
               <button type="button" class="btn small danger" data-cardel="${i}" aria-label="Remove car ${i + 1}" ${cars.length < 2 ? "disabled" : ""}>×</button></td></tr>`).join("")}
           </tbody></table></div></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Masses per load case</span></div><div class="card-body" id="massBox"><p class="empty">…</p></div></div>
-      </div>`;
+      </div>
+      ${liveryCard()}`;
+    liveryWire();
+    if ($("typeAskBtn")) $("typeAskBtn").onclick = async () => {
+      const g = (await vehicleTypes()).guess;
+      changeVehicleType(g ? `The layout of this project looks like <b>${esc(typeName(g))}</b>. Choose that one or another; your layout is kept unless you ask for the typical one.` : "");
+    };
+    el.querySelectorAll("[data-car]").forEach((inp) => inp.addEventListener("focus", () => {
+      const i = Number(inp.dataset.car.split("|")[0]);
+      if (S.ui.layoutCar !== i) { S.ui.layoutCar = i; if (TWIN.view && !TWIN.view.disposed) TWIN.view.select(i); }
+    }));
     const changed = () => { syncAxles(v); markDirty(""); refresh(); };
     el.querySelectorAll("[data-car]").forEach((inp) => inp.addEventListener("change", () => {
       const [i, k] = inp.dataset.car.split("|");
@@ -348,6 +367,8 @@ page("veh.layout", {
         c.bogies = Array.from({ length: n }, (_, j) => c.bogies[j] || a);
       }
       if (k === "ax") c.bogies = inp.value.split(/[,;\s]+/).filter(Boolean).map((x) => Math.max(1, Math.min(6, Number(x) || 2)));
+      if (k === "sh") { if (inp.checked) c.shared_next = true; else delete c.shared_next; }
+      if (!c.bogies.length) delete c.shared_next;
       changed();
     }));
     el.querySelectorAll("[data-cardel]").forEach((b) => b.onclick = () => carRemove(Number(b.dataset.cardel)));
@@ -371,7 +392,20 @@ page("veh.layout", {
     vehicleInfo(true).then((info) => {
       if (!info || !$("trainBox")) return;
       $("trainSub").textContent = `${cars.length} cars · ${info.axles.length} axles · ${info.motors.length} motored`;
-      $("trainBox").innerHTML = trainSvg(info) + (info.errors.length ? `<div class="banner error">${info.errors.map(esc).join("<br>")}</div>` : "");
+      // REQ-VEH-091: live 3D twin (the 2D drawing with the axle identifiers in the second tab)
+      $("trainBar").innerHTML = layoutBar(info);
+      layoutBarWire(info);
+      const err = info.errors.length ? `<div class="banner error">${info.errors.map(esc).join("<br>")}</div>` : "";
+      if ((S.ui.layoutView || "3d") === "3d") {
+        layoutTwin($("trainBox"), info, { onPick: (i) => {
+          S.ui.layoutCar = i;
+          TWIN.view && TWIN.view.select(i);
+          document.querySelectorAll("tr.sel-car").forEach((r) => r.classList.remove("sel-car"));
+          const inp = document.querySelector(`[data-car="${i}|name"]`);
+          if (inp) { inp.closest("tr").classList.add("sel-car"); inp.focus(); inp.select(); }
+        } });
+        if (err) $("trainBox").insertAdjacentHTML("beforeend", err);
+      } else $("trainBox").innerHTML = trainSvg(info) + err;
       $("massBox").innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Load case</th><th class="num">Mass (t)</th><th class="num">Equivalent mass (t)</th><th class="num">On motored axles (t)</th></tr></thead>
         <tbody>${info.masses.map((m) => `<tr><td><b>${esc(m.load)}</b></td><td class="num">${fmt(m.mass_t, 1)}</td><td class="num">${fmt(m.mass_eq_t, 1)}</td><td class="num">${fmt(m.motored_t, 1)}</td></tr>`).join("")}</tbody></table></div>
         <p class="hint">Axle masses are edited in <a href="#" data-route="veh.masses">Axles and masses</a>.</p>`;

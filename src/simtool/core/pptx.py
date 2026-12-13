@@ -116,7 +116,9 @@ class Deck:
         return out, top + int(0.25 * EMU)
 
     # ---------------------------------------------------------------- slides
-    def title_slide(self, title: str, subtitle: str = "", lines: list[str] | None = None, logo_png: bytes | None = None):
+    def title_slide(self, title: str, subtitle: str = "", lines: list[str] | None = None, logo_png: bytes | None = None,
+                    picture_png: bytes | None = None):
+        """``picture_png``: the 3D picture of the vehicle (REQ-GEN-079), at the bottom right."""
         m = int(0.7 * EMU)
         sh = [self._rect(0, 0, int(0.28 * EMU), H, self.primary),
               self._text(m, int(2.2 * EMU), W - 2 * m, int(1.2 * EMU), title, size=40, bold=True, color=self.primary,
@@ -133,6 +135,13 @@ class Deck:
                 x, y, w, h = self._fit(logo_png, W - int(3.6 * EMU), int(0.5 * EMU), int(3.0 * EMU), int(1.1 * EMU))
                 media.append(logo_png)
                 sh.append(self._pic(logo_png, x, y, w, h, "rId2", "Logo"))
+            except ValueError:
+                pass
+        if picture_png:
+            try:
+                x, y, w, h = self._fit(picture_png, W // 2 - int(0.3 * EMU), int(4.3 * EMU), W // 2, H - int(4.6 * EMU))
+                media.append(picture_png)
+                sh.append(self._pic(picture_png, x, y, w, h, f"rId{len(media) + 1}", "Vehicle"))
             except ValueError:
                 pass
         self.slides.append({"shapes": sh, "media": media})

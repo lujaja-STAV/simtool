@@ -20,19 +20,24 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 12
+FORMAT_VERSION = 13
 #: identifier of a project file (REQ-GEN-044), the first key of the file
 PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
             "schematics")
 
 
-def default_vehicle() -> dict:
+def default_vehicle(vtype: str | None = None) -> dict:
+    """A new vehicle; with a type (REQ-VEH-087) it starts with the typical layout of that type."""
     from ..vehicle.layout import sync_axles
+    from ..vehicle import types as vtypes
     v = {
         "name": "Vehicle",
-        "layout": {"cars": [{"name": "Car A", "letter": "A", "bogies": [2]}, {"name": "Car B", "letter": "B", "bogies": [2]},
-                           {"name": "Car C", "letter": "C", "bogies": [2]}]},
+        "type": vtype if vtype in vtypes.TYPES else None,   # REQ-VEH-087: family and variant (None = not set)
+        "livery": {},                                       # REQ-VEH-090: colours of the 3D view (empty = company colours)
+        "layout": vtypes.layout(vtype) if vtype in vtypes.TYPES else
+        {"cars": [{"name": "Car A", "letter": "A", "bogies": [2]}, {"name": "Car B", "letter": "B", "bogies": [2]},
+                  {"name": "Car C", "letter": "C", "bogies": [2]}]},
         "load_cases": ["AW0", "AW1", "AW2", "AW3"],
         "axles": {},
         "davis": {"A_kN": 1.2, "B_kN_per_kmh": 0.01, "C_kN_per_kmh2": 0.00045},
@@ -50,13 +55,13 @@ def example_tracks() -> list[dict]:
     return [from_rows("Line A outbound", EXAMPLE_LINE_A), from_rows("Line A inbound", reverse_rows(EXAMPLE_LINE_A))]
 
 
-def empty_project(name: str = "New project", tracks: bool = False) -> dict:
+def empty_project(name: str = "New project", tracks: bool = False, vtype: str | None = None) -> dict:
     return {
         "format": PROJECT_FORMAT,
         "format_version": FORMAT_VERSION,
         "simtool_version": __version__,
         "project": {"name": name, "author": "", "description": ""},
-        "vehicle": default_vehicle(),
+        "vehicle": default_vehicle(vtype),
         "architecture": {"nodes": [], "links": [], "orientation": "vertical",
                          "cable_settings": {"temperature_C": 20.0, "L_uH_per_m": 1.0}},
         "performance": {"requirements": [], "tracks": example_tracks() if tracks else [], "cases": []},
@@ -369,8 +374,19 @@ def _migrate_11(d: dict, notes: list) -> dict:
     return out
 
 
+def _migrate_12(d: dict, notes: list) -> dict:
+    """Format 12 → 13: the vehicle has a type (REQ-VEH-087) and a livery (REQ-VEH-090). An older project has no type:
+    the Vehicle pages ask for it once; nothing else changes."""
+    out = copy.deepcopy(d)
+    veh = out.get("vehicle")
+    if isinstance(veh, dict):
+        veh.setdefault("type", None)
+        veh.setdefault("livery", {})
+    return out
+
+
 MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
-              8: _migrate_8, 9: _migrate_9, 10: _migrate_10, 11: _migrate_11}
+              8: _migrate_8, 9: _migrate_9, 10: _migrate_10, 11: _migrate_11, 12: _migrate_12}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:

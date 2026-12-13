@@ -223,8 +223,9 @@ def test_recent_projects_have_a_vehicle_thumbnail(project):
     r = {x["name"]: x for x in api.recent_list()["recent"]}
     th = r["thumb.simtool"]["thumb"]
     info = api.vehicle_info(project)
-    assert len(th) == len(info["cars"])
-    assert sum(sum(sum(b) for b in c) for c in th) == len(info["motors"])
+    ax = th["axles"]                                               # REQ-GEN-078: with type and colours for 3D
+    assert len(ax) == len(info["cars"])
+    assert sum(sum(sum(b) for b in c) for c in ax) == len(info["motors"])
     assert r["broken.simtool"]["thumb"] is None
     assert api.recent_list()["recent"][0]["thumb"] == th          # kept in the index, not worked out again
 
