@@ -226,8 +226,36 @@ function pbTemps(caseId) {
   if (!det || det.id !== caseId || !det.series || !det.series.results || !det.series.results.winding) return null;
   return { t: det.series.t_min.map((m) => m * 60), T: det.series.results.winding };
 }
+/* REQ-PERF-086: the route and the part of it (m, along the route) that a case runs: «From»/«To» stations. */
+function pbSpan(caseId) {
+  const pc = perfCases().find((x) => x.id === caseId) || {}, tracks = S.project.performance.tracks || [];
+  const tr = tracks.find((x) => x.id === pc.track) || (pc.track ? null : tracks[0]);
+  if (!tr || !(tr.stops || []).length) return null;
+  const st = tr.stops, pos = (name, dflt) => { const s = name ? st.find((x) => x[2] === "station" && String(x[1]) === String(name)) : null; return s ? Number(s[0]) : dflt; };
+  return { track: tr.id, a: pos(pc.from_station, Number(st[0][0])), b: pos(pc.to_station, Number(st.at(-1)[0])) };
+}
+function pbCommon(id1, id2) {
+  const s1 = pbSpan(id1), s2 = pbSpan(id2);
+  if (!s1 || !s2 || s1.track !== s2.track) return null;
+  const a = Math.max(s1.a, s2.a), b = Math.min(s1.b, s2.b);
+  return b - a > 1 ? [a, b] : null;
+}
+/* A run cut to [a, b] (m), its time and energy counted from the start of the cut. */
+function pbCrop(run, a, b) {
+  let i0 = 0, i1 = run.x.length - 1;
+  while (i0 < i1 && run.x[i0] < a - 0.5) i0++;
+  while (i1 > i0 && run.x[i1] > b + 0.5) i1--;
+  // standing at the start of the common part: start when the train leaves it
+  while (i0 < i1 - 1 && run.x[i0 + 1] - run.x[i0] < 0.01) i0++;
+  while (i1 > i0 + 1 && run.x[i1] - run.x[i1 - 1] < 0.01) i1--;          // and end at the arrival, without the dwell
+  const cut = (arr) => (arr || []).slice(i0, i1 + 1), t0 = run.t[i0], e0 = (run.E || [])[i0] || 0;
+  return { ...run, t: cut(run.t).map((v) => v - t0), x: cut(run.x), v: cut(run.v), vlim: cut(run.vlim), P: cut(run.P), E: cut(run.E).map((v) => v - e0),
+    Ft: cut(run.Ft), Fe: cut(run.Fe), Ff: cut(run.Ff), grad: cut(run.grad), z: cut(run.z), t0 };
+}
 function perfPlaybackHtml(r) {
-  const d = r.detail, ok = r.cases.filter((c) => !c.error && c.id !== d.case.id);
+  const d = r.detail, others = r.cases.filter((c) => !c.error && c.id !== d.case.id);
+  const ok = others.filter((c) => pbCommon(d.case.id, c.id));                     // REQ-PERF-086: same route, overlapping
+  if (S.ui.pb && S.ui.pb.cmp && !ok.some((c) => c.id === S.ui.pb.cmp)) S.ui.pb.cmp = "";
   const temps = pbTemps(d.case.id), u = S.ui.pb || (S.ui.pb = { speed: 10, flow: true, colour: "load", cmp: "", vscale: 5 });
   if (!u.vscale) u.vscale = 5;
   if (!T3D.supported()) return `<div class="card"><div class="card-head"><span class="card-title">3D playback</span></div><div class="t3d-none">3D is not available on this computer (no WebGL).</div></div>`;
@@ -238,7 +266,7 @@ function perfPlaybackHtml(r) {
       <label><input type="checkbox" id="pbFlow" ${u.flow ? "checked" : ""}> Energy flow</label>
       <label>Motors <select id="pbCol"><option value="load">by load</option><option value="temp" ${temps ? "" : "disabled"} ${temps && u.colour === "temp" ? "selected" : ""}>by winding temperature${temps ? "" : " (run Thermal for this case)"}</option></select></label>
       <label>Vertical scale <select id="pbVs">${[1, 5, 10].map((k) => `<option value="${k}" ${u.vscale === k ? "selected" : ""}>×${k}${k === 1 ? " (true)" : ""}</option>`).join("")}</select></label>
-      <label>Compare with <select id="pbCmp"><option value="">—</option>${ok.map((c) => `<option value="${esc(c.id)}" ${u.cmp === c.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select></label>
+      <label>Compare with <select id="pbCmp"><option value="">${ok.length ? "—" : "no other case on this route"}</option>${ok.map((c) => `<option value="${esc(c.id)}" ${u.cmp === c.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}${c.range ? ` (${esc(c.range)})` : ""}</option>`).join("")}</select>${helpBtn("Only cases on the same route whose part of the route overlaps this one; both are shown on the common part only, starting together at its beginning.")}</label>
       <span class="grow"></span><span class="muted" id="pbCmpTxt"></span></div>
       <div id="pbBox"></div>
       <div class="pb-hud" id="pbHud"></div>
@@ -260,6 +288,10 @@ function perfPlaybackBind(r) {
     if (u.cmp) {
       try { const c2 = (await api("/api/perf/case", { project: S.project, id: u.cmp })).detail; cmp = { run: pbRun(c2), label: `${c2.case.id}`, d: c2 }; } catch (e) { toast(e.message, true); }
     }
+    let run = pbRun(d);
+    const common = cmp ? pbCommon(d.case.id, cmp.d.case.id) : null;
+    if (cmp && common) { run = pbCrop(run, ...common); cmp.run = pbCrop(cmp.run, ...common); cmp.common = common; } else cmp = null;
+    PB.run = run;
     const pc = perfCases().find((x) => x.id === d.case.id) || {};
     const key = JSON.stringify([d.case.id, u.cmp, S.rev]);
     if (PB.view && !PB.view.disposed && PB.key === key) { $("pbBox").appendChild(PB.el); pbWire(d, cmp); return; }
@@ -269,8 +301,9 @@ function perfPlaybackBind(r) {
     PB.view = T3D.viewer(PB.el, { noHover: true, bg: 0xEEF1F5 });
     PB.key = key;
     await PB.view.setSpec(T3D.spec(info, S.project.vehicle, { mode: pc.mode || "" }));
-    const run = pbRun(d);
-    const stops = (d.stops || []).map((st) => ({ x: pbAt(run.t, run.x, st[0]), name: st[1], type: st[2] }));
+    const full = pbRun(d);
+    const stops = (d.stops || []).map((st) => ({ x: pbAt(full.t, full.x, st[0]), name: st[1], type: st[2] }))
+      .filter((s) => s.x >= run.x[0] - 1 && s.x <= run.x.at(-1) + 1);
     PB.stops = stops;
     PB.state = T3D.playback(PB.view, { run, stops, temps, profile: { x: run.x, z: run.z }, vscale: S.ui.pb.vscale, compare: cmp, label: d.case.id, onFrame: (S2, now) => pbFrame(d, run, cmp, S2, now) });
     pbWire(d, cmp);
@@ -289,15 +322,15 @@ function pbWire(d, cmp) {
   $("pbFlow").onchange = () => { u.flow = st.flow = $("pbFlow").checked; };
   $("pbCol").onchange = () => { u.colour = st.colour = $("pbCol").value; };
   $("pbCmp").onchange = () => { u.cmp = $("pbCmp").value; const c = S.cache["perf.results"]; $("prCase").innerHTML = perfCaseHtml(c.data); perfCaseBind(); };
-  const cv = $("pbChart"), run = pbRun(d);
+  const cv = $("pbChart"), run = PB.run || pbRun(d);
   cv.onclick = (ev) => {
-    const r = cv.getBoundingClientRect(), xm = run.x.at(-1) * ((ev.clientX - r.left - 40) / (r.width - 50));
+    const r = cv.getBoundingClientRect(), xm = run.x[0] + (run.x.at(-1) - run.x[0]) * ((ev.clientX - r.left - 40) / (r.width - 50));
     let i = 0; while (i < run.x.length - 1 && run.x[i] < xm) i++;
     st.t = run.t[i]; st.lastX = run.x[i];
   };
   if (cmp) {
-    const dt = (cmp.d.case.time_running_s - d.case.time_running_s), dE = cmp.d.case.E_line_net_kWh - d.case.E_line_net_kWh;
-    $("pbCmpTxt").dataset.base = $("pbCmpTxt").textContent = `${cmp.d.case.id}: running time ${dt >= 0 ? "+" : "−"}${mmss(Math.abs(dt))}, net energy ${dE >= 0 ? "+" : "−"}${fmt(Math.abs(dE), 1)} kWh`;
+    const dt = cmp.run.t.at(-1) - run.t.at(-1), dE = (cmp.run.E.at(-1) || 0) - (run.E.at(-1) || 0);
+    $("pbCmpTxt").dataset.base = $("pbCmpTxt").textContent = `Common part ${fmt(cmp.common[0] / 1000, 2)}–${fmt(cmp.common[1] / 1000, 2)} km · ${cmp.d.case.id}: running time ${dt >= 0 ? "+" : "−"}${mmss(Math.abs(dt))}, net energy ${dE >= 0 ? "+" : "−"}${fmt(Math.abs(dE), 1)} kWh`;
   }
 }
 function pbFrame(d, run, cmp, st, now) {
@@ -322,10 +355,10 @@ function pbChart(run, cmp, i, st) {
   if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
   const g = cv.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const X = run.x.at(-1) || 1, V = Math.max(10, ...run.vlim, ...run.v) * 1.08, L = 40, B = 16;
-  const px = (x) => L + (x / X) * (W - L - 10), py = (v) => H - B - (v / V) * (H - B - 6);
+  const X0 = run.x[0] || 0, X = Math.max(1, run.x.at(-1) - X0), V = Math.max(10, ...run.vlim, ...run.v) * 1.08, L = 40, B = 16;
+  const px = (x) => L + ((x - X0) / X) * (W - L - 10), py = (v) => H - B - (v / V) * (H - B - 6);
   g.font = "10px sans-serif"; g.fillStyle = "#57606A";
-  g.fillText("km/h", 4, 12); g.fillText(`${fmt(X / 1000, 1)} km`, W - 44, 12); g.fillText(String(Math.round(V)), 8, 26);
+  g.fillText("km/h", 4, 12); g.textAlign = "end"; g.fillText(`${fmt(X0 / 1000, 1)}–${fmt((X0 + X) / 1000, 1)} km`, W - 10, 12); g.textAlign = "start"; g.fillText(String(Math.round(V)), 8, 26);
   g.strokeStyle = "#E1E5EA"; g.beginPath(); g.moveTo(L, H - B); g.lineTo(W - 10, H - B); g.stroke();
   const line = (xs, ys, col, dash, w) => { g.setLineDash(dash || []); g.strokeStyle = col; g.lineWidth = w; g.beginPath(); xs.forEach((x, k) => (k ? g.lineTo(px(x), py(ys[k])) : g.moveTo(px(x), py(ys[k])))); g.stroke(); g.setLineDash([]); };
   // REQ-PERF-085: elevation profile at the bottom, stops marked by name

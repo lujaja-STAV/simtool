@@ -217,3 +217,21 @@ def test_playback_has_the_gradients_and_the_stops_of_the_route():
     assert all(len(st) >= 3 and isinstance(st[1], str) for st in d["stops"])
     js = (STATIC / "js" / "vehicle3d.js").read_text(encoding="utf-8")
     assert "profile: { x: run.x, z: run.z }" in js and 'id="pbVs"' in js
+
+
+def test_comparison_only_on_the_common_part_of_the_same_route():
+    """REQ-PERF-086: a case on part of a route runs on the same positions along the route as the whole route, so the
+    3D comparison can cut both to the part where they coincide; the client filters by route and overlap."""
+    import copy
+    p = api.load_example("example_project.yaml")["project"]
+    c = copy.deepcopy(p["performance"]["cases"][0])
+    c.update(id="PART", from_station="Market", to_station="Hospital")
+    p["performance"]["cases"].append(c)
+    whole = api.perf_case(p, p["performance"]["cases"][0]["id"])["detail"]
+    part = api.perf_case(p, "PART")["detail"]
+    assert part["case"]["track"] == whole["case"]["track"] and part["case"]["range"]
+    stops = {s[1]: s[0] for s in next(t for t in p["performance"]["tracks"] if t["id"] == part["case"]["track"])["stops"]}
+    assert part["series"]["x"][0] * 1000 == pytest.approx(stops["Market"], abs=1)
+    assert part["series"]["x"][-1] * 1000 == pytest.approx(stops["Hospital"], abs=1)
+    js = (STATIC / "js" / "vehicle3d.js").read_text(encoding="utf-8")
+    assert "function pbCommon" in js and "s1.track !== s2.track" in js and "pbCrop(" in js

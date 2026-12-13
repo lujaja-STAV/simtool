@@ -17,6 +17,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   load or winding temperature, isolated motors, speed curve with a cursor, and another case on the next track.
   The track follows the elevation of the route from its gradients (vertical scale ×1, ×5, ×10) and every stop is
   shown with its platform and name or its signal; the elevation profile is drawn under the speed curve (REQ-PERF-085).
+  «Compare with» offers only cases on the same route and shows both on the part where they coincide (REQ-PERF-086).
 - **The project's own train** on the start screen, in recent projects and on the cover of PDF reports and the title
   slide of PowerPoint (REQ-GEN-078, 079).
 - **Energy strategies edited in the application** (REQ-VEH-079…084): *Vehicle → Energy management* is now an editor in
