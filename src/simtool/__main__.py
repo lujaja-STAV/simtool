@@ -103,6 +103,13 @@ def _app_window(browser: bool, port: int, project: str | None = None) -> None:
                 win.events.shown += shown
                 from .app.appicon import window_icon
                 kw = {"debug": os.environ.get("SIMTOOL_DEBUG") == "1"}           # REQ-GEN-072: developer tools
+                try:                                                             # REQ-GEN-081: the settings of the page
+                    from .app.branding import user_dir                           # (guide, theme, zoom…) survive a restart
+                    store = user_dir() / "webview"
+                    store.mkdir(parents=True, exist_ok=True)
+                    kw.update(private_mode=False, storage_path=str(store))
+                except OSError:
+                    pass
                 icon = window_icon()                                             # REQ-GEN-074: the train, not Python's
                 try:
                     webview.start(**kw, **({"icon": icon} if icon else {}))

@@ -317,22 +317,14 @@ const moduleOpen = (m) => !!m && (!m.later || devModules());
 
 function page(route, def) { PAGES[route] = def; }
 
-/* The guide of a page opens by itself the first time the page is visited on this computer and is folded afterwards;
-   «? Guide» opens it again and it stays open on that page until it is closed (REQ-GEN-055). */
-function guideState() { try { return JSON.parse(localStorage.getItem("simtool.guides") || "{}"); } catch (_) { return {}; } }
-function guideSave(st) { try { localStorage.setItem("simtool.guides", JSON.stringify(st)); } catch (_) { /* no storage */ } }
-let GUIDE_FIRST = null;                  // the page being visited for the first time: its guide is open
-function guideVisit(route) {
-  if (GUIDE_FIRST !== route) GUIDE_FIRST = null;
-  const st = guideState();
-  if (st[route] === undefined && typeof GUIDES !== "undefined" && GUIDES[route]) { GUIDE_FIRST = route; st[route] = "seen"; guideSave(st); }
+/* One folded/unfolded state of the guide for the whole application, kept on this computer (REQ-GEN-081): changing
+   page or tab never opens it; it is open only the very first time simtool is used, until the user folds it.
+   «? Guide» or View → «Show the guide» unfolds it again, on every page, until it is folded (replaces REQ-GEN-055). */
+function guideOpen() {
+  try { return (localStorage.getItem("simtool.guide") || "open") === "open"; } catch (_) { return false; }
 }
-function guideOpen(route = S.route) { return guideState()[route] === "open" || GUIDE_FIRST === route; }
-function setGuide(open, route = S.route) {
-  const st = guideState();
-  st[route] = open ? "open" : "closed";
-  guideSave(st);
-  if (!open && GUIDE_FIRST === route) GUIDE_FIRST = null;
+function setGuide(open) {
+  try { localStorage.setItem("simtool.guide", open ? "open" : "closed"); } catch (_) { /* no storage */ }
 }
 
 function renderGuide() {
@@ -360,7 +352,6 @@ function go(route) {
   if (!S.project) route = "welcome";          // no project chosen yet: the welcome screen (REQ-GEN-039)
   const moved = S.route !== route;            // a new page slides in (REQ-GEN-069); a refresh of the same page does not
   S.route = route;
-  guideVisit(route);
   renderHeader();
   const p = PAGES[route];
   /* a fresh container at each display (REQ-GEN-075): handlers a page added to it before never fire twice */
