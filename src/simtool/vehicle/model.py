@@ -5,7 +5,8 @@ vehicle data (layout, axle masses, running resistance). All forces in N,
 speeds in m/s, masses in kg.
 
 Adhesion is checked per axle: the effort of a motored axle (traction or
-electric brake) is at most μ·m_axle·g; the friction brake of a bogie adds
+electric brake) is at most μ·m_axle·g, m_axle being its static mass or its dynamic mass (static + rotating) as the
+project chooses (REQ-VEH-096); the friction brake of a bogie adds
 effort up to its own maximum and up to the adhesion left on its axles.
 Running resistance (Davis): R(v) = A + B·v + C·v² with v in km/h.
 Towed load (REQ-PERF-064): wagons without traction hauled by the vehicle. It adds a static mass (gradient and curve
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .layout import G, axle_mass, axles_of, masses
+from .layout import G, adhesion_mass, axles_of, masses
 from .powertrain import CONDITION_LABELS, Graph, availability, condition_sources, drives
 
 KMH = 3.6
@@ -274,8 +275,8 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         P_ess_in = available_power(project, bats, charge=True)[0]
     P_diesel = sum(x.P_max_W for x in av.gensets)
     m, meq = masses(veh, load)
-    lim_t = lambda d: mu_t * axle_mass(veh, d.axle, load) * G
-    lim_b = lambda d: mu_b * axle_mass(veh, d.axle, load) * G
+    lim_t = lambda d: mu_t * adhesion_mass(veh, d.axle, load) * G
+    lim_b = lambda d: mu_b * adhesion_mass(veh, d.axle, load) * G
     motored = {d.axle for d in ds}
     fr = []
     for b in av.friction:
@@ -284,7 +285,7 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         if not axs:
             raise ValueError(f"Friction brake «{b['name']}» is not assigned to a bogie of the layout")
         fr.append((float(b["params"].get("F_max_kN") or 0) * 1e3,
-                   mu_b * sum(axle_mass(veh, a, load) for a in axs) * G, [a for a in axs if a in motored]))
+                   mu_b * sum(adhesion_mass(veh, a, load) for a in axs) * G, [a for a in axs if a in motored]))
     d_by = {d.id: d for d in ds}
     vm_mode = mode.get("v_max_kmh")
     v_max = min(d.v_max for d in ds)

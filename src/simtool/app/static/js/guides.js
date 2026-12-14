@@ -52,7 +52,7 @@ const GUIDES = {
       ["Load cases", "AW0…AW3 by default; rename or add as needed."],
       ["Masses per car", "The total mass of each car for each load case is calculated from the masses per axle (read-only): edit the axles to change it."],
       ["Axle masses", "Fine-tune the mass of each axle below (the car totals follow), or fill the whole column at once."],
-      ["Resistance and adhesion", "Davis coefficients and the adhesion limits for traction and braking. The towed load (wagons) has its own constants A (N/kN), B and C, multiplied by its weight and added to the resistance of the vehicle; they are needed when a case or requirement has a towed mass."],
+      ["Resistance and adhesion", "Davis coefficients and the adhesion limits for traction and braking, calculated on the static mass of each axle or on its dynamic mass (static + rotating) for the whole project. The towed load (wagons) has its own constants A (N/kN), B and C, multiplied by its weight and added to the resistance of the vehicle; they are needed when a case or requirement has a towed mass."],
     ],
     needs: "the vehicle layout",
     produces: "the dynamic mass and the adhesion limit per axle",

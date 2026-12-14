@@ -105,7 +105,7 @@ def _labels(kind: str, item: dict | None = None) -> dict:
 
 _VEHICLE = {"name": "Vehicle name", "davis.A_kN": "Running resistance A (kN)", "davis.B_kN_per_kmh": "Running resistance B (kN/(km/h))",
             "davis.C_kN_per_kmh2": "Running resistance C (kN/(km/h)²)", "adhesion.traction": "Traction adhesion",
-            "adhesion.brake": "Braking adhesion", "towed_davis.A_N_per_kN": "Towed load: resistance A (N/kN)",
+            "adhesion.brake": "Braking adhesion", "adhesion.mass": "Adhesion calculated on", "towed_davis.A_N_per_kN": "Towed load: resistance A (N/kN)",
             "towed_davis.B_N_per_kN_per_kmh": "Towed load: resistance B (N/kN per km/h)",
             "towed_davis.C_N_per_kN_per_kmh2": "Towed load: resistance C (N/kN per (km/h)²)", "load_cases": "Load cases"}
 

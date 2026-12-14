@@ -44,12 +44,14 @@ page("veh.masses", {
           <tr class="total"><td colspan="3"><b>Total</b></td>${L.map((l) => `<td class="num"><b>${fmt(tot[l], 2)}</b></td>`).join("")}<td class="num"><b>${fmt(info.axles.reduce((s, a) => s + Number((v.axles[a] || {}).rotating_mass_t || 0), 0), 2)}</b></td><td class="fill"></td></tr>
           <tr><td colspan="3" class="muted">Spread a total mass equally over all axles</td>${L.map((l) => `<td class="num"><input type="text" data-spread="${esc(l)}" placeholder="total t" aria-label="Total mass to spread in ${esc(l)}"></td>`).join("")}<td></td><td class="fill"></td></tr>
         </tbody></table></div>
-        <div class="card-foot muted">The adhesion of each motored axle limits its tractive and electric brake effort; the friction brake of each bogie uses the adhesion left on its axles.</div></div>
+        <div class="card-foot muted"><span>The adhesion of each motored axle limits its tractive and electric brake effort; the friction brake of each bogie uses the adhesion left on its axles. Adhesion is calculated on the ${(v.adhesion || {}).mass === "dynamic" ? "dynamic mass (static + rotating)" : "static mass"} of each axle (see Adhesion below).</span></div></div>
         <div class="grid-2"><div class="card"><div class="card-head"><span class="card-title">Running resistance (Davis: A + B·v + C·v²)</span></div><div class="form">
           ${bound("veh", "davis.A_kN", "A", "kN")}${bound("veh", "davis.B_kN_per_kmh", "B", "kN/(km/h)")}${bound("veh", "davis.C_kN_per_kmh2", "C", "kN/(km/h)²")}</div></div>
-        <div class="card"><div class="card-head"><span class="card-title">Default adhesion</span></div><div class="form">
-          ${bound("veh", "adhesion.traction", "Traction μ", "")}${bound("veh", "adhesion.brake", "Braking μ", "")}
-          <p class="hint">Used by the static requirements; each simulation case has its own adhesion.</p></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Adhesion</span></div><div class="form">
+          ${bound("veh", "adhesion.mass", "Calculated on", "", { options: [["static", "Static mass"], ["dynamic", "Dynamic mass"]],
+            help: "Mass of each axle in the adhesion limit μ·m·g, for the whole project: tractive and electric brake effort of the motored axles, friction brake of each bogie, in the simulation cases, static requirements, stopping distances and sweeps. Static: the mass of the axle in the load case. Dynamic: that mass plus the dynamic (rotating) mass of the axle in the table above. Inertia, gradient and curve forces are not affected." })}
+          ${bound("veh", "adhesion.traction", "Default traction μ", "")}${bound("veh", "adhesion.brake", "Default braking μ", "")}
+          <p class="hint">The default μ is used by the static requirements; each simulation case has its own μ. The mass chosen above applies to all of them.</p></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Running resistance of the towed load</span>${helpBtn("Wagons hauled by the vehicle (towed load of the simulation cases and static requirements). Constants of the load, multiplied by its weight: R = m·g·(A + B·v + C·v²), v in km/h; the same whatever the number of wagons or the tonnes. It is added to the resistance of the vehicle above.")}</div><div class="form">
           ${bound("veh", "towed_davis.A_N_per_kN", "A", "N/kN")}${bound("veh", "towed_davis.B_N_per_kN_per_kmh", "B", "N/kN per km/h")}${bound("veh", "towed_davis.C_N_per_kN_per_kmh2", "C", "N/kN per (km/h)²")}</div></div></div>`;
       const body = $("vmBody");
@@ -59,6 +61,8 @@ page("veh.masses", {
         markDirty("");
         refresh();
       }));
+      const basis = body.querySelector('[data-bind="veh|adhesion.mass"]');      // REQ-VEH-096: the note above follows
+      if (basis) basis.addEventListener("change", () => setTimeout(refresh));
       body.querySelectorAll("[data-ar]").forEach((inp) => inp.addEventListener("change", () => {
         v.axles[inp.dataset.ar].rotating_mass_t = scalar(inp.value, 0) ?? 0;
         markDirty("");

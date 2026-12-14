@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Adhesion on the static or the dynamic mass** (REQ-VEH-096): Vehicle › Axles and masses › Adhesion › «Calculated
+  on» chooses, for the whole project, whether the adhesion limit of each axle uses its static mass (default, as before)
+  or its dynamic mass (static + rotating): traction, electric and friction brake, cases, static requirements, stopping
+  distances and sweeps. The report names the choice.
 - **Compare with another software by pasting columns** (REQ-PERF-095): Simulations › Compare › «With another
   software»: copy in Excel the columns of a motor cycle (time · rpm · torque) or a vehicle-level cycle (time · km/h ·
   effort) and press Ctrl+V; headers, units and decimal comma are recognised and can be changed. A motor cycle is turned

@@ -115,3 +115,37 @@ def test_identical_components_made_consistent_at_opening():
     assert any("identical" in x for x in r["notes"])
     got = [n for n in r["project"]["architecture"]["nodes"] if n["type"] == "traction_inverter"]
     assert got[1]["params"]["f_sw_Hz"] == got[0]["params"]["f_sw_Hz"]
+
+
+# ------------------------------------------------------------------ REQ-VEH-096: adhesion on static or dynamic mass
+def test_adhesion_on_static_mass_by_default(simple):
+    p = simple(F_motor_kN=25, mu=0.05, rot_t=4)
+    assert "mass" not in p["vehicle"]["adhesion"] or p["vehicle"]["adhesion"]["mass"] == "static"
+    p["vehicle"]["adhesion"].pop("mass", None)                  # a project without the choice: static, as before
+    cap = capability(p, "AW0")
+    assert cap.traction(1.0) == pytest.approx(2 * 0.05 * 25e3 * G)
+
+
+def test_adhesion_on_dynamic_mass(simple):
+    p = simple(F_motor_kN=25, mu=0.05, rot_t=4)                 # 2 t of rotating mass per axle
+    p["vehicle"]["adhesion"]["mass"] = "dynamic"
+    cap = capability(p, "AW0")
+    assert cap.traction(1.0) == pytest.approx(2 * 0.05 * 27e3 * G)
+    assert cap.electric_brake(1.0) == pytest.approx(2 * 0.05 * 27e3 * G)
+    assert cap.friction_capacity(0.0) == pytest.approx(min(100e3, 0.05 * 54e3 * G))
+    assert cap.m == pytest.approx(50e3) and cap.m_eq == pytest.approx(54e3)   # inertia and weight unchanged
+
+
+def test_adhesion_mass_unknown_is_reported(simple):
+    p = simple()
+    p["vehicle"]["adhesion"]["mass"] = "other"
+    with pytest.raises(ValueError, match="static or dynamic"):
+        capability(p, "AW0")
+
+
+def test_adhesion_mass_changes_the_case_key(simple):
+    from simtool.performance.batch import case_key
+    p = simple()
+    k1 = case_key(p, {"id": "c1"})
+    p["vehicle"]["adhesion"]["mass"] = "dynamic"
+    assert case_key(p, {"id": "c1"}) != k1

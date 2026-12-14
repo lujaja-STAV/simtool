@@ -41,7 +41,7 @@ def default_vehicle(vtype: str | None = None) -> dict:
         "load_cases": ["AW0", "AW1", "AW2", "AW3"],
         "axles": {},
         "davis": {"A_kN": 1.2, "B_kN_per_kmh": 0.01, "C_kN_per_kmh2": 0.00045},
-        "adhesion": {"traction": 0.30, "brake": 0.25},
+        "adhesion": {"traction": 0.30, "brake": 0.25, "mass": "static"},   # mass: REQ-VEH-096
         "modes": [{"id": "normal", "name": "Normal", "failed": [], "traction_boost": False, "brake_boost": False,
                    "v_max_kmh": None}],
         "energy_strategies": [],          # REQ-VEH-053: state machines of the energy management, chosen per case

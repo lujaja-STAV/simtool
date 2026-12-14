@@ -69,3 +69,17 @@ def test_api_and_report():
     assert len(out["rows"][0]["cells"]) == 2 and out["limits"] == [None, 200]
     p["performance"]["cases"] = p["performance"]["cases"][:1]
     assert batch.pdf_report(p, batch.run_cases(p))[:4] == b"%PDF"
+
+
+def test_stopping_distance_shorter_on_dynamic_mass():
+    """REQ-VEH-096: with adhesion on the dynamic mass the friction brake can use more adhesion, never less."""
+    p = _p()
+    load = p["vehicle"]["load_cases"][0]
+    p["vehicle"]["adhesion"]["brake"] = 0.05                 # adhesion-limited brake
+    for a in p["vehicle"]["axles"].values():
+        a["rotating_mass_t"] = 1.0
+    p["vehicle"]["adhesion"]["mass"] = "static"
+    d_static = st.stopping(capability(p, load), 60 / KMH, 0, "emergency")["distance_m"]
+    p["vehicle"]["adhesion"]["mass"] = "dynamic"
+    d_dyn = st.stopping(capability(p, load), 60 / KMH, 0, "emergency")["distance_m"]
+    assert d_dyn < d_static

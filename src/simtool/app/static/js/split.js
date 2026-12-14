@@ -39,6 +39,7 @@ function splitVehicle() {
       ${count("wheelset") ? row("Wheel diameter", `${fmt(Number(first("wheelset", "D_wheel_mm") || 0), 0)} mm`) : ""}
       ${row("Running resistance", `${fmt(Number(d.A_kN || 0), 2)} + ${fmt(Number(d.B_kN_per_kmh || 0), 4)}·v + ${fmt(Number(d.C_kN_per_kmh2 || 0), 5)}·v²`)}
       ${row("Adhesion traction / brake", `${esc(ad.traction ?? "—")} / ${esc(ad.brake ?? "—")}`)}
+      ${row("Adhesion calculated on", ad.mass === "dynamic" ? "dynamic mass" : "static mass")}
     </tbody></table>
     <h4 class="split-sub">Modes</h4><table class="table compact split-kv"><tbody>${(v.modes || []).map((m) => row(m.name || m.id, m.v_max_kmh ? `${esc(m.v_max_kmh)} km/h` : "—")).join("")}</tbody></table>
     <p class="hint">Edit the vehicle on the left: this view and the out-of-date marks follow every change.</p>`;

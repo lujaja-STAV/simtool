@@ -89,6 +89,27 @@ def axle_mass(vehicle: dict, axle_id: str, load: str) -> float:
     return float(m[load]) * 1e3
 
 
+#: mass on which the adhesion of an axle is calculated (REQ-VEH-096): value → label
+ADHESION_BASES = {"static": "Static mass", "dynamic": "Dynamic mass (static + rotating)"}
+
+
+def adhesion_basis(vehicle: dict) -> str:
+    """«static» (default) or «dynamic»: the mass of the adhesion limits of the project (REQ-VEH-096)."""
+    b = str(((vehicle.get("adhesion") or {}).get("mass") or "static")).strip().lower()
+    if b not in ADHESION_BASES:
+        raise ValueError(f"Adhesion mass «{b}» is not known (static or dynamic)")
+    return b
+
+
+def adhesion_mass(vehicle: dict, axle_id: str, load: str) -> float:
+    """Mass of an axle (kg) that its adhesion limit μ·m·g uses: the static mass, or the static plus the rotating mass
+    when the project calculates adhesion on the dynamic mass (REQ-VEH-096)."""
+    m = axle_mass(vehicle, axle_id, load)
+    if adhesion_basis(vehicle) == "dynamic":
+        m += float((vehicle["axles"][axle_id].get("rotating_mass_t") or 0)) * 1e3
+    return m
+
+
 def masses(vehicle: dict, load: str) -> tuple[float, float]:
     """(static mass, equivalent mass with rotating inertia) of the vehicle in kg."""
     ids = [a.id for a in axles_of(vehicle.get("layout"))]

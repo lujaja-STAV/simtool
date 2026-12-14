@@ -175,7 +175,7 @@ function fvProject(P = S.project) {
   const VL = { "davis.A_kN": "Running resistance A", "davis.B_kN_per_kmh": "Running resistance B", "davis.C_kN_per_kmh2": "Running resistance C",
     "adhesion.traction": "Traction adhesion", "adhesion.brake": "Braking adhesion" };
   for (const [g, o] of [["davis", veh.davis], ["adhesion", veh.adhesion], ["towed_davis", veh.towed_davis]]) {
-    for (const [k, v] of Object.entries(o || {})) add(k, v, { adhesion: g === "adhesion" }, "Vehicle → Axles and masses", VL[`${g}.${k}`] || `${g} ${k}`, "veh.masses", `[data-bind="veh|${g}.${k}"]`);
+    for (const [k, v] of Object.entries(o || {})) if (!(g === "adhesion" && k === "mass")) add(k, v, { adhesion: g === "adhesion" }, "Vehicle → Axles and masses", VL[`${g}.${k}`] || `${g} ${k}`, "veh.masses", `[data-bind="veh|${g}.${k}"]`);
   }
   for (const [a, x] of Object.entries(veh.axles || {})) {
     for (const [lc, m] of Object.entries((x || {}).mass_t || {})) add("mass_t", m, { axle: true }, "Vehicle → Axles and masses", `Mass of axle ${a} in ${lc}`, "veh.masses", `[data-am="${a}|${lc}"]`);

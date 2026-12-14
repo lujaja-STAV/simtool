@@ -276,12 +276,14 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     ax = axles_of(lay)
     dav = veh.get("davis") or {}
     adh = veh.get("adhesion") or {}
+    from ..vehicle.layout import ADHESION_BASES
     rows = [["Name", veh.get("name") or "—"], ["Cars", f"{len(cars)} ({', '.join(c.get('name', '') for c in cars)})"],
             ["Axles", len(ax)], ["Motored axles", len({d.axle for d in ds})], ["Traction motors", len(ds)],
             ["Propulsion inverters", len(g.of_type("traction_inverter"))],
             ["Running resistance", f"A = {dav.get('A_kN', '—')} kN, B = {dav.get('B_kN_per_kmh', '—')} kN/(km/h), "
                                    f"C = {dav.get('C_kN_per_kmh2', '—')} kN/(km/h)²"],
             ["Adhesion (traction / braking)", f"{adh.get('traction', '—')} / {adh.get('brake', '—')}"],
+            ["Adhesion calculated on", ADHESION_BASES.get(str(adh.get("mass") or "static"), "Static mass").lower()],
             ["Traction modes", len(modes)]]
     rep.table(["Characteristic", "Value"], rows, "Main characteristics of the vehicle")
     mrows = []
