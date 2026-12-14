@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Choice of the running resistance formula** (REQ-VEH-098): Vehicle › Axles and masses › Running resistance ›
+  «Formula»: Davis (A + B·v + C·v², default, as before) or Extended, R = C + C₀·m·g + C₁·m·g·v + C₂·(v+v₀)² +
+  C₃·m·g·(v+v₀)² + (Kb/r)·m·g (mass, head wind and curve terms). The card writes the formula out and lists the
+  equivalent A, B, C per load case. The Kb/r term replaces the Röckl curve resistance (never both; Röckl can be kept).
+  Cases, static requirements, stopping distances, energy balance, sweeps and the report follow the formula; new
+  formulas are one entry of `vehicle/resistance.py`.
 - **Adhesion on the static or the dynamic mass** (REQ-VEH-096): Vehicle › Axles and masses › Adhesion › «Calculated
   on» chooses, for the whole project, whether the adhesion limit of each axle uses its static mass (default, as before)
   or its dynamic mass (static + rotating): traction, electric and friction brake, cases, static requirements, stopping

@@ -2058,3 +2058,14 @@ html[data-theme="dark"] .wl-hero img.wl-train { filter: drop-shadow(0 28px 28px 
 .ext-list .chips-check { align-items: center; }
 .ext-list button.chip-check { font-family: inherit; }
 .cmp-d.ext-big { color: var(--warn-ink, #8A5A00); font-weight: 600; }
+
+/* REQ-VEH-098: running resistance formula written out */
+.rr-formula { grid-column: 1 / -1; font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 16px; line-height: 2.2;
+  padding: 8px 12px; background: var(--surface-2, rgba(11, 63, 117, .05)); border-left: 3px solid var(--primary); border-radius: 6px; overflow-x: auto; white-space: nowrap; }
+.rr-formula sub, .rr-formula sup { font-size: 70%; }
+.rr-formula .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1.1; margin: 0 2px; }
+.rr-formula .frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 2px; }
+#rrCard .hint { grid-column: 1 / -1; }
+.rr-eq-head { font-size: 12px; margin: 10px 0 4px; }
+#rrCard .rr-eq-head { padding: 0 14px; }
+#rrCard > .table-wrap { margin: 0 14px 12px; }

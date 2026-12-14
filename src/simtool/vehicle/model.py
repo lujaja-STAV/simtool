@@ -15,7 +15,9 @@ N/kN per km/h and C in N/kN per (km/h)², added to that of the vehicle. It adds 
 n vehicles in multiple traction all of them pull the whole load: each one is given 1/n of it, so that the motion of
 one vehicle is the motion of the train (the results are scaled by n, REQ-PERF-056).
 Curve resistance (Röckl, standard gauge): r = 650/(R − 55) N/kN for R ≥ 300 m,
-500/(R − 30) N/kN for 50 ≤ R < 300 m; below 50 m the 50 m value is used.
+500/(R − 30) N/kN for 50 ≤ R < 300 m; below 50 m the 50 m value is used. A running resistance formula with its own
+curve term (Kb/r)·m·g replaces Röckl (REQ-VEH-098, ``resistance.py``); the Davis law above is then the formula expanded
+in powers of v for the static mass of the load case.
 """
 from __future__ import annotations
 
@@ -78,6 +80,7 @@ class Capability:
     P_diesel: float = 0.0       # W the gensets of the condition give at the DC link in their highest notch
     source_notes: tuple = ()    # why a source of the condition gives less (no model, no ESC…)
     gensets: tuple = ()         # working gensets of the condition (simtool.vehicle.genset.Genset)
+    curve_kb: float | None = None   # REQ-VEH-098: Kb (m) of the formula; None = Röckl
 
     @property
     def P_sources(self) -> float:
@@ -95,6 +98,10 @@ class Capability:
 
     def curve_force(self, radius):
         R = np.asarray(radius, float)
+        if self.curve_kb is not None:                   # REQ-VEH-098: (Kb/r)·m·g of the formula replaces Röckl
+            with np.errstate(divide="ignore", invalid="ignore"):
+                r = np.where((R > 0) & np.isfinite(R), self.curve_kb / np.where(R > 0, R, 1.0), 0.0)
+            return self.m * G * r
         with np.errstate(divide="ignore", invalid="ignore"):
             Rc = np.maximum(R, 50.0)
             r = np.where(Rc >= 300, 650 / (Rc - 55), 500 / (Rc - 30))
@@ -293,10 +300,8 @@ def capability(project: dict, load: str, mode_id: str | None = None,
     if vm_mode not in (None, "", 0):
         v_max = min(v_max, float(vm_mode) / KMH)
     pant = av.pantographs
-    dv = veh.get("davis") or {}
-    A = float(dv.get("A_kN", 0)) * 1e3
-    B = float(dv.get("B_kN_per_kmh", 0)) * 1e3
-    C = float(dv.get("C_kN_per_kmh2", 0)) * 1e3
+    from .resistance import coefficients
+    A, B, C, Kb = coefficients(veh, m)                              # REQ-VEH-098: formula chosen in the vehicle
     ts, td = towed_masses(towed_static_t, towed_dynamic_t)          # REQ-PERF-064
     n_veh = max(int(vehicles or 1), 1)
     tm, tm_eq = ts * 1e3 / n_veh, td * 1e3 / n_veh                  # share of one vehicle, kg
@@ -307,7 +312,7 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         m, meq = m + tm, meq + tm_eq
     return Capability(
         name=veh.get("name", "Vehicle"), load=load, mode=mode, m=m, m_eq=meq,
-        A=A, B=B, C=C,
+        A=A, B=B, C=C, curve_kb=Kb,
         drives_tr=[(d_by[i], lim_t(d_by[i])) for i in sorted(av.traction)],
         drives_rg=[(d_by[i], lim_b(d_by[i])) for i in sorted(av.regen)],
         drives_rh=[(d_by[i], lim_b(d_by[i])) for i in sorted(av.rheostatic)],

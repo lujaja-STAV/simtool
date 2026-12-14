@@ -104,7 +104,13 @@ def _labels(kind: str, item: dict | None = None) -> dict:
 
 
 _VEHICLE = {"name": "Vehicle name", "davis.A_kN": "Running resistance A (kN)", "davis.B_kN_per_kmh": "Running resistance B (kN/(km/h))",
-            "davis.C_kN_per_kmh2": "Running resistance C (kN/(km/h)²)", "adhesion.traction": "Traction adhesion",
+            "davis.C_kN_per_kmh2": "Running resistance C (kN/(km/h)²)",
+            "running_resistance.formula": "Running resistance formula", "running_resistance.extended.C_kN": "Running resistance (extended) C (kN)",
+            "running_resistance.extended.C0": "Running resistance (extended) C0", "running_resistance.extended.C1_per_kmh": "Running resistance (extended) C1 (1/(km/h))",
+            "running_resistance.extended.C2_kN_per_kmh2": "Running resistance (extended) C2 (kN/(km/h)²)",
+            "running_resistance.extended.C3_per_kmh2": "Running resistance (extended) C3 (1/(km/h)²)",
+            "running_resistance.extended.vo_kmh": "Running resistance (extended) head wind v0 (km/h)",
+            "running_resistance.extended.Kb_m": "Running resistance (extended) Kb (m)", "running_resistance.extended.curve": "Running resistance (extended) curve term", "adhesion.traction": "Traction adhesion",
             "adhesion.brake": "Braking adhesion", "adhesion.mass": "Adhesion calculated on", "towed_davis.A_N_per_kN": "Towed load: resistance A (N/kN)",
             "towed_davis.B_N_per_kN_per_kmh": "Towed load: resistance B (N/kN per km/h)",
             "towed_davis.C_N_per_kN_per_kmh2": "Towed load: resistance C (N/kN per (km/h)²)", "load_cases": "Load cases"}

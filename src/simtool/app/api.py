@@ -117,10 +117,12 @@ def info() -> dict:
 
 def library() -> dict:
     from ..vehicle.cables import library as cable_library
+    from ..vehicle.resistance import catalogue as resistance_catalogue
     return {**_library(), "cables": cable_library(),
             "perf_requirement_types": REQUIREMENT_TYPES, "perf_field_labels": FIELD_LABELS, "perf_brakes": BRAKES,
             "perf_curves_default": pcurves.DEFAULTS, "perf_curves_labels": pcurves.LABELS,
             "case_fields": CASE_FIELDS, "case_choices": CHOICES, "case_default": DEFAULT_CASE,
+            "resistance_formulas": resistance_catalogue(),                 # REQ-VEH-098
             "emc_quantities": emc_mod.QUANTITIES, "emc_units": list(emc_mod.UNITS), "emc_filters": emc_mod.FILTERS}
 
 
@@ -231,6 +233,11 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
     for d in ds:
         if d.axle not in ax_ids:
             errors.append(f"Motor «{d.name}» drives axle {d.axle}, which is not in the layout")
+    from ..vehicle.resistance import equivalents                       # REQ-VEH-098 (2)
+    try:
+        res = equivalents(veh, {x["load"]: float(x["mass_t"] or 0) for x in mass})
+    except ValueError as exc:
+        res = {"error": str(exc)}
     # REQ-VEH-091: the axles whose motor is out of traction in each mode (motors shown isolated in the 3D view)
     from ..vehicle.powertrain import availability
     off = {}
@@ -241,7 +248,7 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
                 off[str(m.get("id"))] = sorted(d.axle for d in ds if d.id not in av.traction)
             except Exception:                                   # noqa: BLE001  a broken architecture shows no mode
                 pass
-    return {"cars": cars, "masses": mass, "axles": [a.id for a in axles_of(veh.get("layout"))],
+    return {"cars": cars, "masses": mass, "axles": [a.id for a in axles_of(veh.get("layout"))], "resistance": res,
             "type": veh.get("type"), "modes_off": off,
             "modes": [{"id": m.get("id"), "name": m.get("name")} for m in veh.get("modes") or []],
             "bogies": bogies_of(veh.get("layout")), "car_names": names,

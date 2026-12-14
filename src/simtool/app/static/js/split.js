@@ -37,7 +37,9 @@ function splitVehicle() {
       ${count("traction_inverter") ? row("Motor converters", `${count("traction_inverter")} × ${fmt(Number(first("traction_inverter", "P_kW") || 0), 0)} kW`) : ""}
       ${count("gearbox") ? row("Gear ratio", fmt(Number(first("gearbox", "ratio") || 0), 2)) : ""}
       ${count("wheelset") ? row("Wheel diameter", `${fmt(Number(first("wheelset", "D_wheel_mm") || 0), 0)} mm`) : ""}
-      ${row("Running resistance", `${fmt(Number(d.A_kN || 0), 2)} + ${fmt(Number(d.B_kN_per_kmh || 0), 4)}·v + ${fmt(Number(d.C_kN_per_kmh2 || 0), 5)}·v²`)}
+      ${(v.running_resistance || {}).formula && v.running_resistance.formula !== "davis"
+        ? row("Running resistance", esc(((((S.lib || {}).resistance_formulas || []).find((f) => f.id === v.running_resistance.formula)) || {}).label || v.running_resistance.formula))
+        : row("Running resistance", `${fmt(Number(d.A_kN || 0), 2)} + ${fmt(Number(d.B_kN_per_kmh || 0), 4)}·v + ${fmt(Number(d.C_kN_per_kmh2 || 0), 5)}·v²`)}
       ${row("Adhesion traction / brake", `${esc(ad.traction ?? "—")} / ${esc(ad.brake ?? "—")}`)}
       ${row("Adhesion calculated on", ad.mass === "dynamic" ? "dynamic mass" : "static mass")}
     </tbody></table>

@@ -95,8 +95,8 @@ def apply(project: dict, param: str, value: float) -> dict:
             if isinstance(ax.get("rotating_mass_t"), (int, float)):
                 ax["rotating_mass_t"] = float(ax["rotating_mass_t"]) * k
     elif param == "davis_pct":
-        k = float(value) / 100.0
-        veh["davis"] = {key: (float(v) * k if isinstance(v, (int, float)) else v) for key, v in (veh.get("davis") or {}).items()}
+        from ..vehicle.resistance import scale                      # REQ-VEH-098: the formula in use
+        scale(veh, float(value) / 100.0)
     elif param.startswith("case:"):
         key = param[5:]
         if key not in CASE_PARAMS:

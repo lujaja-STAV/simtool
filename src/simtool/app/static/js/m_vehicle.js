@@ -4,6 +4,42 @@
 const vehLoads = () => S.project.vehicle.load_cases || [];
 const vehModes = () => S.project.vehicle.modes || (S.project.vehicle.modes = []);
 
+/* ================================================================== running resistance (REQ-VEH-098) */
+const rrFormulas = () => (S.lib || {}).resistance_formulas || [];
+const rrFormulaId = (v) => (v.running_resistance || {}).formula || "davis";
+/* The formula in use starts with its generic defaults the first time it is chosen (Davis keeps vehicle.davis). */
+function vehResistanceDefaults(v) {
+  const f = rrFormulas().find((x) => x.id === rrFormulaId(v));
+  if (!f || f.store) return;
+  const p = ((v.running_resistance || (v.running_resistance = { formula: f.id }))[f.id] ||= {});
+  for (const x of f.fields) if (p[x.key] === undefined) p[x.key] = x.default;
+  for (const [k, opts] of Object.entries(f.choices || {})) if (p[k] === undefined) p[k] = opts[0][0];
+}
+function vehResistanceCard(v, info) {
+  const F = rrFormulas(), fid = rrFormulaId(v);
+  const f = F.find((x) => x.id === fid) || F[0];
+  if (!f) return "";
+  vehResistanceDefaults(v);
+  const base = f.store ? f.store : `running_resistance.${f.id}`;
+  const HELP = { curve: "Which curve resistance the simulation adds: the Kb/r term of this formula or the standard-gauge Röckl formula of the tool (then Kb is not used). Never both." };
+  const fields = f.fields.map((x) => bound("veh", `${base}.${x.key}`, x.label, x.unit === "–" ? "" : x.unit, { help: HELP[x.key] })).join("") +
+    Object.entries(f.choices || {}).map(([k, opts]) => bound("veh", `${base}.${k}`, "Curve resistance", "", { options: opts, help: HELP[k] })).join("");
+  const R = (info && info.resistance) || {};
+  const curve = R.error ? "" : R.curve === "kb"
+    ? (Number(R.Kb_m) ? `Curves: (K<sub>b</sub>/r)·m·g with K<sub>b</sub> = ${fmt(R.Kb_m, 3)} m, instead of the Röckl formula.`
+      : `<span class="tag warn">K<sub>b</sub> = 0</span> Curves add no resistance with this formula. Enter K<sub>b</sub>, or choose «Röckl» in Curve resistance to keep the standard one.`)
+    : "Curves: Röckl formula (standard gauge), as always.";
+  const L = Object.keys(R.loads || {});
+  const eq = R.error ? `<p class="hint bad">${esc(R.error)}</p>` : L.length ? `<div class="table-wrap"><table class="table compact rr-eq"><thead><tr><th>Load case</th><th class="num">A <em>kN</em></th><th class="num">B <em>kN/(km/h)</em></th><th class="num">C <em>kN/(km/h)²</em></th><th class="num">R at ${fmt(R.v_ref_kmh, 0)} km/h <em>kN</em></th></tr></thead><tbody>
+      ${L.map((l) => { const x = R.loads[l]; return `<tr><td>${esc(l)}</td><td class="num mono">${fmt(x.A_kN, 3)}</td><td class="num mono">${x.B_kN_per_kmh.toPrecision(4)}</td><td class="num mono">${x.C_kN_per_kmh2.toPrecision(4)}</td><td class="num mono"><b>${fmt(x.R_ref_kN, 2)}</b></td></tr>`; }).join("")}</tbody></table></div>` : "";
+  return `<div class="card" id="rrCard"><div class="card-head"><span class="card-title">Running resistance</span>${helpBtn("Resistance to motion of the vehicle on straight, level track. Choose the formula; the values of the other formula are kept. The tool adds the gradient force and the curve resistance on top; with a formula that has its own curve term it replaces the Röckl formula, never both.")}</div><div class="form">
+      ${bound("veh", "running_resistance.formula", "Formula", "", { options: F.map((x) => [x.id, x.label]) })}
+      <div class="rr-formula" aria-label="${esc(f.text)}">${f.html}</div><p class="hint">${esc(f.where)}</p>
+      ${fields}
+      <p class="hint">${curve}</p></div>
+      ${L.length ? `<div class="rr-eq-head muted">Equivalent A + B·v + C·v² per load case (what the simulation uses)</div>${eq}` : eq}</div>`;
+}
+
 /* ================================================================== axles and masses */
 page("veh.masses", {
   render(el) {
@@ -45,8 +81,7 @@ page("veh.masses", {
           <tr><td colspan="3" class="muted">Spread a total mass equally over all axles</td>${L.map((l) => `<td class="num"><input type="text" data-spread="${esc(l)}" placeholder="total t" aria-label="Total mass to spread in ${esc(l)}"></td>`).join("")}<td></td><td class="fill"></td></tr>
         </tbody></table></div>
         <div class="card-foot muted"><span>The adhesion of each motored axle limits its tractive and electric brake effort; the friction brake of each bogie uses the adhesion left on its axles. Adhesion is calculated on the ${(v.adhesion || {}).mass === "dynamic" ? "dynamic mass (static + rotating)" : "static mass"} of each axle (see Adhesion below).</span></div></div>
-        <div class="grid-2"><div class="card"><div class="card-head"><span class="card-title">Running resistance (Davis: A + B·v + C·v²)</span></div><div class="form">
-          ${bound("veh", "davis.A_kN", "A", "kN")}${bound("veh", "davis.B_kN_per_kmh", "B", "kN/(km/h)")}${bound("veh", "davis.C_kN_per_kmh2", "C", "kN/(km/h)²")}</div></div>
+        <div class="grid-2">${vehResistanceCard(v, info)}
         <div class="card"><div class="card-head"><span class="card-title">Adhesion</span></div><div class="form">
           ${bound("veh", "adhesion.mass", "Calculated on", "", { options: [["static", "Static mass"], ["dynamic", "Dynamic mass"]],
             help: "Mass of each axle in the adhesion limit μ·m·g, for the whole project: tractive and electric brake effort of the motored axles, friction brake of each bogie, in the simulation cases, static requirements, stopping distances and sweeps. Static: the mass of the axle in the load case. Dynamic: that mass plus the dynamic (rotating) mass of the axle in the table above. Inertia, gradient and curve forces are not affected." })}
@@ -61,6 +96,8 @@ page("veh.masses", {
         markDirty("");
         refresh();
       }));
+      const rr = body.querySelector("#rrCard");                                // REQ-VEH-098: equivalents and note follow
+      if (rr) rr.addEventListener("change", () => setTimeout(() => { vehResistanceDefaults(v); refreshKeep(); }));
       const basis = body.querySelector('[data-bind="veh|adhesion.mass"]');      // REQ-VEH-096: the note above follows
       if (basis) basis.addEventListener("change", () => setTimeout(refresh));
       body.querySelectorAll("[data-ar]").forEach((inp) => inp.addEventListener("change", () => {

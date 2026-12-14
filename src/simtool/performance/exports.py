@@ -72,7 +72,7 @@ COLUMNS = [
     ("Regenerative effort [kN]", "Part of the electric brake returned to the line."),
     ("Rheostatic effort [kN]", "Part of the electric brake burnt in the brake resistors."),
     ("Friction brake effort [kN]", "Effort of the friction brakes."),
-    ("Running resistance [kN]", "Running resistance (Davis)."),
+    ("Running resistance [kN]", "Running resistance (formula chosen in the vehicle)."),
     ("Gradient force [kN]", "Force of the gradient and curves (+ against the motion)."),
     ("Motor speed [rpm]", "Speed of the motors."),
     ("Torque per motor [Nm]", "Torque of one motor (+ traction, − braking), the load cycle of the thermal module."),

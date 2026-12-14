@@ -182,7 +182,10 @@ function fvProject(P = S.project) {
   const veh = P.vehicle || {};
   const VL = { "davis.A_kN": "Running resistance A", "davis.B_kN_per_kmh": "Running resistance B", "davis.C_kN_per_kmh2": "Running resistance C",
     "adhesion.traction": "Traction adhesion", "adhesion.brake": "Braking adhesion" };
-  for (const [g, o] of [["davis", veh.davis], ["adhesion", veh.adhesion], ["towed_davis", veh.towed_davis]]) {
+  const rr = veh.running_resistance || {}, rrf = rr.formula && rr.formula !== "davis" ? rr.formula : null;   // REQ-VEH-098
+  const rrIn = rrf ? Object.fromEntries(Object.entries(rr[rrf] || {}).filter(([k]) => k !== "curve")) : {};
+  for (const [k, v] of Object.entries(rrIn)) add(k, v, {}, "Vehicle → Axles and masses", `Running resistance ${k.split("_")[0]}`, "veh.masses", `[data-bind="veh|running_resistance.${rrf}.${k}"]`);
+  for (const [g, o] of [[rrf ? "" : "davis", rrf ? null : veh.davis], ["adhesion", veh.adhesion], ["towed_davis", veh.towed_davis]]) {
     for (const [k, v] of Object.entries(o || {})) if (!(g === "adhesion" && k === "mass")) add(k, v, { adhesion: g === "adhesion" }, "Vehicle → Axles and masses", VL[`${g}.${k}`] || `${g} ${k}`, "veh.masses", `[data-bind="veh|${g}.${k}"]`);
   }
   for (const [a, x] of Object.entries(veh.axles || {})) {
