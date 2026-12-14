@@ -23,7 +23,7 @@ CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Brak
                "U_regen_V": "Line voltage limit of regeneration (V)", "regen_fraction": "Share of regeneration accepted",
                "a_max_mps2": "Maximum acceleration (m/s²)", "decel_mps2": "Service deceleration (m/s²)",
                "I_catenary_max_A": "Line current limit (A)", "time_supplement_pct": "Running-time supplement (%)",
-               "coast_on_kmh": "Coast from (km/h), all-out with coasting"}
+               "coast_to_kmh": "Coast down to (km/h) before braking"}
 
 
 #: parameters of components that change the results of a run
@@ -103,10 +103,6 @@ def apply(project: dict, param: str, value: float) -> dict:
             raise ValueError(f"Unknown case field «{key}»")
         val = int(round(value)) if key == "vehicles" else float(value)
         for c in (p.get("performance") or {}).get("cases") or []:
-            if key == "coast_on_kmh":                    # REQ-PERF-091: the band keeps its width
-                from .run import DEFAULT_CASE
-                on, off = (float(c.get(k) if c.get(k) not in (None, "") else DEFAULT_CASE[k]) for k in ("coast_on_kmh", "coast_off_kmh"))
-                c["coast_off_kmh"] = max(val - (on - off), 0.5 * val)
             c[key] = val
     elif param.startswith("mode:"):                              # REQ-PERF-083
         _, mid, key = param.split(":", 2)

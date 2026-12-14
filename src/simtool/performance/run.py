@@ -61,7 +61,7 @@ DEFAULT_CASE = {
     "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
     "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
     "energy_strategy": "", "no_catenary_km": "", "line_voltage_km": "", "power_source": "hybrid",
-    "time_supplement_pct": 5.0, "coast_on_kmh": 80.0, "coast_off_kmh": 70.0,
+    "time_supplement_pct": 5.0, "coast_to_kmh": 70.0,
 }
 
 CASE_FIELDS = {
@@ -84,10 +84,10 @@ CASE_FIELDS = {
     "line_voltage_km": "Line voltage by section (km: V, e.g. 0-8: 750; 8-14: 600)",
     "power_source": "Power source condition",
     "time_supplement_pct": "Running-time supplement (%, UIC 451-1)",
-    "coast_on_kmh": "Coast from (km/h)", "coast_off_kmh": "Accelerate again at (km/h)",
+    "coast_to_kmh": "Coast down to (km/h), then brake",
 }
 CHOICES = {
-    "driving": [["all_out", "All-out"], ["all_out_coast", "All-out with coasting"], ["scheduled", "Scheduled"],
+    "driving": [["all_out", "All-out"], ["all_out_coast", "All-out, coasting before braking"], ["scheduled", "Scheduled"],
                 ["supplement", "Running-time supplement (energy-efficient)"]],          # REQ-PERF-078
     "scheduled_strategy": [["coasting", "Coasting"], ["reduced_effort", "Reduced effort"],
                            ["energy_optimal", "Energy-optimal"]],
@@ -121,10 +121,8 @@ def case_settings(case: dict) -> dict:
         raise ValueError(f"{CASE_FIELDS['power_source']}: «{case.get('power_source')}» is not known "
                          "(Hybrid, Electric, ESS or Diesel)")
     if c["driving"] == "all_out_coast":                                                              # REQ-PERF-091
-        on, off = c["coast_on_kmh"], c["coast_off_kmh"]
-        if not (on > 0 and off > 0 and off < on):
-            raise ValueError(f"{CASE_FIELDS['coast_off_kmh']} ({off:g}) must be above 0 and below "
-                             f"{CASE_FIELDS['coast_on_kmh'].lower()} ({on:g})")
+        if not c["coast_to_kmh"] > 0:
+            raise ValueError(f"{CASE_FIELDS['coast_to_kmh']}: «{c['coast_to_kmh']:g}» must be above 0")
     for k in ("stop_traffic_lights", "stop_crossings"):           # REQ-PERF-037: absent (older projects) = checked
         v = c[k]
         c[k] = (v.strip().lower() not in ("false", "no", "0", "off")) if isinstance(v, str) else bool(v)
@@ -250,20 +248,12 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
     res = lambda v: A + B * v * KMH + C * (v * KMH) ** 2
     vf = [0.0] * n
     a_prev = 0.0
-    band = c["driving"] == "all_out_coast" and x_coast is None and v_cap is None     # REQ-PERF-091: coasting band
-    v_on, v_off = (c["coast_on_kmh"] / KMH, c["coast_off_kmh"] / KMH) if band else (0.0, 0.0)
-    coasting = False
+    if band_out is not None:
+        band_out[:] = [False] * (n - 1)
     for i in range(n - 1):
         v = vf[i]
         dt = dx / max(v, math.sqrt(dx * 0.5))
-        if band:
-            if not coasting and v >= v_on - 1e-6:
-                coasting = True
-            elif coasting and v <= v_off + 1e-6:
-                coasting = False
-        if band_out is not None:
-            band_out.append(coasting)
-        if (x_coast is not None and x[i] >= x_coast) or coasting:
+        if x_coast is not None and x[i] >= x_coast:
             a = (-res(v) - Fs[i]) / meq
         else:
             a = min(amax, (tab.at(tab.F_trac_nl if nl[i] else tab.F_trac, v) - res(v) - Fs[i]) / meq)
@@ -279,23 +269,37 @@ def _section(cap: Capability, track: dict, xa: float, xb: float, c: dict, tab: _
     vb = vf[:]
     vb[-1] = 0.0
     b_prev = 0.0
+    # REQ-PERF-091: all-out, coasting before braking: above coast_to the curve behind each braking is the coasting curve
+    coast_to = (c["coast_to_kmh"] / KMH if c["driving"] == "all_out_coast" and x_coast is None and v_cap is None
+                else None)
     for i in range(n - 2, -1, -1):
         v = vb[i + 1]
         dt = dx / max(v, math.sqrt(dx * 0.5))
-        cap_b = (tab.at(tab.B_cap_nl if nl[i] else tab.B_cap, v) + res(v) + Fs[i]) / meq
-        b = min(d, cap_b, b_prev + j * dt)
-        if b <= 0.01:
-            b = min(0.01 + j * dt, max(cap_b, 0.01))
+        b_coast = (res(v) + Fs[i]) / meq if coast_to is not None and v >= coast_to - 1e-9 else 0.0
+        coasting = b_coast >= COAST_MIN_DECEL           # where coasting does not slow the vehicle, normal braking
+        if coasting:
+            b = b_coast
+        else:
+            cap_b = (tab.at(tab.B_cap_nl if nl[i] else tab.B_cap, v) + res(v) + Fs[i]) / meq
+            b = min(d, cap_b, b_prev + j * dt)
+            if b <= 0.01:
+                b = min(0.01 + j * dt, max(cap_b, 0.01))
         vv = math.sqrt(v * v + 2 * b * dx)
         if vv < vb[i]:
             b_prev = b
             vb[i] = vv
+            if coasting and band_out is not None:
+                band_out[i] = True
         else:
             # the braking curve meets the profile: the next braking ramp (further back) starts from the deceleration
             # the profile already has here, never from 0, so a braking curve that runs along a decelerating
             # profile (coasting uphill) joins it once instead of crossing it again and again (REQ-PERF-031)
             b_prev = max(0.0, (vb[i] * vb[i] - v * v) / (2 * dx))
     return x, np.array(vb), grad, rad, vlim, np.array(Fs)
+
+
+#: below this coasting deceleration (m/s², downhill) the vehicle brakes normally instead of coasting (REQ-PERF-091)
+COAST_MIN_DECEL = 0.02
 
 
 def _piecewise(x: np.ndarray, rows, default: float) -> np.ndarray:
@@ -352,24 +356,19 @@ def _solve_section(cap, track, xa, xb, c, sched, tabs):
 
 
 def _band_section(cap, track, xa, xb, c, tab, ref, info):
-    """All-out with coasting (REQ-PERF-091): the profile with the coasting band, against the all-out one ``ref``: the
-    all-out time, the share of the distance coasted and the energy saved (estimated as in REQ-PERF-078)."""
+    """All-out, coasting before braking (REQ-PERF-091): the profile against the all-out one ``ref``: the all-out time,
+    the share of the distance coasted and the energy saved (estimated as in REQ-PERF-078)."""
     flags: list = []
     prof = _section(cap, track, xa, xb, c, tab, None, None, flags)
-    if prof is None:                                     # cannot happen with traction again at the lower speed; be safe
+    if prof is None:                                     # the forward pass is the all-out one: cannot happen; be safe
         return ref, info
-    # coasted = coasting in the forward pass and not braking in the final profile (decelerating no more than coasting)
-    x, v, Fs = prof[0], prof[1], prof[5]
-    n = min(len(flags), len(v) - 1)
-    dxs = np.diff(x)[:n]
-    vm = ((v[1:] + v[:-1]) / 2)[:n] * KMH
-    a = ((v[1:] ** 2 - v[:-1] ** 2) / (2 * np.diff(x)))[:n]
-    a_coast = (-(cap.A + cap.B * vm + cap.C * vm ** 2) - Fs[:n]) / cap.m_eq
-    coast = np.array(flags[:n], dtype=bool) & (a >= a_coast - 0.02)
+    x = prof[0]
+    coast = np.array(flags, dtype=bool)
+    dxs = np.diff(x)
     E_ref = section_energy(cap, c, tab, ref[0], ref[1], ref[5])
     E_band = section_energy(cap, c, tab, prof[0], prof[1], prof[5])
     info.update(coast_share=float(dxs[coast].sum() / max(xb - xa, 1e-9)), E_saved_kWh=float((E_ref - E_band) / 3.6e6),
-                ks=np.where(np.array(flags[:len(x) - 1], dtype=bool), 0.0, 1.0))   # no traction at all while coasting
+                ks=np.where(coast, 0.0, 1.0))                     # no traction at all while coasting
     return prof, info
 
 
@@ -615,7 +614,7 @@ def _simulate(cap: Capability, track: dict, case: dict) -> dict:
     if c["driving"] == "all_out_coast":                                                     # REQ-PERF-091
         dist = sum(x["distance_m"] for x in sections) or 1e-9
         out["summary"].update(
-            coast_on_kmh=c["coast_on_kmh"], coast_off_kmh=c["coast_off_kmh"],
+            coast_to_kmh=c["coast_to_kmh"],
             time_all_out_s=sum(x["all_out_s"] for x in sections),
             coast_share=sum((x["coast_share"] or 0.0) * x["distance_m"] for x in sections) / dist,
             E_coast_saved_kWh=sum(x["E_saved_kWh"] or 0.0 for x in sections))

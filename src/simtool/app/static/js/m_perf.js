@@ -363,7 +363,7 @@ const CASE_BOOL = ["stop_traffic_lights", "stop_crossings"];
 const CASE_SHORT = { stop_traffic_lights: "Stops at lights", stop_crossings: "Stops at crossings", from_station: "From", to_station: "To", power_source: "Source" };
 const CASE_GROUPS = [
   ["Operation", ["track", "from_station", "to_station", "load", "mode", "power_source", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "stop_traffic_lights", "stop_crossings"]],
-  ["Driving", ["driving", "scheduled_strategy", "time_supplement_pct", "coast_on_kmh", "coast_off_kmh", "a_max_mps2", "decel_mps2", "jerk_mps3"]],
+  ["Driving", ["driving", "scheduled_strategy", "time_supplement_pct", "coast_to_kmh", "a_max_mps2", "decel_mps2", "jerk_mps3"]],
   ["Braking", ["braking", "regen_fraction", "blending"]],
   ["Line", ["U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A", "I_pantograph_max_A"]],
   ["Auxiliaries and calculation", ["aux_mode", "aux_P_kW", "aux_k", "dx_m"]],
@@ -372,14 +372,14 @@ const CASE_GROUPS = [
 ];
 
 /* Fields that only mean something with one driving choice: the case form shows them only with it (REQ-PERF-091). */
-const DRIVING_ONLY = { scheduled_strategy: "scheduled", time_supplement_pct: "supplement", coast_on_kmh: "all_out_coast", coast_off_kmh: "all_out_coast" };
+const DRIVING_ONLY = { scheduled_strategy: "scheduled", time_supplement_pct: "supplement", coast_to_kmh: "all_out_coast" };
 
 function caseInput(c, i, k, compact = false) {
   const D = S.lib.case_default, Ch = S.lib.case_choices;
   const v = c[k] ?? D[k];
   if (CASE_BOOL.includes(k)) return `<input type="checkbox" data-cs="${i}|${k}" ${v === false || v === "false" ? "" : "checked"} aria-label="${esc(S.lib.case_fields[k])}">`;
   const dis = (k === "scheduled_strategy" && (c.driving ?? D.driving) !== "scheduled") || (k === "time_supplement_pct" && (c.driving ?? D.driving) !== "supplement")
-    || ((k === "coast_on_kmh" || k === "coast_off_kmh") && (c.driving ?? D.driving) !== "all_out_coast") || (k === "regen_fraction" && (c.braking ?? D.braking) !== "regenerative")
+    || (k === "coast_to_kmh" && (c.driving ?? D.driving) !== "all_out_coast") || (k === "regen_fraction" && (c.braking ?? D.braking) !== "regenerative")
     || (k === "aux_k" && (c.aux_mode ?? D.aux_mode) !== "variable")
     || (k === "thermal_cycles" && c.thermal_repeat !== "cycles") || (k === "thermal_duration_h" && c.thermal_repeat !== "duration")
     || (k === "energy_strategy" && (c.power_source ?? D.power_source) !== "hybrid") ? "disabled" : "";
@@ -468,7 +468,7 @@ page("perf.cases", {
         if (a >= b) toast("«From» must come before «To»: this case is not valid and will not run", true);
       }
       markDirty("perf");
-      if ((k === "coast_on_kmh" || k === "coast_off_kmh") && Number(i) === S.ui.csSel) {       // REQ-PERF-091: redraw the band only
+      if (k === "coast_to_kmh" && Number(i) === S.ui.csSel) {       // REQ-PERF-091: redraw the band only
         const old = el.querySelector(".coast-sketch, .coast-note"), tmp = document.createElement("div");
         tmp.innerHTML = coastBandSketch(c);
         if (old && tmp.firstElementChild) old.replaceWith(tmp.firstElementChild);
@@ -646,41 +646,38 @@ page("perf.report", {
   },
 });
 
-/* ------------------------------------------- all-out with coasting (REQ-PERF-091) */
-/* Sketch of the speed against distance with the band of the case: full effort up to «coast from», coasting down to
-   «accelerate again», and again, then braking to the stop; with the values typed, so the setting reads at a glance. */
+/* ------------------------------------------- all-out, coasting before braking (REQ-PERF-091) */
+/* Sketch of speed against distance between two stops: full effort, the limit held, coasting down to the speed typed,
+   braking to the stop; with the value typed, so the setting reads at a glance. */
 function coastBandSketch(c) {
   const D = S.lib.case_default;
   if ((c.driving ?? D.driving) !== "all_out_coast") return "";
-  const on = Number(c.coast_on_kmh ?? D.coast_on_kmh), off = Number(c.coast_off_kmh ?? D.coast_off_kmh);
-  if (!(on > 0 && off > 0 && off < on)) return `<p class="coast-note bad-text">The speed to accelerate again must be above 0 and below the coasting speed.</p>`;
-  const W = 300, H = 96, x0 = 30, y0 = 82, top = 18, yOn = top, yOff = top + Math.min(40, Math.max(12, 46 * (on - off) / on));
-  // accelerate, then three saw-teeth (coast down, accelerate up), then brake to the stop
-  const pts = [[x0, y0], [x0 + 22, yOn + 26], [x0 + 46, yOn]];
-  let x = x0 + 46;
-  for (let k = 0; k < 3; k++) { pts.push([x + 42, yOff]); pts.push([x + 58, yOn]); x += 58; }
-  pts.push([x + 30, yOff + 6]); pts.push([W - 14, y0]);
-  const seg = (a, b, cls) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${cls}"/>`;
-  let lines = seg(pts[0], pts[1], "cb-trac") + seg(pts[1], pts[2], "cb-trac");
-  for (let k = 2; k < pts.length - 3; k++) lines += seg(pts[k], pts[k + 1], k % 2 === 0 ? "cb-coast" : "cb-trac");
-  lines += seg(pts[pts.length - 3], pts[pts.length - 2], "cb-coast") + seg(pts[pts.length - 2], pts[pts.length - 1], "cb-brake");
-  return `<div class="coast-sketch" aria-label="Speed against distance with the coasting band">
+  const vc = Number(c.coast_to_kmh ?? D.coast_to_kmh);
+  if (!(vc > 0)) return `<p class="coast-note bad-text">The speed to coast down to must be above 0 km/h.</p>`;
+  const W = 300, H = 100, x0 = 30, y0 = 84, yLim = 16, yC = 50;
+  const P = { start: [x0, y0], acc: [x0 + 58, yLim], cut: [x0 + 128, yLim], brk: [x0 + 222, yC], stop: [W - 14, y0] };
+  const ln = (a, b, cls) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="${cls}"/>`;
+  const acc = `<path d="M${P.start[0]},${P.start[1]} Q${x0 + 14},${yLim + 4} ${P.acc[0]},${P.acc[1]}" class="cb-trac" fill="none"/>`;
+  const coast = `<path d="M${P.cut[0]},${P.cut[1]} Q${x0 + 180},${yLim + 6} ${P.brk[0]},${P.brk[1]}" class="cb-coast" fill="none"/>`;
+  const brake = `<path d="M${P.brk[0]},${P.brk[1]} Q${W - 20},${yC + 12} ${P.stop[0]},${P.stop[1]}" class="cb-brake" fill="none"/>`;
+  return `<div class="coast-sketch" aria-label="Speed against distance: all-out, coasting before braking">
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">
-      <line x1="${x0}" y1="${yOn}" x2="${W - 8}" y2="${yOn}" class="cb-ref"/><line x1="${x0}" y1="${yOff}" x2="${W - 8}" y2="${yOff}" class="cb-ref"/>
-      <text x="${x0 - 4}" y="${yOn + 4}" text-anchor="end">${fmt(on, 0)}</text><text x="${x0 - 4}" y="${yOff + 4}" text-anchor="end">${fmt(off, 0)}</text>
-      <line x1="${x0}" y1="${y0}" x2="${W - 8}" y2="${y0}" class="cb-axis"/><text x="${W - 8}" y="${H - 2}" text-anchor="end">distance</text>
-      ${lines}</svg>
-    <p class="hint">Full effort up to <b>${fmt(on, 0)} km/h</b>, then <b>coasting</b> (no traction) down to <b>${fmt(off, 0)} km/h</b>, then full effort again. Speed limits and stops as in all-out: where the limit is below ${fmt(on, 0)} km/h the vehicle holds the limit.
+      <line x1="${x0}" y1="${yLim}" x2="${W - 8}" y2="${yLim}" class="cb-ref"/><line x1="${x0}" y1="${yC}" x2="${W - 8}" y2="${yC}" class="cb-ref"/>
+      <text x="${x0 - 4}" y="${yLim + 4}" text-anchor="end">limit</text><text x="${x0 - 4}" y="${yC + 4}" text-anchor="end">${fmt(vc, 0)}</text>
+      <line x1="${x0}" y1="${y0}" x2="${W - 8}" y2="${y0}" class="cb-axis"/><text x="${W - 8}" y="${H - 2}" text-anchor="end">distance to the stop</text>
+      ${acc}${ln(P.acc, P.cut, "cb-trac")}${coast}${brake}
+      <circle cx="${P.cut[0]}" cy="${P.cut[1]}" r="3.2" class="cb-dot"/><text x="${P.cut[0]}" y="${P.cut[1] - 6}" text-anchor="middle">traction off</text></svg>
+    <p class="hint">All-out up to the limit; before each stop or lower limit the tool cuts the traction where the vehicle can <b>coast</b> (no traction) down to <b>${fmt(vc, 0)} km/h</b>, then it <b>brakes</b> normally. Below ${fmt(vc, 0)} km/h, or downhill where coasting does not slow it, it brakes as in all-out.
       <span class="cb-key"><i class="cb-trac"></i>traction <i class="cb-coast"></i>coasting <i class="cb-brake"></i>braking</span></p></div>`;
 }
 
-/* Result line of a case driven all-out with coasting: band, time and energy against all-out, distance coasted. */
+/* Result line of a case driven all-out, coasting before braking: distance coasted, time and energy against all-out. */
 function perfCoastHtml(c) {
-  if (c.coast_on_kmh == null) return "";
+  if (c.coast_to_kmh == null) return "";
   const dt = (c.time_running_s || 0) - (c.time_all_out_s || 0), pct = c.time_all_out_s ? 100 * dt / c.time_all_out_s : 0;
   const never = !(c.coast_share > 0.001);
-  return `<div class="card-body"><p class="hint" style="margin:0">All-out with coasting, ${fmt(c.coast_on_kmh, 0)} → ${fmt(c.coast_off_kmh, 0)} km/h:
-    ${never ? `<span class="warn-text">the vehicle never reached ${fmt(c.coast_on_kmh, 0)} km/h on this route (maximum ${fmt(c.v_max_kmh, 0)} km/h), so it ran as all-out; lower «Coast from».</span>`
+  return `<div class="card-body"><p class="hint" style="margin:0">All-out, coasting before braking down to ${fmt(c.coast_to_kmh, 0)} km/h:
+    ${never ? `<span class="warn-text">no coasting on this route (the vehicle stays at or below ${fmt(c.coast_to_kmh, 0)} km/h before braking, or brakes downhill), so it ran as all-out; raise the limit of the route or lower the speed.</span>`
       : `${fmt(100 * c.coast_share, 0)} % of the distance coasted · running time ${dt >= 0 ? "+" : ""}${fmt(dt, 0)} s (${pct >= 0 ? "+" : ""}${fmt(pct, 1)} %) · about <b>${fmt(c.E_coast_saved_kWh, 1)} kWh</b> saved against all-out.`}</p></div>`;
 }
 

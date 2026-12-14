@@ -77,14 +77,7 @@ function fvCheck(key, raw, ctx = {}) {
   if (ctx.row && key === "v2_kmh" && FV_NUM.test(String(ctx.row.v1_kmh ?? "").trim()) && v <= Number(ctx.row.v1_kmh)) {
     return { level: "bad", msg: `The final speed must be above the initial speed (${ctx.row.v1_kmh} km/h)` };
   }
-  if (ctx.row && (key === "coast_off_kmh" || key === "coast_on_kmh")) {             // REQ-PERF-091: band of the coasting
-    const D = (S.lib && S.lib.case_default) || {};
-    const on = key === "coast_on_kmh" ? v : Number(ctx.row.coast_on_kmh ?? D.coast_on_kmh);
-    const off = key === "coast_off_kmh" ? v : Number(ctx.row.coast_off_kmh ?? D.coast_off_kmh);
-    if (Number.isFinite(on) && Number.isFinite(off) && off >= on) {
-      return { level: "bad", msg: key === "coast_off_kmh" ? `Must be below the coasting speed (${fvFmt(on)} km/h)` : `Must be above the speed to accelerate again (${fvFmt(off)} km/h)` };
-    }
-  }
+  if (key === "coast_to_kmh" && v <= 0) return { level: "bad", msg: "Must be above 0 km/h" };   // REQ-PERF-091
   if (ctx.row && /_min(_|$)/.test(key)) {
     const other = ctx.row[key.replace(/_min(_|$)/, "_max$1")];
     if (other !== undefined && other !== "" && FV_NUM.test(String(other).trim()) && v > Number(other)) return { level: "bad", msg: `Above the maximum (${other})` };
