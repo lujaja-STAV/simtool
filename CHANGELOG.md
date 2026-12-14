@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Change several simulation cases at once** (REQ-PERF-097): in Simulations › Simulation cases, Ctrl+click,
+  Shift+click or Ctrl+A select several cases; the form below then changes all of them in one go (e.g. «Wheels» → New
+  in every case). Settings that differ show «(multiple)»; a setting only some cases use («n of m») is written only into
+  those. Simulate, do not simulate or delete the selection; one change is one step of Undo; Esc goes back to one case.
 - **Choice of the running resistance formula** (REQ-VEH-098): Vehicle › Axles and masses › Running resistance ›
   «Formula»: Davis (A + B·v + C·v², default, as before) or Extended, R = C + C₀·m·g + C₁·m·g·v + C₂·(v+v₀)² +
   C₃·m·g·(v+v₀)² + (Kb/r)·m·g (mass, head wind and curve terms). The card writes the formula out and lists the

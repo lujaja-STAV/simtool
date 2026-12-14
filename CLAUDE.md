@@ -117,6 +117,8 @@ planning each version), `docs/PLATFORM.md`
   `pdfViewer()` (REQ-PERF-069, `PdfReport(draft=True)`), compare in `m_perf.js` (REQ-PERF-071, `/api/perf/compare_revision`).
   Compare with another software (REQ-PERF-095): `performance/external.py` (`read` = paste parsing and column guess, `compare`)
   and `js/m_external.js` (paste handler, `project.performance.external_cycles`, not part of `_perf_key`); `iplot` series take `dots: true` for scatter.
+- Several cases at once (REQ-PERF-097): `csMulti`/`csBulkRender`/`csBulkField` in `m_perf.js`; `caseFieldOff(c, k)` says
+  whether a case setting applies to a case (used by both forms); `tests/test_cases_bulk.py` checks the form with Node.
 - Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
   `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
 - `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `window_frame.py` (title bar in the theme colour,

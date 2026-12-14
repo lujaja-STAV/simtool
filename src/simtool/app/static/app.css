@@ -2069,3 +2069,10 @@ html[data-theme="dark"] .wl-hero img.wl-train { filter: drop-shadow(0 28px 28px 
 .rr-eq-head { font-size: 12px; margin: 10px 0 4px; }
 #rrCard .rr-eq-head { padding: 0 14px; }
 #rrCard > .table-wrap { margin: 0 14px 12px; }
+/* several simulation cases at once (REQ-PERF-097) */
+.cs-bulk-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 10px 16px 0; }
+.cs-bulk-ids { display: flex; flex-wrap: wrap; gap: 4px; }
+.cs-bulk-acts { display: flex; gap: 6px; }
+.cs-mixed input::placeholder { font-style: italic; }
+.cs-mixed select { font-style: italic; }
+.cs-mixed select option { font-style: normal; }

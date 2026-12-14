@@ -1298,7 +1298,8 @@ const SHORTCUTS = [
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
   ["Ctrl+\\", "Open or close the split view (data and results side by side)"],
   ["Ctrl+= · Ctrl+− · Ctrl+0", "Zoom in, zoom out, actual size (also Ctrl + mouse wheel)"],
-  ["Esc", "Close a window, the search or a help"],
+  ["Ctrl+click · Shift+click · Ctrl+A", "Select several simulation cases (or all) to change them at once"],
+  ["Esc", "Close a window, the search or a help; back to one simulation case"],
 ];
 const RUN_BUTTONS = ["swRun", "csRun", "prRun", "trRun", "hrRun", "srRun", "lnRun", "msRun"];
 
@@ -1317,8 +1318,9 @@ function onShortcut(ev) {
   if (mod && k === "s") { ev.preventDefault(); saveProject(ev.shiftKey); return; }
   if (mod && !ev.shiftKey && k === "z") { if (fieldEdited()) return; ev.preventDefault(); undo(); return; }
   if (mod && (k === "y" || (ev.shiftKey && k === "z"))) { if (fieldEdited()) return; ev.preventDefault(); redo(); return; }
-  if (ev.key === "Escape") { hideHelp(); paletteClose(); return; }
+  if (ev.key === "Escape") { hideHelp(); paletteClose(); if (S.route === "perf.cases" && typeof csMultiClear === "function") csMultiClear(); return; }
   if (typing() || document.querySelector(".modal-back")) return;
+  if (mod && k === "a" && S.route === "perf.cases" && typeof csSelectAll === "function") { ev.preventDefault(); csSelectAll(); return; }   // REQ-PERF-097
   if (mod && k === "k") { ev.preventDefault(); paletteOpen(); return; }
   if (mod && k === "o") { ev.preventDefault(); openFile(); return; }
   if ((mod && k === "/") || (!mod && ev.key === "?")) { ev.preventDefault(); shortcutsShow(); return; }

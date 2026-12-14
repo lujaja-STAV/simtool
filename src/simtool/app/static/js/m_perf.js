@@ -379,15 +379,21 @@ const CASE_GROUPS = [
 /* Fields that only mean something with one driving choice: the case form shows them only with it (REQ-PERF-091). */
 const DRIVING_ONLY = { scheduled_strategy: "scheduled", time_supplement_pct: "supplement", coast_to_kmh: "all_out_coast" };
 
+/* A setting that means nothing with the other choices of the case (shown greyed out, or hidden for DRIVING_ONLY). */
+function caseFieldOff(c, k) {
+  const D = S.lib.case_default;
+  return (k === "scheduled_strategy" && (c.driving ?? D.driving) !== "scheduled") || (k === "time_supplement_pct" && (c.driving ?? D.driving) !== "supplement")
+    || (k === "coast_to_kmh" && (c.driving ?? D.driving) !== "all_out_coast") || (k === "regen_fraction" && (c.braking ?? D.braking) !== "regenerative")
+    || (k === "aux_k" && (c.aux_mode ?? D.aux_mode) !== "variable")
+    || (k === "thermal_cycles" && c.thermal_repeat !== "cycles") || (k === "thermal_duration_h" && c.thermal_repeat !== "duration")
+    || (k === "energy_strategy" && (c.power_source ?? D.power_source) !== "hybrid");
+}
+
 function caseInput(c, i, k, compact = false) {
   const D = S.lib.case_default, Ch = S.lib.case_choices;
   const v = c[k] ?? D[k];
   if (CASE_BOOL.includes(k)) return `<input type="checkbox" data-cs="${i}|${k}" ${v === false || v === "false" ? "" : "checked"} aria-label="${esc(S.lib.case_fields[k])}">`;
-  const dis = (k === "scheduled_strategy" && (c.driving ?? D.driving) !== "scheduled") || (k === "time_supplement_pct" && (c.driving ?? D.driving) !== "supplement")
-    || (k === "coast_to_kmh" && (c.driving ?? D.driving) !== "all_out_coast") || (k === "regen_fraction" && (c.braking ?? D.braking) !== "regenerative")
-    || (k === "aux_k" && (c.aux_mode ?? D.aux_mode) !== "variable")
-    || (k === "thermal_cycles" && c.thermal_repeat !== "cycles") || (k === "thermal_duration_h" && c.thermal_repeat !== "duration")
-    || (k === "energy_strategy" && (c.power_source ?? D.power_source) !== "hybrid") ? "disabled" : "";
+  const dis = caseFieldOff(c, k) ? "disabled" : "";
   const stationsOf = () => {                  // stations of the case's route, in order (REQ-PERF-044)
     const t = perfTracks().find((x) => x.id === (c.track || "")) || perfTracks()[0];
     const names = t ? (t.stops || []).filter((x) => x[2] === "station").map((x) => String(x[1])) : [];
@@ -420,30 +426,48 @@ page("perf.cases", {
     const cs = perfCases();
     if (S.ui.csSel === undefined || S.ui.csSel >= cs.length) S.ui.csSel = cs.length ? 0 : -1;
     const F = S.lib.case_fields;
+    const multi = csMulti();                                   // REQ-PERF-097: two or more selected cases
     el.innerHTML = pageHead("Simulation cases", "Each row is one simulation: route, load, mode, adhesion and driving and braking strategies. They all run in one batch.",
       `<button type="button" class="btn" id="csAdd">Add case</button><button type="button" class="btn primary" id="csRun" title="Shortcut: Ctrl+Enter" ${perfActive().length ? "" : "disabled"}>Run all cases</button>`) +
       (perfTracks().length ? "" : '<div class="banner">Upload the track data first (Performance → Routes).</div>') + `
       <div class="card"><div class="table-wrap"><table class="table edit cases-table"><thead><tr><th class="ctr" title="Simulate this case (REQ-PERF-082)">Simulate</th><th>Id</th><th>Name</th>${CASE_MAIN.map((k) => `<th${CASE_BOOL.includes(k) ? ' class="ctr"' : ""}>${esc(CASE_SHORT[k] || F[k].replace(/ \(.*\)$/, ""))}</th>`).join("")}<th></th></tr></thead><tbody>
         ${cs.length ? "" : `<tr><td colspan="${CASE_MAIN.length + 4}"><p class="empty">No simulation cases yet. <button type="button" class="btn small primary" data-csadd>Add case</button></p></td></tr>`}
-        ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel ? " sel" : ""}${c.enabled === false ? " cs-off" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="ctr"><input type="checkbox" data-csen="${i}" ${c.enabled === false ? "" : "checked"} aria-label="Simulate ${esc(c.id)}" title="Simulate this case: switched off, it is kept but left out of every run, report, sweep and thermal validation"></td><td class="mono nowrap">${esc(c.id)}</td>
+        ${cs.map((c, i) => `<tr class="cs-row${i === S.ui.csSel || (multi.length && multi.includes(c.id)) ? " sel" : ""}${c.enabled === false ? " cs-off" : ""}" data-csrow="${i}" tabindex="0" title="Click to edit it below"><td class="ctr"><input type="checkbox" data-csen="${i}" ${c.enabled === false ? "" : "checked"} aria-label="Simulate ${esc(c.id)}" title="Simulate this case: switched off, it is kept but left out of every run, report, sweep and thermal validation"></td><td class="mono nowrap">${esc(c.id)}</td>
           <td class="cs-name">${esc(c.name || "")}${c.enabled === false ? ' <span class="tag">not simulated</span>' : ""}${noteMark(c.notes)}</td>
           ${CASE_MAIN.map((k) => `<td class="${CASE_BOOL.includes(k) ? "ctr" : k === "mode" ? "" : "nowrap"}">${esc(caseText(c, i, k))}</td>`).join("")}
           <td class="nowrap"><button type="button" class="btn small ghost icon" data-csmove="${i}:-1" title="Move up" aria-label="Move ${esc(c.id)} up" ${i === 0 ? "disabled" : ""}>▲</button><button type="button" class="btn small ghost icon" data-csmove="${i}:1" title="Move down" aria-label="Move ${esc(c.id)} down" ${i === cs.length - 1 ? "disabled" : ""}>▼</button><button type="button" class="btn small" data-csdup="${i}">Duplicate</button><button type="button" class="btn small danger" data-csdel="${i}" aria-label="Delete ${esc(c.id)}">×</button></td></tr>`).join("")}
-      </tbody></table></div><div class="card-foot muted"><span>${cs.length ? `<b>${perfActive().length} of ${cs.length} simulated.</b> ` : ""}Untick «Simulate» to keep a case without running it. Click a case to edit all its settings below. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</span></div></div>
+      </tbody></table></div><div class="card-foot muted"><span>${cs.length ? `<b>${perfActive().length} of ${cs.length} simulated.</b> ` : ""}Untick «Simulate» to keep a case without running it. Click a case to edit all its settings below; <b>Ctrl+click</b>, <b>Shift+click</b> or <b>Ctrl+A</b> select several cases to change them at once. «Duplicate» copies a case so that only one parameter needs changing; ▲ ▼ change the order of the cases everywhere (runs, results and report).</span></div></div>
       <div id="csDetail"></div>`;
     const sel = cs[S.ui.csSel];
-    if (sel) {
+    if (multi.length) csBulkRender($("csDetail"), cs.filter((c) => multi.includes(c.id)));
+    else if (sel) {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
         <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label>
           <label class="field cs-ident-notes"><span>Notes ${helpBtn("Why this case exists, where its data come from (document, customer, date…). Shown on hover in the table and listed in the PDF report and the Excel export.")}</span><textarea data-cs="${S.ui.csSel}|notes" rows="2" class="ui" placeholder="e.g. Worst case asked by the customer, meeting of 3 Dec">${esc(sel.notes || "")}</textarea></label></div>
         <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset${g === "Thermal" ? ' id="csThermal"' : ""}><legend>${esc(g)}</legend>${ks.filter((k) => !DRIVING_ONLY[k] || DRIVING_ONLY[k] === (sel.driving ?? S.lib.case_default.driving)).map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}${g === "Thermal" ? thCaseFields(sel.id) : ""}${g === "Driving" ? coastBandSketch(sel) : ""}</fieldset>`).join("")}</div>
         <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
-    if (sel && $("csThermal")) thCaseBind($("csThermal"), sel.id);      // REQ-PERF-089
+    if (sel && !multi.length && $("csThermal")) thCaseBind($("csThermal"), sel.id);      // REQ-PERF-089
     el.querySelectorAll("[data-csrow]").forEach((r) => {
-      const pick = () => { S.ui.csSel = Number(r.dataset.csrow); refresh(); const d = $("csDetail"); if (d) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
-      r.addEventListener("click", (ev) => { if (!ev.target.closest("input,select,button")) pick(); });
-      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); pick(); } });
+      const pick = (ev) => {
+        const i = Number(r.dataset.csrow);
+        if (ev && (ev.ctrlKey || ev.metaKey)) {                // REQ-PERF-097: add or remove one case
+          const ids = new Set(multi.length ? multi : cs[S.ui.csSel] ? [cs[S.ui.csSel].id] : []);
+          if (ids.has(cs[i].id)) ids.delete(cs[i].id); else ids.add(cs[i].id);
+          S.ui.csMulti = [...ids];
+          if (ids.has(cs[i].id)) S.ui.csSel = i;
+          else if (ids.size) S.ui.csSel = cs.findIndex((x) => ids.has(x.id));
+        } else if (ev && ev.shiftKey && S.ui.csSel >= 0) {      // the range from the last clicked case
+          const a = Math.min(S.ui.csSel, i), b = Math.max(S.ui.csSel, i);
+          S.ui.csMulti = cs.slice(a, b + 1).map((x) => x.id);
+          if (ev.shiftKey) window.getSelection().removeAllRanges();
+        } else { S.ui.csMulti = []; S.ui.csSel = i; }
+        refresh();
+        const d = $("csDetail"); if (d && !(ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey))) d.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      };
+      r.addEventListener("mousedown", (ev) => { if (ev.shiftKey) ev.preventDefault(); });      // no text selection
+      r.addEventListener("click", (ev) => { if (!ev.target.closest("input,select,button")) pick(ev); });
+      r.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(ev); } });
     });
     el.querySelectorAll("[data-csadd]").forEach((b) => b.onclick = () => $("csAdd").click());
     el.querySelectorAll("[data-csen]").forEach((b) => b.onchange = () => {   // REQ-PERF-082
@@ -502,7 +526,7 @@ page("perf.cases", {
       markDirty("perf");
       refresh();
     });
-    el.querySelectorAll("[data-csdel]").forEach((b) => b.onclick = () => { cs.splice(Number(b.dataset.csdel), 1); markDirty("perf"); refresh(); });
+    el.querySelectorAll("[data-csdel]").forEach((b) => b.onclick = () => { S.ui.csMulti = (S.ui.csMulti || []).filter((x) => x !== cs[Number(b.dataset.csdel)].id); cs.splice(Number(b.dataset.csdel), 1); markDirty("perf"); refresh(); });
     $("csAdd").onclick = () => {
       let n = cs.length + 1;
       while (cs.some((x) => x.id === `C-${String(n).padStart(2, "0")}`)) n++;
@@ -515,6 +539,104 @@ page("perf.cases", {
     $("csRun").onclick = async () => { if (await perfRun() && S.route === "perf.cases") go("perf.results"); };
   },
 });
+
+/* ================================================================== several cases at once (REQ-PERF-097) */
+/* The ids of the selected cases when two or more are selected, else []. */
+function csMulti() {
+  const ids = new Set(perfCases().map((c) => c.id));
+  const m = (S.ui.csMulti || []).filter((x) => ids.has(x));
+  S.ui.csMulti = m;
+  return m.length >= 2 ? m : [];
+}
+function csSelectAll() {
+  const cs = perfCases();
+  if (cs.length < 2) return;
+  S.ui.csMulti = cs.map((c) => c.id);
+  refresh();
+}
+function csMultiClear() {
+  if (!csMulti().length) return;
+  const cs = perfCases(), keep = cs[S.ui.csSel] ? S.ui.csSel : cs.findIndex((c) => c.id === S.ui.csMulti[0]);
+  S.ui.csMulti = []; S.ui.csSel = keep;
+  refresh();
+}
+const CS_SAME = (vs) => vs.every((v) => String(v ?? "") === String(vs[0] ?? ""));
+/* the thermal settings of a case that can be set for many at once (REQ-PERF-089) */
+const CS_BULK_TH = [["ambient_C", "Ambient temperature (°C)"], ["bat_T0_C", "Initial cell temperature (°C)"]];
+
+function csBulkField(sel, k) {
+  const D = S.lib.case_default, F = S.lib.case_fields;
+  const rel = sel.filter((c) => !caseFieldOff(c, k));
+  if (!rel.length) return "";
+  const part = rel.length < sel.length ? ` <span class="tag" title="Written only into the cases where this setting applies">${rel.length} of ${sel.length}</span>` : "";
+  if ((k === "from_station" || k === "to_station") && !CS_SAME(sel.map((c) => c.track || ""))) {
+    return `<label class="field"><span>${esc(F[k])}</span><select disabled title="Only when every selected case has the same route"><option>(different routes)</option></select></label>`;
+  }
+  const vals = rel.map((c) => c[k] ?? D[k]), same = CS_SAME(vals);
+  let h = caseInput(rel[0], "B", k).replace(/data-cs="B\|/g, 'data-csb="').replace(/ disabled(?=[ >])/, "");
+  if (!same) {
+    if (h.startsWith("<select")) h = h.replace(/ selected(?=[ >])/g, "").replace(/>(<option)/, '><option value="__multi__" selected>(multiple)</option>$1');
+    else if (CASE_BOOL.includes(k)) h = h.replace("<input", '<input data-mixed="1"');
+    else h = h.replace(/value="[^"]*"/, 'value="" placeholder="(multiple)"');
+  }
+  return `<label class="field${same ? "" : " cs-mixed"}"><span>${esc(F[k])}${part}</span>${h}</label>`;
+}
+
+function csBulkRender(box, sel) {
+  const F = S.lib.case_fields, th = TH().cases || {};
+  const thField = ([k, lab]) => {
+    if (k === "bat_T0_C" && !thHasBattery()) return "";
+    const vs = sel.map((c) => (th[c.id] || {})[k]), same = CS_SAME(vs);
+    return `<label class="field${same ? "" : " cs-mixed"}"><span>${esc(lab)}</span><input type="text" class="num" data-csbth="${k}" name="${k}" value="${same ? esc(vs[0] ?? "") : ""}" placeholder="${same ? "default" : "(multiple)"}"></label>`;
+  };
+  const on = sel.filter((c) => c.enabled !== false).length;
+  box.innerHTML = `<div class="card cs-bulk"><div class="card-head primary"><span class="card-title">${sel.length} cases selected</span><span class="muted">A change here is written into every selected case · Esc: back to one case</span></div>
+    <div class="cs-bulk-bar"><div class="cs-bulk-ids">${sel.map((c) => `<span class="tag" title="${esc(c.name || "")}">${esc(c.id)}</span>`).join("")}</div>
+      <div class="cs-bulk-acts"><button type="button" class="btn small" data-csbact="on" ${on === sel.length ? "disabled" : ""}>Simulate all</button><button type="button" class="btn small" data-csbact="off" ${on ? "" : "disabled"}>Do not simulate</button><button type="button" class="btn small danger" data-csbact="del">Delete ${sel.length} cases</button></div></div>
+    <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => {
+      const inner = ks.map((k) => csBulkField(sel, k)).join("") + (g === "Thermal" ? CS_BULK_TH.map(thField).join("") : "");
+      return inner ? `<fieldset><legend>${esc(g)}</legend>${inner}</fieldset>` : "";
+    }).join("")}</div>
+    <div class="card-foot muted">«(multiple)»: the selected cases have different values; it stays so until you choose one. A tag «n of m» marks a setting that only some of the selected cases use (e.g. the running-time supplement only with that driving): it is written only into those. One change is one step of Undo (Ctrl+Z).</div></div>`;
+  box.querySelectorAll("[data-mixed]").forEach((x) => { x.indeterminate = true; });
+  const done = (lab, what = "perf") => { histNext(`change ${sel.length} cases · ${lab}`); markDirty(what); refresh(); };
+  box.querySelectorAll("[data-csb]").forEach((inp) => inp.addEventListener("change", () => {
+    const k = inp.dataset.csb;
+    if (inp.value === "__multi__") return;
+    const rel = sel.filter((c) => !caseFieldOff(c, k));
+    if (inp.type !== "checkbox" && inp.tagName !== "SELECT" && inp.value.trim() === "" && inp.placeholder === "(multiple)") return;
+    for (const c of rel) {
+      c[k] = inp.type === "checkbox" ? inp.checked : inp.tagName === "SELECT" ? inp.value : scalar(inp.value.trim(), c[k]);
+      if (k === "track") { delete c.from_station; delete c.to_station; }
+    }
+    done(F[k].replace(/ \(.*\)$/, ""));
+  }));
+  box.querySelectorAll("[data-csbth]").forEach((inp) => inp.addEventListener("change", () => {
+    const k = inp.dataset.csbth, v = inp.value.trim().replace(",", ".");
+    if (v === "" && inp.placeholder === "(multiple)") return;
+    if (v !== "" && !Number.isFinite(Number(v))) { toast("Enter a number", "warn"); return; }
+    const t = TH(); t.cases = t.cases || {};
+    for (const c of sel) {
+      const o = { ...(t.cases[c.id] || {}) };
+      if (v === "") delete o[k]; else o[k] = Number(v);
+      if (Object.keys(o).length) t.cases[c.id] = o; else delete t.cases[c.id];
+    }
+    done(CS_BULK_TH.find((x) => x[0] === k)[1].replace(/ \(.*\)$/, ""), "thermal");
+  }));
+  box.querySelectorAll("[data-csbact]").forEach((b) => b.onclick = () => {
+    const a = b.dataset.csbact, cs = perfCases();
+    if (a === "del") {
+      if (!confirm(`Delete the ${sel.length} selected cases (${sel.map((c) => c.id).join(", ")})?`)) return;
+      histNext(`delete ${sel.length} cases`);
+      for (const c of sel) cs.splice(cs.indexOf(c), 1);
+      S.ui.csMulti = []; S.ui.csSel = cs.length ? 0 : -1;
+      markDirty("perf"); refresh(); return;
+    }
+    histNext(`${a === "on" ? "simulate" : "do not simulate"} ${sel.length} cases`);
+    for (const c of sel) { if (a === "on") delete c.enabled; else c.enabled = false; }
+    markDirty("perf"); refresh();
+  });
+}
 
 async function perfRun(focus, fresh = false) {
   const rev = S.rev;
