@@ -16,6 +16,11 @@ Wheel effort from the shaft torque, with gear ratio i, gearbox efficiency η_g
 and wheel diameter D:
     traction  F = T · i · η_g / r
     braking   F = T · i / (η_g · r)        (power flows from the wheel to the motor)
+
+Wheel wear (REQ-VEH-097): the motor data are those of the new wheel D_new. With a smaller wheel D the control limits
+every maximum torque to T_max · D / D_new, so the effort at the wheel in the constant-torque region is that of the new
+wheel; the power is unchanged and the motor speed is the real one (n = v · i / r), so a worn wheel reaches the
+breakdown region and the maximum motor speed at a lower vehicle speed.
 """
 from __future__ import annotations
 
@@ -44,6 +49,64 @@ class Envelope:
         nbd = max(self.n_bd, self.P_max / max(self.T_max, 1e-9) / RPM)
         T = np.where(n > nbd, self.P_max * nbd / (w * np.maximum(n, 1e-9)), T)
         return np.where(n <= self.n_max + 1e-9, T, 0.0)
+
+
+#: wheel states of a calculation (REQ-PERF-096): key → (label, parameter of the wheelset)
+WHEELS = {"new": ("New", "D_new_mm"), "half": ("Half worn", "D_wheel_mm"), "worn": ("Fully worn", "D_worn_mm")}
+WHEEL_CHOICES = [[k, v[0]] for k, v in WHEELS.items()]
+
+
+def wheel_state(v) -> str:
+    """Key of a wheel state; empty = «half» (the behaviour before REQ-PERF-096)."""
+    k = str(v or "half").strip().lower()
+    if k not in WHEELS:
+        raise ValueError(f"Wheels «{v}» is not known (New, Half worn or Fully worn)")
+    return k
+
+
+def _mm(params: dict, key: str):
+    v = (params or {}).get(key)
+    if v in (None, ""):
+        return None
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"wheel diameter «{v}» is not a number") from None
+    if not v > 0:
+        raise ValueError(f"wheel diameter must be above 0 mm (got {v:g})")
+    return v
+
+
+def wheel_diameters(wheelset: dict, wheels: str = "half") -> tuple[float, float]:
+    """(D, D_ref) in m of a wheelset for a wheel state (REQ-VEH-097): D the diameter of that state, D_ref the new wheel
+    (the reference of the motor data). Without a new diameter the reference is the half-worn wheel (no limitation)."""
+    p = wheelset.get("params") or {}
+    name = wheelset.get("name") or wheelset.get("id") or "?"
+    half = _mm(p, "D_wheel_mm") or 640.0
+    new = _mm(p, "D_new_mm")
+    k = wheel_state(wheels)
+    if k == "half":
+        D = half
+    else:
+        D = _mm(p, WHEELS[k][1])
+        if D is None:
+            raise ValueError(f"Wheelset «{name}» has no {WHEELS[k][0].lower()} wheel diameter: enter it in its form "
+                             f"or calculate with half-worn wheels")
+    return D / 1e3, (new or half) / 1e3
+
+
+def limited(env: dict, k: float) -> dict:
+    """The envelopes with every maximum torque times ``k`` ≤ 1 (REQ-VEH-097: same wheel effort as the new wheel)."""
+    k = min(1.0, max(float(k), 0.0))
+    if k >= 1.0 - 1e-12:
+        return env
+    out, done = {}, {}
+    for key, e in env.items():
+        if id(e) not in done:
+            done[id(e)] = Envelope(e.T_max * k, e.P_max, e.n_bd, e.n_max,
+                                   None if e.table is None else e.table * np.array([1.0, k]))
+        out[key] = done[id(e)]
+    return out
 
 
 def _table(v):  # kept for Envelope tables given in code
@@ -125,10 +188,19 @@ def curves(motor: dict, gearbox: dict | None = None, wheelset: dict | None = Non
     out = {"n_rpm": n.tolist(), "torque_Nm": {k: env[k].torque(n).tolist() for k in kinds}, "wheel": None}
     if gearbox and wheelset:
         f = lambda k, d: float(k.get("params", {}).get(d[0]) if k.get("params", {}).get(d[0]) not in (None, "") else d[1])
-        d = Drive(id=motor.get("id", ""), name=motor.get("name", ""), axle="", env=env, ratio=f(gearbox, ("ratio", 6.5)),
-                  eta_gear=f(gearbox, ("efficiency", 0.975)), eta_motor=1.0, D=f(wheelset, ("D_wheel_mm", 640)) / 1e3,
-                  inverter=None, eta_inv=1.0)
-        v = np.linspace(0.0, d.v_max, points)
+        ratio, eta = f(gearbox, ("ratio", 6.5)), f(gearbox, ("efficiency", 0.975))
+        wheels = {}
+        for w in WHEELS:
+            try:
+                D, D_ref = wheel_diameters(wheelset, w)
+            except ValueError:
+                continue
+            wheels[w] = Drive(id=motor.get("id", ""), name=motor.get("name", ""), axle="", env=limited(env, D / D_ref),
+                              ratio=ratio, eta_gear=eta, eta_motor=1.0, D=D, inverter=None, eta_inv=1.0)
+        d = wheels["half"]
+        v = np.linspace(0.0, max(x.v_max for x in wheels.values()), points)
         out["wheel"] = {"v_kmh": (v * 3.6).tolist(), "effort_kN": {k: (d.force(v, k) / 1e3).tolist() for k in kinds},
-                        "ratio": d.ratio, "D_mm": d.D * 1e3, "v_max_kmh": d.v_max * 3.6}
+                        "ratio": d.ratio, "D_mm": d.D * 1e3, "v_max_kmh": d.v_max * 3.6,
+                        "wheels": {w: {"label": WHEELS[w][0], "D_mm": x.D * 1e3, "v_max_kmh": x.v_max * 3.6,
+                                       "traction_kN": (x.force(v, "traction") / 1e3).tolist()} for w, x in wheels.items()}}
     return out

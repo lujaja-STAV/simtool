@@ -6,9 +6,10 @@ import math
 import numpy as np
 
 from ..vehicle.model import KMH, capability, towed_masses
+from ..vehicle.motor import WHEEL_CHOICES, wheel_state
 
 #: Requirement types: fields they use, unit of the result and pass direction.
-COMMON = ["load", "mode", "power_source", "gradient_permil", "traction_fraction", "vehicles", "towed_static_t",
+COMMON = ["load", "mode", "power_source", "wheels", "gradient_permil", "traction_fraction", "vehicles", "towed_static_t",
           "towed_dynamic_t"]
 #: Power source condition of a static requirement (REQ-PERF-066); empty = Electric, the behaviour before
 SOURCES = [["electric", "Electric (line only)"], ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"],
@@ -32,7 +33,7 @@ REQUIREMENT_TYPES = {
 #: brake of a stopping distance (REQ-PERF-076)
 BRAKES = [["emergency", "Emergency (friction brake only)"], ["service", "Service (electric + friction, blended)"]]
 
-FIELD_LABELS = {"load": "Load case", "mode": "Mode", "power_source": "Power source condition", "gradient_permil": "Gradient (‰)",
+FIELD_LABELS = {"load": "Load case", "mode": "Mode", "power_source": "Power source condition", "wheels": "Wheels", "gradient_permil": "Gradient (‰)",
                 "traction_fraction": "Traction available (p.u.)", "vehicles": "Vehicles in multiple traction",
                 "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)", "v_kmh": "Speed (km/h)",
                 "distance_m": "Distance (m)", "v1_kmh": "From (km/h)", "v2_kmh": "To (km/h)", "brake": "Brake",
@@ -74,7 +75,8 @@ def evaluate(project: dict, req: dict) -> dict:
         # load (REQ-PERF-064) is hauled by all of them: each vehicle is given 1/n of it.
         src = source_of(req)
         cap = capability(project, str(req.get("load", "AW0")), req.get("mode") or None,
-                         vehicles=n, towed_static_t=ts, towed_dynamic_t=td, source=src)
+                         vehicles=n, towed_static_t=ts, towed_dynamic_t=td, source=src,
+                         wheels=wheel_state(req.get("wheels")))                    # REQ-PERF-096
         if src in ("ess", "diesel") and cap.P_sources <= 0:          # REQ-PERF-066: say why instead of a result
             why = "; ".join(cap.source_notes) or ("no traction battery can give power" if src == "ess" else "no genset gives power")
             return {**_base(req), "error": f"Condition {dict(SOURCES)[src]}: {why}"}

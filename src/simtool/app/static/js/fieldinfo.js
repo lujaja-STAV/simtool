@@ -16,7 +16,9 @@ const FI = {
   adhesion_traction: { what: "Traction adhesion used in this case (overrides the vehicle value).", unit: "p.u.", typical: "0.25–0.35 dry rail; 0.15–0.20 wet rail" },
   adhesion_brake: { what: "Braking adhesion used in this case (overrides the vehicle value).", unit: "p.u.", typical: "0.15–0.25", std: "EN 14531; EN 15595" },
   v_max_kmh: { what: "Maximum speed of the vehicle in this mode (empty = the speed limit of the motors and the track).", unit: "km/h", typical: "trams 50–80 km/h, metros 80–100 km/h, regional units 120–160 km/h" },
-  D_wheel_mm: { what: "Wheel diameter used for the speed and the effort at the wheel; half worn is the usual design value.", unit: "mm", typical: "trams 600–700 mm, multiple units 840–920 mm, locomotives 1100–1250 mm" },
+  D_wheel_mm: { what: "Half-worn wheel diameter: the usual design value and the wheel of every calculation unless a case or check chooses new or fully worn wheels. With a new diameter entered, the motor torque is limited to keep the maximum effort of the new wheel.", unit: "mm", typical: "trams 600–700 mm, multiple units 840–920 mm, locomotives 1100–1250 mm" },
+  D_new_mm: { what: "New wheel diameter: the wheel for which the data of the traction motor are given. With a smaller (worn) wheel the torque is limited to T_max · D / D_new, so the maximum effort at the wheel stays that of the new wheel. Empty = the half-worn diameter is the reference (no limitation).", unit: "mm", typical: "half worn + 30–50 mm; e.g. 920 mm for a multiple unit" },
+  D_worn_mm: { what: "Fully worn wheel diameter (last reprofiling). The motors turn fastest with it, so it gives the lowest maximum speed; used when a case or check chooses fully worn wheels.", unit: "mm", typical: "new − 60–90 mm; e.g. 840 mm for a multiple unit" },
   ratio: { what: "Gear ratio: motor speed divided by wheelset speed.", unit: "", typical: "4–8 for trams and multiple units" },
   efficiency: { what: "Efficiency of the component at its usual operating point: power out divided by power in.", unit: "p.u. (0–1)", typical: "gearbox 0.97–0.98, converter 0.97–0.99, traction motor 0.92–0.96" },
   // electrical

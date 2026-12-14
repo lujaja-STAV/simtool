@@ -239,8 +239,9 @@ def towed_davis(veh: dict) -> tuple[float, float, float]:
 
 def capability(project: dict, load: str, mode_id: str | None = None,
                mu_traction: float | None = None, mu_brake: float | None = None,
-               vehicles: int = 1, towed_static_t=0.0, towed_dynamic_t=None, source: str | None = None) -> Capability:
-    """``source``: power source condition (REQ-PERF-065/066: «electric», «ess», «diesel» or «hybrid»); the motors that
+               vehicles: int = 1, towed_static_t=0.0, towed_dynamic_t=None, source: str | None = None,
+               wheels: str | None = None) -> Capability:
+    """``wheels``: wheel state «new», «half» (default) or «worn» (REQ-PERF-096, REQ-VEH-097). ``source``: power source condition (REQ-PERF-065/066: «electric», «ess», «diesel» or «hybrid»); the motors that
     pull and brake follow its sources and the tractive effort is limited by their power at the DC link. ``None``: the
     line, as before, with no power limit."""
     veh = project.get("vehicle") or {}
@@ -249,7 +250,7 @@ def capability(project: dict, load: str, mode_id: str | None = None,
     mu_b = float(mu_brake if mu_brake is not None else adh.get("brake", 0.25))
     mode = find_mode(veh, mode_id)
     g = Graph.from_architecture(project.get("architecture"))
-    ds = drives(g)
+    ds = drives(g, wheels)
     if not ds:
         raise ValueError("The architecture has no traction motors")
     ax_ids = {a.id for a in axles_of(veh.get("layout"))}

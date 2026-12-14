@@ -46,6 +46,7 @@ import math
 import numpy as np
 
 from ..vehicle.model import KMH, Capability, towed_masses
+from ..vehicle.motor import WHEEL_CHOICES, wheel_state
 from .track import dwell, effective_stops
 
 DEFAULT_CASE = {
@@ -61,7 +62,7 @@ DEFAULT_CASE = {
     "stop_traffic_lights": True, "stop_crossings": True, "from_station": "", "to_station": "",
     "thermal_repeat": "", "thermal_cycles": "", "thermal_duration_h": "",
     "energy_strategy": "", "no_catenary_km": "", "line_voltage_km": "", "power_source": "hybrid",
-    "time_supplement_pct": 5.0, "coast_to_kmh": 70.0,
+    "time_supplement_pct": 5.0, "coast_to_kmh": 70.0, "wheels": "half",
 }
 
 CASE_FIELDS = {
@@ -85,6 +86,7 @@ CASE_FIELDS = {
     "power_source": "Power source condition",
     "time_supplement_pct": "Running-time supplement (%, UIC 451-1)",
     "coast_to_kmh": "Coast down to (km/h), then brake",
+    "wheels": "Wheels",
 }
 CHOICES = {
     "driving": [["all_out", "All-out"], ["all_out_coast", "All-out, coasting before braking"], ["scheduled", "Scheduled"],
@@ -99,6 +101,7 @@ CHOICES = {
     # REQ-PERF-065: which sources feed the train in the case (not a vehicle mode)
     "power_source": [["hybrid", "Hybrid (energy strategy)"], ["electric", "Electric (line only)"],
                      ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"]],
+    "wheels": WHEEL_CHOICES,                                                             # REQ-PERF-096
 }
 
 
@@ -120,6 +123,7 @@ def case_settings(case: dict) -> dict:
     if c["power_source"] not in dict(CHOICES["power_source"]):
         raise ValueError(f"{CASE_FIELDS['power_source']}: «{case.get('power_source')}» is not known "
                          "(Hybrid, Electric, ESS or Diesel)")
+    c["wheels"] = wheel_state(c["wheels"])                                                           # REQ-PERF-096
     if c["driving"] == "all_out_coast":                                                              # REQ-PERF-091
         if not c["coast_to_kmh"] > 0:
             raise ValueError(f"{CASE_FIELDS['coast_to_kmh']}: «{c['coast_to_kmh']:g}» must be above 0")

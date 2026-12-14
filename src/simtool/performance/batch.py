@@ -8,6 +8,7 @@ from collections import OrderedDict
 import numpy as np
 
 from ..vehicle.model import KMH, capability
+from ..vehicle.motor import WHEELS
 from . import plots
 from .run import case_settings, simulate
 from .track import default_dwell, route_part
@@ -28,7 +29,7 @@ def run_case(project: dict, case: dict) -> dict:
     c = case_settings(case)
     cap = capability(project, str(c["load"]), c.get("mode"), c["adhesion_traction"], c["adhesion_brake"],
                      c["vehicles"], c["towed_static_t"], c["towed_dynamic_t"],          # REQ-PERF-064
-                     source=c["power_source"])                                          # REQ-PERF-065
+                     source=c["power_source"], wheels=c["wheels"])                      # REQ-PERF-065, 095
     track = find_track(project, c.get("track"))
     track, part = route_part(track, c.get("from_station"), c.get("to_station"))     # REQ-PERF-044
     from ..battery.run import precheck
@@ -38,7 +39,8 @@ def run_case(project: dict, case: dict) -> dict:
                    "track_name": track["name"] + (f" ({part})" if part else ""), "range": part,
                    "load": c["load"], "mode": cap.mode.get("name", c.get("mode")), "vehicles": c["vehicles"],
                    "towed_static_t": c["towed_static_t"], "towed_dynamic_t": c["towed_dynamic_t"],
-                   "power_source": c["power_source"], "power_source_label": res["summary"]["power_source_label"]}
+                   "power_source": c["power_source"], "power_source_label": res["summary"]["power_source_label"],
+                   "wheels": c["wheels"], "wheels_label": WHEELS[c["wheels"]][0]}
     # motors that pull and brake in this mode, for the thermal load profile (REQ-THERM-010)
     ds = [d for d, _ in cap.drives_tr] or [d for d, _ in cap.drives_all]
     brake = {d.id for d, _ in cap.drives_rg + cap.drives_rh}
@@ -643,11 +645,12 @@ def _static_section(rep, project: dict) -> None:
             key = (q.get("load"), q.get("mode") or None, float(q.get("gradient_permil") or 0),
                    float(q.get("traction_fraction") if q.get("traction_fraction") not in (None, "") else 1.0),
                    int(float(q.get("vehicles") or 1)), q.get("towed_static_t") or 0, q.get("towed_dynamic_t") or "",
-                   str(q.get("power_source") or "electric").lower())
+                   str(q.get("power_source") or "electric").lower(), str(q.get("wheels") or "half").lower())
             groups.setdefault(key, []).append(q)
-    for (load, mode, g, k, nv, ts, td, src), qs in list(groups.items())[:6]:
+    for (load, mode, g, k, nv, ts, td, src, wh), qs in list(groups.items())[:6]:
         try:
-            cap = capability(project, str(load), mode, vehicles=nv, towed_static_t=ts, towed_dynamic_t=td, source=src)
+            cap = capability(project, str(load), mode, vehicles=nv, towed_static_t=ts, towed_dynamic_t=td, source=src,
+                             wheels=wh)
         except (ValueError, KeyError):
             continue
         v = np.linspace(0, cap.v_max, 200)
@@ -655,7 +658,8 @@ def _static_section(rep, project: dict) -> None:
                for q in qs]
         rep.figure(plots.plot_requirement_acceleration(v * KMH, cap.acceleration(v, g, k), pts),
                    f"Acceleration of load {load}, mode {mode or 'default'}, gradient {g:g} ‰, traction {k:g} p.u."
-                   + (f", source {src}" if src != "electric" else "") + ", with the required values marked")
+                   + (f", source {src}" if src != "electric" else "")
+                   + (f", {WHEELS[wh][0].lower()} wheels" if wh in WHEELS and wh != "half" else "") + ", with the required values marked")
 
 
 def vehicle_curves(cap, v_max_kmh: float | None = None) -> dict:

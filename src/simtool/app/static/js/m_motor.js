@@ -169,8 +169,15 @@ function motCurves(n) {
     let html = `<div class="mini-head">Torque at the shaft · max ${fmt(Tmax, 0)} N·m, ${fmt(Pk, 0)} kW</div>` + miniPlot(tq, "Motor speed (rpm)", "Torque (N·m)");
     if (r.wheel) {
       const w = r.wheel;
-      html += `<div class="mini-head">Effort at the wheel · ${esc(r.gearbox)}, ratio ${fmt(w.ratio, 2)}, wheel ${fmt(w.D_mm, 0)} mm · up to ${fmt(w.v_max_kmh, 0)} km/h</div>`
-        + miniPlot(kinds.map((k) => ({ name: MOT_KIND[k][0], c: MOT_KIND[k][1], dash: k.endsWith("boost"), x: w.v_kmh, y: w.effort_kN[k] })), "Vehicle speed (km/h)", "Effort (kN)");
+      // REQ-VEH-097: traction with the new and the fully worn wheel next to the half-worn curves
+      const ws = w.wheels || {}, other = ["new", "worn"].filter((k) => ws[k] && Math.abs(ws[k].D_mm - w.D_mm) > 0.5);
+      const diam = ["new", "half", "worn"].filter((k) => ws[k]).map((k) => `${ws[k].label.toLowerCase()} ${fmt(ws[k].D_mm, 0)} mm`).join(" · ");
+      const vmx = ["new", "half", "worn"].filter((k) => ws[k]).map((k) => fmt(ws[k].v_max_kmh, 0)).join(" / ");
+      html += `<div class="mini-head">Effort at the wheel · ${esc(r.gearbox)}, ratio ${fmt(w.ratio, 2)} · wheel ${esc(diam || fmt(w.D_mm, 0) + " mm")} · up to ${vmx || fmt(w.v_max_kmh, 0)} km/h</div>`
+        + miniPlot([...kinds.map((k) => ({ name: MOT_KIND[k][0] + (other.length ? " (half worn)" : ""), c: MOT_KIND[k][1], dash: k.endsWith("boost"), x: w.v_kmh, y: w.effort_kN[k] })),
+          ...other.map((k) => ({ name: `Traction, ${ws[k].label.toLowerCase()} wheel`, c: k === "worn" ? 3 : 6, dash: true, x: w.v_kmh, y: ws[k].traction_kN }))], "Vehicle speed (km/h)", "Effort (kN)")
+        + (ws.new && Math.abs(ws.new.D_mm - w.D_mm) > 0.5 ? '<p class="hint">The motor data are those of the new wheel: with a worn wheel the torque is limited so the maximum effort stays that of the new wheel, and the maximum speed falls.</p>'
+          : '<p class="hint">Enter the new and fully worn wheel diameters in the wheelset to see the effect of wheel wear.</p>');
     } else html += '<p class="hint">Connect this motor to a gearbox and a wheelset to see its effort at the wheel.</p>';
     box.innerHTML = html;
   }, 150);

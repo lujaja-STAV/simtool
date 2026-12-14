@@ -41,7 +41,7 @@ function fvRule(key, ctx = {}) {
   if (k === "dx_m") return r({ what: "The step", unit: "m", min: 0, minOpen: true, warn: (v) => v > 50 ? "A coarse step (above 50 m)" : "" });
   if (/_permil$/.test(k)) return r({ what: "A gradient", unit: "‰", signed: true, warn: (v) => Math.abs(v) > 70 ? "Unusually steep (above 70 ‰)" : "" });
   if (/_C$/.test(k)) return r({ what: "A temperature", unit: "°C", signed: true, min: -273.15, warn: (v) => v < -50 ? "Unusually low temperature" : v > 250 ? "Unusually high temperature" : "" });
-  if (k === "D_wheel_mm") return r({ what: "A wheel diameter", unit: "mm", min: 0, minOpen: true, warn: (v) => v < 300 || v > 1300 ? "Unusual wheel diameter (usually 300–1300 mm)" : "" });
+  if (/^D_(wheel|new|worn)_mm$/.test(k)) return r({ what: "A wheel diameter", unit: "mm", min: 0, minOpen: true, warn: (v) => v < 300 || v > 1300 ? "Unusual wheel diameter (usually 300–1300 mm)" : "" });
   if (k === "mass_t" && ctx.axle) return r({ what: "A mass", unit: "t", min: 0, warn: (v) => v > 30 ? "Unusually heavy axle (above 30 t)" : "" });
   if (/_kmh$/.test(k)) return r({ what: "A speed", unit: "km/h", min: 0, warn: (v) => v > 400 ? "Unusually high speed (above 400 km/h)" : "" });
   if (k === "limit") return r({ what: "The required value", signed: true });
@@ -76,6 +76,14 @@ function fvCheck(key, raw, ctx = {}) {
   // checks against other fields of the same row
   if (ctx.row && key === "v2_kmh" && FV_NUM.test(String(ctx.row.v1_kmh ?? "").trim()) && v <= Number(ctx.row.v1_kmh)) {
     return { level: "bad", msg: `The final speed must be above the initial speed (${ctx.row.v1_kmh} km/h)` };
+  }
+  if (ctx.row && /^D_(wheel|new|worn)_mm$/.test(key)) {                // REQ-VEH-097: new ≥ half worn ≥ fully worn
+    const d = (x) => FV_NUM.test(String(ctx.row[x] ?? "").trim()) ? Number(ctx.row[x]) : null;
+    const nw = key === "D_new_mm" ? v : d("D_new_mm"), hf = key === "D_wheel_mm" ? v : d("D_wheel_mm"), wo = key === "D_worn_mm" ? v : d("D_worn_mm");
+    if ((nw !== null && hf !== null && nw < hf) || (hf !== null && wo !== null && hf < wo) || (nw !== null && wo !== null && nw < wo)) {
+      return { level: "warn", msg: "Diameters should be new ≥ half worn ≥ fully worn" };
+    }
+    if (key === "D_wheel_mm" && nw === null) return { level: "warn", msg: "Enter the new wheel diameter too: the motor data are those of the new wheel" };
   }
   if (key === "coast_to_kmh" && v <= 0) return { level: "bad", msg: "Must be above 0 km/h" };   // REQ-PERF-091
   if (ctx.row && /_min(_|$)/.test(key)) {

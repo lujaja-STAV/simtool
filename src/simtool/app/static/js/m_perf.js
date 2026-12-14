@@ -163,6 +163,8 @@ async function perfExcel() {
 
 /* Power source condition of a static requirement (REQ-PERF-066) */
 const PS_SOURCES = [["electric", "Electric"], ["ess", "ESS"], ["diesel", "Diesel"], ["hybrid", "Hybrid"]];
+/* Wheel state of a check or case (REQ-PERF-096) */
+const PS_WHEELS = [["half", "Half worn"], ["new", "New"], ["worn", "Fully worn"]];
 
 /* Table of static requirements (REQ-PERF-068): one line per requirement, read and not edited (full name, conditions
    in one text, criterion, value, margin and result always visible); a click on a line opens its editor just below. */
@@ -176,6 +178,7 @@ const PS_HELP = {
   t_a_s: "Delay time t_a of EN 14531-1: from the brake command until the brake effort starts to build up.",
   t_b_s: "Build-up time t_b of EN 14531-1: from the start of the build-up to the full effort. The equivalent response time is t_a + t_b/2.",
   decel_mps2: "Service brake only: deceleration the service brake is set to (m/s²).",
+  wheels: "Wheel diameter of every wheelset used in this check: new, half worn (the usual design value) or fully worn. The motor data are those of the new wheel: with worn wheels the torque is limited so that the maximum effort at the wheel stays that of the new wheel, and the motors reach their maximum speed at a lower vehicle speed.",
   power_source: "Sources that feed the train in this check: Electric (line only), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link.",
 };
 
@@ -190,6 +193,7 @@ function psConditions(r, t) {
   if (f("load")) out.push(r.load);
   if (f("mode")) out.push(mode);
   if (t.fields.includes("power_source")) out.push(src);
+  if (t.fields.includes("wheels") && r.wheels && r.wheels !== "half") out.push(`${(PS_WHEELS.find(([k]) => k === r.wheels) || [, r.wheels])[1].toLowerCase()} wheels`);
   if (f("gradient_permil") && Number(r.gradient_permil)) out.push(`${fmt(Number(r.gradient_permil), 0)} ‰`);
   if (t.fields.includes("brake")) out.push(`${r.brake || "emergency"} brake from ${r.v_kmh} km/h · t_a ${r.t_a_s || 0} s · t_b ${r.t_b_s || 0} s`);
   else if (f("v_kmh")) out.push(`at ${r.v_kmh} km/h`);
@@ -214,6 +218,7 @@ function perfStaticTable() {
     if (key === "load") return `<label class="field">${lab}<select data-ps="${i}|load">${opt(vehLoads(), r.load)}</select></label>`;
     if (key === "mode") return `<label class="field">${lab}<select data-ps="${i}|mode">${opt(modeOpts(), r.mode)}</select></label>`;
     if (key === "power_source") return `<label class="field">${lab}<select data-ps="${i}|power_source">${opt(PS_SOURCES, r.power_source || "electric")}</select></label>`;
+    if (key === "wheels") return `<label class="field">${lab}<select data-ps="${i}|wheels">${opt(PS_WHEELS, r.wheels || "half")}</select></label>`;
     if (key === "brake") return `<label class="field">${lab}<select data-ps="${i}|brake">${opt(S.lib.perf_brakes, r.brake || "emergency")}</select></label>`;
     return `<label class="field">${lab}<input type="text" data-ps="${i}|${key}" value="${esc(r[key] ?? "")}"></label>`;
   };
@@ -258,9 +263,9 @@ function perfStaticTable() {
   tbl.querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
     const [i, k] = inp.dataset.ps.split("|");
     const r = reqs[Number(i)];
-    r[k] = ["id", "name", "type", "load", "mode", "power_source", "notes", "brake"].includes(k) ? inp.value : scalar(inp.value, r[k]);
+    r[k] = ["id", "name", "type", "load", "mode", "power_source", "wheels", "notes", "brake"].includes(k) ? inp.value : scalar(inp.value, r[k]);
     if (k === "notes") { if (!r.notes.trim()) delete r.notes; histNext(`change ${r.id} · notes`); markDirty("notes"); perfStaticTable(); return; }   // REQ-PERF-070: results stay valid
-    if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : f === "brake" ? "emergency" : f === "t_a_s" ? 0.5 : f === "t_b_s" ? 1.5 : f === "decel_mps2" ? 1.0 : f === "v_kmh" ? 80 : 0;
+    if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : f === "wheels" ? "half" : f === "brake" ? "emergency" : f === "t_a_s" ? 0.5 : f === "t_b_s" ? 1.5 : f === "decel_mps2" ? 1.0 : f === "v_kmh" ? 80 : 0;
     histNext(`change ${r.id} · ${L[k] || { limit: "required value", id: "id", name: "name", type: "type" }[k] || k}`);
     markDirty("perf");
     if (k === "type" || k === "id" || k === "name") perfStaticTable();
@@ -362,7 +367,7 @@ const CASE_MAIN = ["track", "from_station", "to_station", "load", "mode", "power
 const CASE_BOOL = ["stop_traffic_lights", "stop_crossings"];
 const CASE_SHORT = { stop_traffic_lights: "Stops at lights", stop_crossings: "Stops at crossings", from_station: "From", to_station: "To", power_source: "Source" };
 const CASE_GROUPS = [
-  ["Operation", ["track", "from_station", "to_station", "load", "mode", "power_source", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "stop_traffic_lights", "stop_crossings"]],
+  ["Operation", ["track", "from_station", "to_station", "load", "mode", "power_source", "wheels", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "stop_traffic_lights", "stop_crossings"]],
   ["Driving", ["driving", "scheduled_strategy", "time_supplement_pct", "coast_to_kmh", "a_max_mps2", "decel_mps2", "jerk_mps3"]],
   ["Braking", ["braking", "regen_fraction", "blending"]],
   ["Line", ["U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A", "I_pantograph_max_A"]],
@@ -474,7 +479,7 @@ page("perf.cases", {
         if (old && tmp.firstElementChild) old.replaceWith(tmp.firstElementChild);
         return;
       }
-      if (["driving", "braking", "aux_mode", "id", "name", "track", "thermal_repeat", "power_source"].includes(k) || Number(i) !== S.ui.csSel) { S.ui.csSel = Number(i); refresh(); }
+      if (["driving", "braking", "aux_mode", "id", "name", "track", "thermal_repeat", "power_source", "wheels"].includes(k) || Number(i) !== S.ui.csSel) { S.ui.csSel = Number(i); refresh(); }
     }));
     el.querySelectorAll("[data-csmove]").forEach((b) => b.onclick = (ev) => {   // REQ-PERF-043
       ev.stopPropagation();
@@ -780,7 +785,7 @@ function perfCaseHtml(r) {
   const d = r.detail, c = d.case;
   const X = S.ui.prX || "t", Y = S.ui.prY || "v";
   const fact = (k, v) => `<div><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
-  return `<div class="case-title"><h2>${esc(c.id)} · ${esc(c.name || "")}</h2><span class="muted">${esc(c.track_name)} · ${esc(c.load)} · ${esc(c.mode)} · ${esc(c.power_source_label || "Hybrid")}${(c.vehicles || 1) > 1 ? ` · ${c.vehicles} vehicles coupled` : ""} · ${fmt(c.mass_t, 1)} t · ${c.n_motors_traction} of ${c.n_motors} motors pulling</span></div>
+  return `<div class="case-title"><h2>${esc(c.id)} · ${esc(c.name || "")}</h2><span class="muted">${esc(c.track_name)} · ${esc(c.load)} · ${esc(c.mode)} · ${esc(c.power_source_label || "Hybrid")}${c.wheels && c.wheels !== "half" ? ` · ${esc(c.wheels_label || c.wheels).toLowerCase()} wheels` : ""}${(c.vehicles || 1) > 1 ? ` · ${c.vehicles} vehicles coupled` : ""} · ${fmt(c.mass_t, 1)} t · ${c.n_motors_traction} of ${c.n_motors} motors pulling</span></div>
     <div class="card"><div class="facts">${fact("Running time", mmss(c.time_running_s))}${fact("Total time (with dwells)", mmss(c.time_total_s))}${fact("Commercial speed", fmt(c.v_commercial_kmh, 1) + " km/h")}
       ${fact("Maximum speed", fmt(c.v_max_kmh, 1) + " km/h")}${fact("Net energy", fmt(c.E_line_net_kWh, 1) + " kWh")}${fact("Specific energy", fmt(c.kWh_per_km, 2) + " kWh/km")}
       ${fact("Regenerated to the line", fmt(c.E_regenerated_kWh, 1) + " kWh")}${fact("Rheostatic", fmt(c.E_rheostatic_kWh, 1) + " kWh")}${fact("Friction brake", fmt(c.E_friction_kWh, 1) + " kWh")}

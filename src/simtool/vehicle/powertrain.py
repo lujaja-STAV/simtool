@@ -22,7 +22,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from ..core.library import ELECTRIC_KINDS, defaults, port_kind
-from .motor import Drive, envelopes
+from .motor import Drive, envelopes, limited, wheel_diameters
 
 
 def _num(params: dict, key: str, default: float) -> float:
@@ -70,8 +70,9 @@ class Graph:
         return seen
 
 
-def drives(g: Graph) -> list[Drive]:
-    """Motors with their gearbox, wheelset (axle) and converter."""
+def drives(g: Graph, wheels: str | None = "half") -> list[Drive]:
+    """Motors with their gearbox, wheelset (axle) and converter, with the wheel diameter of the wheel state
+    ``wheels`` (new, half or worn; REQ-PERF-096) and the torque limited to keep the new-wheel effort (REQ-VEH-097)."""
     out = []
     for m in g.of_type("traction_motor"):
         mech = g.reach(m["id"], set(), g.mech)
@@ -84,9 +85,10 @@ def drives(g: Graph) -> list[Drive]:
             raise ValueError(f"Wheelset «{ws['name']}» is not assigned to an axle of the layout")
         inv = next((g.nodes[i] for i in g.adj[m["id"]] if g.nodes[i]["type"] == "traction_inverter"), None)
         p = m["params"]
-        out.append(Drive(id=m["id"], name=m["name"], axle=axle, env=envelopes(p),
+        D, D_ref = wheel_diameters(ws, wheels or "half")
+        out.append(Drive(id=m["id"], name=m["name"], axle=axle, env=limited(envelopes(p), D / D_ref),
                          ratio=_num(gb["params"], "ratio", 6.5), eta_gear=_num(gb["params"], "efficiency", 0.975),
-                         eta_motor=_num(p, "efficiency", 0.94), D=_num(ws["params"], "D_wheel_mm", 640) / 1e3,
+                         eta_motor=_num(p, "efficiency", 0.94), D=D,
                          inverter=inv["id"] if inv else None,
                          eta_inv=_num(inv["params"], "efficiency", 0.97) if inv else 1.0))
     axles = [d.axle for d in out]

@@ -145,7 +145,7 @@ def build(project: dict, options: dict | None = None) -> dict:
         for a in ax:
             m = b.node("traction_motor", f"Motor {b.count.get('traction_motor', 0) + 1}")
             gb = b.node("gearbox", f"Gearbox {b.count.get('gearbox', 0) + 1}")
-            ws = b.node("wheelset", f"Axle {a.id}", axle=a.id)
+            ws = b.node("wheelset", f"Axle {a.id}", axle=a.id, D_new_mm=680, D_worn_mm=600)   # REQ-VEH-097
             b.link(inv, "ac", m, "ac")
             b.link(m, "shaft", gb, "in")
             b.link(gb, "out", ws, "in")
