@@ -53,6 +53,11 @@ def _decimal(rows: list[list[str]]) -> str:
                     return ","
             if re.fullmatch(r"[-+−]?[\d,\s\u00a0]*\d\.\d+([eE][-+]?\d+)?", c) and "," in c:
                 return "."
+    cells = [c.strip() for r in rows for c in r]
+    thousands = [c for c in cells if re.fullmatch(r"[-+−]?[1-9]\d{0,2}(\.\d{3})+", c)]
+    clear_point = [c for c in cells if re.fullmatch(r"[-+−]?\d*\.\d+([eE][-+]?\d+)?", c) and c not in thousands]
+    if thousands and not clear_point:             # «3.000» in a Spanish Excel: dots group thousands
+        return ","
     for r in rows:                                # only «1,234»-like cells: a decimal comma too (Excel in Spanish)
         for c in r:
             if re.fullmatch(r"[-+−]?\d{1,3},\d{3}", c.strip()) and not any("." in x for rr in rows for x in rr):
@@ -158,38 +163,63 @@ def _guess_head(head: str) -> tuple[str | None, str | None]:
     return role, unit
 
 
-def guess(parsed: dict) -> dict:
-    """Proposed kind (motor cycle or vehicle level), role of every column and unit of each role."""
+MOTOR_SPEED, VEHICLE_SPEED = ("rpm", "rad/s"), ("km/h", "m/s")
+
+
+def guess(parsed: dict, kind: str | None = None) -> dict:
+    """Proposed kind (motor cycle or vehicle level), role of every column and unit of each role. With several speed
+    columns (motor rpm and vehicle km/h) or both a torque and an effort, the ones of the kind are taken: the motor
+    speed and the torque for a motor cycle, the vehicle speed and the effort at vehicle level."""
     heads, a = parsed["headers"], parsed["data"]
     n = a.shape[1]
+    by_head = [_guess_head(h) for h in heads]
+    cand: dict[str, list[tuple[int, str | None]]] = {"time": [], "speed": [], "torque": [], "effort": []}
+    for j, (r, u) in enumerate(by_head):
+        if r in cand:
+            cand[r].append((j, u))
+    if kind not in KINDS:
+        motor = bool(cand["torque"]) or any(u in MOTOR_SPEED for _, u in cand["speed"])
+        if cand["effort"] and not cand["torque"] and any(u in VEHICLE_SPEED for _, u in cand["speed"]):
+            motor = False
+        kind = "motor" if motor else ("vehicle" if (cand["effort"] or cand["speed"]) else None)
     roles: list[str] = ["ignore"] * n
     units: dict[str, str] = {}
-    by_head = [_guess_head(h) for h in heads]
-    for j, (r, u) in enumerate(by_head):
-        if r and r not in roles:
-            roles[j] = r
-            if u:
-                units[r] = u
+
+    def take(role, j, u):
+        roles[j] = role
+        if u:
+            units[role] = u
+
+    if cand["time"]:
+        take("time", *cand["time"][0])
+    if cand["speed"]:
+        want = MOTOR_SPEED if kind == "motor" else VEHICLE_SPEED if kind == "vehicle" else ()
+        pick = (next((c for c in cand["speed"] if c[1] in want), None)
+                or next((c for c in cand["speed"] if c[1] is None), None) or cand["speed"][0])
+        take("speed", *pick)
+    load = "torque" if kind == "motor" else "effort" if kind == "vehicle" else None
+    if load and (cand[load] or cand["effort" if load == "torque" else "torque"]):
+        take(load, *(cand[load] or cand["effort" if load == "torque" else "torque"])[0])
+        if load not in units or (units.get(load) not in UNITS[load]):
+            units.pop(load, None)
     if "time" not in roles:
         for j in range(n):
-            if roles[j] == "ignore" and np.all(np.diff(a[:, j]) >= 0) and a[-1, j] > a[0, j]:
+            if roles[j] == "ignore" and not by_head[j][0] and np.all(np.diff(a[:, j]) >= 0) and a[-1, j] > a[0, j]:
                 roles[j] = "time"
                 break
         else:                                      # no column grows: the first free one, so the user is told why
-            free0 = [j for j in range(n) if roles[j] == "ignore"]
+            free0 = [j for j in range(n) if roles[j] == "ignore" and not by_head[j][0]] or \
+                    [j for j in range(n) if roles[j] == "ignore"]
             if free0:
                 roles[free0[0]] = "time"
-    free = [j for j in range(n) if roles[j] == "ignore" and not (by_head[j][0])]
+    free = [j for j in range(n) if roles[j] == "ignore" and not by_head[j][0]]
     if "speed" not in roles and free:
         roles[free.pop(0)] = "speed"
-    if "torque" not in roles and "effort" not in roles and free:
-        j = free.pop(0)
-        roles[j] = "torque" if _speed_is_rpm(a, roles, units) else "effort"
-    kind = "motor" if ("torque" in roles or units.get("speed") in ("rpm", "rad/s")) else "vehicle"
-    if kind == "motor" and "effort" in roles and "torque" not in roles:
-        roles[roles.index("effort")] = "torque"
-    if kind == "vehicle" and "torque" in roles and "effort" not in roles:
-        roles[roles.index("torque")] = "effort"
+    if kind is None:
+        kind = "motor" if _speed_is_rpm(a, roles, units) else "vehicle"
+    load = "torque" if kind == "motor" else "effort"
+    if load not in roles and free:
+        roles[free.pop(0)] = load
     units = fill_units(a, roles, units, kind)
     return {"kind": kind, "roles": roles, "units": units}
 
@@ -273,15 +303,16 @@ def build(parsed: dict, kind: str, roles: list[str], units: dict) -> dict:
 def read(text: str, kind: str | None = None, roles: list | None = None, units: dict | None = None) -> dict:
     """Parse the pasted text and build the cycle with the choices given (the proposed ones where missing)."""
     p = parse(text)
-    g = guess(p)
-    kind = kind if kind in KINDS else g["kind"]
-    if roles is None or len(roles) != p["data"].shape[1]:
-        roles = g["roles"]
-        if kind != g["kind"]:
-            a, b = ("effort", "torque") if kind == "motor" else ("torque", "effort")
-            roles = [b if r == a else r for r in roles]
-    roles = [r if r in ROLES else "ignore" for r in roles]
-    u = dict(g["units"]) if kind == g["kind"] else {"time": g["units"].get("time")}
+    g = guess(p, kind if kind in KINDS else None)
+    kind = g["kind"]
+    given = roles is not None and len(roles) == p["data"].shape[1]
+    roles = [r if r in ROLES else "ignore" for r in (roles if given else g["roles"])]
+    u = dict(g["units"]) if not given else {}
+    if given:                                      # units read from the headers of the columns chosen
+        for j, r in enumerate(roles):
+            hr, hu = _guess_head(p["headers"][j])
+            if r != "ignore" and hu and (r == hr or {r, hr} <= {"torque", "effort"}):
+                u[r] = hu
     u.update({k: v for k, v in (units or {}).items() if v})
     a = p["data"]
     cols = [{"header": p["headers"][j], "min": round(float(a[:, j].min()), 4), "max": round(float(a[:, j].max()), 4),

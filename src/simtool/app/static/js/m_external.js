@@ -169,6 +169,7 @@ function extBind(box) {
       const o = cur(), j = Number(s.dataset.extrole), r = s.value;
       if (r !== "ignore") o.roles = o.roles.map((x, i) => (i !== j && x === r ? "ignore" : x));   // one column per role
       o.roles[j] = r;
+      delete o.units[r];                                          // the unit of the header of the new column wins
       extRead(p.text, o);
     });
     box.querySelectorAll("[data-extunit]").forEach((s) => s.onchange = () => { keepForm(); const o = cur(); o.units[s.dataset.extunit] = s.value; extRead(p.text, o); });

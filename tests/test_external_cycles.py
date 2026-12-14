@@ -146,3 +146,27 @@ def test_pasted_cycles_kept_in_the_project_are_not_inputs():
     q = normalize({k: v for k, v in empty_project().items()})
     q["performance"].pop("external_cycles")
     assert normalize(q)["performance"]["external_cycles"] == []
+
+
+def test_motor_and_vehicle_speed_columns_together():
+    """Several speed columns: a motor cycle takes the rpm one (never the km/h one as rpm), vehicle level the km/h one."""
+    txt = ("Time [s]\tVehicle speed [km/h]\tMotor speed [rpm]\tTorque [Nm]\tEffort [kN]\n"
+           "0\t0\t0\t1000\t40\n10\t80,04\t3000\t500\t20\n")
+    r = external.read(txt)
+    assert r["kind"] == "motor" and r["roles"] == ["time", "ignore", "speed", "torque", "ignore"]
+    assert r["cycle"]["speed"] == [0, 3000]
+    v = external.to_vehicle(r["cycle"], {"ratio": 6.5, "eta_gear": 0.98, "wheel_mm": 920, "motors": 4})["v"]
+    assert v[1] == pytest.approx(3000 * 2 * math.pi / 60 / 6.5 * 0.46 * 3.6) == pytest.approx(80.04, abs=0.01)
+    r = external.read(txt, kind="vehicle")
+    assert r["roles"] == ["time", "speed", "ignore", "ignore", "effort"] and r["units"]["speed"] == "km/h"
+    assert r["cycle"]["speed"] == [0, 80.04]
+    # the user picks another column as speed: its own unit (from its header) is used
+    r = external.read(txt, kind="motor", roles=["time", "speed", "ignore", "torque", "ignore"], units={})
+    assert r["cycle"]["speed"] == [0, 80.04] and r["units"]["speed"] == "rpm"
+
+
+def test_thousands_with_dots_in_a_spanish_excel():
+    r = external.read("0\t0\t1.200\n10\t3.000\t500\n")
+    assert r["cycle"]["speed"] == [0, 3000] and r["cycle"]["load"] == [1200, 500]
+    r = external.read("0\t0\t1.200\n10.5\t3.000\t500\n")              # a clear decimal point: dots are decimals
+    assert r["cycle"]["speed"] == [0, 3]
