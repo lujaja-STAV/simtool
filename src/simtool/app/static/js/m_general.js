@@ -528,7 +528,7 @@ page("arch", {
             <p>Draw a complete, connected traction chain from the layout in one step, then adjust it. Or drag components from the left and connect their ports.</p>
             <button type="button" class="btn primary" id="qbOpen2">Quick build from the layout</button></div></div>
         <div class="legend">${["hv", "dc", "ac", "ac3", "mech", "lv"].map((k) => `<span><i class="k-${k}"></i>${{ hv: "Line", dc: "DC link", ac: "Single-phase AC", ac3: "Three-phase AC", mech: "Mechanical", lv: "Low voltage" }[k]}</span>`).join("")}
-          <span class="muted">Drag from one port to another to connect · Del to delete · wheel to zoom</span></div>
+          <span class="muted">Drag from one port to another to connect · Shift + drag or Ctrl + click to select several · Del to delete · wheel to zoom</span></div>
       </div>
       <aside class="panel right" id="archProps"></aside></div>`;
     const d = new Diagram($("diagramHost"), {
@@ -843,12 +843,40 @@ function archComponentFields(n, d) {
         <label class="field"><span>Schematic device tags ${helpBtn("Optional: the tags of this component in the electrical schematic (e.g. of the battery, of the LVPS or of a cabinet), separated by commas. Never required; shown on the diagram as a small dot with the tags in its tooltip.")}</span><input type="text" data-arch="tags" value="${esc((n.tags || []).join(', '))}" placeholder="optional"></label>`;
 }
 
+/* Panel of several selected components (REQ-VEH-093): what they are, move them to a car at once, rotate, delete. */
+function archGroupProps(box, d, types, ns) {
+  const carParam = (n) => ((types[n.type] || {}).params || []).find((p) => p.kind === "car");
+  const withCar = ns.filter(carParam), cars = (S.project.vehicle.layout.cars || []).map((c, i) => [i + 1, c.name || `Car ${i + 1}`]);
+  const byType = {};
+  ns.forEach((n) => { const l = (types[n.type] || {}).label || n.type; byType[l] = (byType[l] || 0) + 1; });
+  const cur = new Set(withCar.map((n) => Number(n.params[carParam(n).key]) || 0));
+  box.innerHTML = `<div class="props-head"><span class="badge">Selection</span><h2>${ns.length} components</h2>
+      <span class="muted">${Object.entries(byType).map(([l, k]) => `${k} × ${esc(l)}`).join(" · ")}</span></div>
+    <fieldset><legend>Selected</legend><ul class="sel-list">${ns.slice(0, 14).map((n) => `<li>${esc(n.name)}</li>`).join("")}${ns.length > 14 ? `<li class="muted">and ${ns.length - 14} more</li>` : ""}</ul></fieldset>
+    ${withCar.length ? `<fieldset><legend>Car</legend><label class="field"><span>Move to</span><select id="grpCar"><option value="" ${cur.size === 1 ? "" : "selected"} disabled>${cur.size === 1 ? "" : "several cars"}</option>
+      ${cars.map(([k, l]) => `<option value="${k}" ${cur.size === 1 && cur.has(k) ? "selected" : ""}>${esc(l)}</option>`).join("")}<option value="0" ${cur.size === 1 && cur.has(0) ? "selected" : ""}>No car</option></select></label>
+      ${withCar.length < ns.length ? `<p class="hint">${ns.length - withCar.length} of them take their car from their axle or bogie and stay where they are.</p>` : ""}</fieldset>` : ""}
+    <p class="hint">Drag any of them to move them together. Ctrl or Shift + click adds or removes one; Shift + drag on the background selects with a box; Ctrl+A selects all; Esc clears.</p>
+    <div class="row"><button type="button" class="btn" id="grpRot">Rotate 90°</button><button type="button" class="btn danger" id="grpDel">Delete ${ns.length} components</button></div>`;
+  if ($("grpCar")) $("grpCar").onchange = () => {
+    const k = Number($("grpCar").value) || 0;
+    histNext(`move ${withCar.length} components to ${k ? cars[k - 1][1] : "no car"}`);
+    for (const n of withCar) n.params[carParam(n).key] = k || "";
+    d.changed();                                        // the car boxes follow (REQ-VEH-094)
+    archProps(d, types);
+  };
+  $("grpRot").onclick = () => d.rotateSelection(90);
+  $("grpDel").onclick = () => d.deleteSelection();
+}
+
 function archProps(d, types) {
   const box = $("archProps");
   if (!box) return;
   const m = S.project.architecture;
   $("archCount").textContent = `${m.nodes.length} components · ${m.links.length} connections`;
   const sel = d.sel;
+  const many = sel && sel.kind === "node" ? [...d.picked()].map((id) => d.node(id)).filter(Boolean) : [];
+  if (many.length > 1) { archGroupProps(box, d, types, many); return; }       // REQ-VEH-093
   if (sel && sel.kind === "node") {
     const n = d.node(sel.id);
     const t = types[n.type];

@@ -246,6 +246,7 @@ svg.diagram .wire { fill: none; stroke-width: 2.6; }
 svg.diagram .link .hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
 svg.diagram .link.sel .wire { stroke-width: 4.5; }
 svg.diagram .ghost { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 4; }
+svg.diagram .marquee { fill: color-mix(in srgb, var(--primary) 10%, transparent); stroke: var(--primary); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
 .k-hv { stroke: #14171C; } .k-dc { stroke: #1F6FEB; } .k-ac { stroke: #12866B; } .k-ac3 { stroke: #D9622B; } .k-mech { stroke: #8A93A0; } .k-lv { stroke: #3E7D21; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 12px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; margin-right: 6px; vertical-align: middle; }
@@ -894,6 +895,8 @@ textarea.ui { min-height: 56px; }
 .sv-panel .facts { margin: 8px 0; }
 .sv-panel .row { margin: 8px 0; }
 .sv-list { margin: 0; padding-left: 16px; }
+.sel-list { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.sel-list li { margin: 2px 0; }
 .linkish { border: 0; background: none; padding: 0; color: var(--primary); cursor: pointer; font: inherit; font-family: var(--mono); text-decoration: underline; }
 .sv-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 4px 2px; font-size: 12px; }
 label.sv-key, .sv-key { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; cursor: pointer; margin: 0; font-size: 12px; color: var(--ink); }
@@ -1313,6 +1316,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
 .modal-body .banner { margin-top: 8px; }
 .qb-check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .qb-check input { margin: 0; flex: none; }
+.qb-check.off { opacity: .45; cursor: not-allowed; }
 tr.subtotal td { background: #F7F8FA; font-size: 12px; }
 .mode-list { display: flex; flex-direction: column; gap: 8px; }
 .mode-row { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }

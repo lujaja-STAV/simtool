@@ -109,6 +109,16 @@ def _altitude(track):
     return np.array(out)
 
 
+def speed_limit_line(rows) -> tuple[np.ndarray, np.ndarray]:
+    """The speed limits of a route as one continuous line (REQ-PERF-093): each section is horizontal and the change
+    from one section to the next is a vertical step at its boundary, so the line never breaks."""
+    xs, vs = [], []
+    for x0, x1, v in sorted(rows, key=lambda r: (r[0], r[1])):
+        xs += [x0, x1]
+        vs += [v, v]
+    return np.asarray(xs, float), np.asarray(vs, float)
+
+
 def plot_track(track: dict, v_mode_kmh: float | None = None):
     """Line profile (altitude from the gradients), gradients, curves and speed limits (REQ-PERF-016)."""
     fig, (a1, a2, a3) = _fig(3, 2.1, 8.2)
@@ -131,8 +141,9 @@ def plot_track(track: dict, v_mode_kmh: float | None = None):
     a2.axhline(0, color=INK, lw=0.6)
     for x0, x1, R in track["curves"]:
         a2.axvspan(km(x0), km(x1), color=C[1], alpha=0.12, lw=0)
-    for x0, x1, v in track["speed_limits"]:
-        a3.plot(km([x0, x1]), [v, v], color=C[4], lw=1.6)
+    xs, vs = speed_limit_line(track["speed_limits"])
+    if len(xs):
+        a3.plot(km(xs), vs, color=C[4], lw=1.6)
     if v_mode_kmh:
         a3.axhline(v_mode_kmh, color=C[6], ls="--", lw=1, label=f"Mode limit {v_mode_kmh:.0f} km/h")
         a3.legend(fontsize=8, loc="lower right")
@@ -200,15 +211,19 @@ def plot_efforts(r: dict, title: str, xaxis: str = "time"):
     return fig
 
 
-def plot_line(r: dict, title: str, I_limit: float | None):
+def plot_line(r: dict, title: str, I_limit: float | None, I_limit_regen: float | None = None):
+    """Line power and current; the current limit in traction above and, in regeneration, that of the pantographs
+    only (REQ-PERF-092) below."""
     fig, (a1, a2) = _fig(2, 2.6, 8.2)
     a1.plot(r["t"], r["P_line"] / 1e3, color=C[0], lw=1)
     a1.axhline(0, color=INK, lw=0.6)
     a1.set_ylabel("Line power (kW)")
     a2.plot(r["t"], r["I_line"], color=C[3], lw=1)
     if I_limit:
-        a2.axhline(I_limit, color=C[4], ls="--", lw=1, label=f"Current limit {I_limit:.0f} A")
-        a2.axhline(-I_limit, color=C[4], ls="--", lw=1)
+        a2.axhline(I_limit, color=C[4], ls="--", lw=1, label=f"Current limit in traction {I_limit:.0f} A")
+    if I_limit_regen:
+        a2.axhline(-I_limit_regen, color=C[4], ls=":", lw=1, label=f"Pantograph limit in regeneration {I_limit_regen:.0f} A")
+    if I_limit or I_limit_regen:
         a2.legend(fontsize=8)
     a2.set_ylabel("Line current (A)")
     a2.set_xlabel("Time (s)")

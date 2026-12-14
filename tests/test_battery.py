@@ -495,6 +495,25 @@ def test_esc_chopper_and_connection_box_in_the_run():
     assert r["summary"]["E_loss_kWh"] > ref["summary"]["E_loss_kWh"]
 
 
+def test_batteries_on_one_esc_share_it_equally():
+    """REQ-VEH-092: two batteries on one ESC chopper: each one is cut at half its power, the box resistance doubles."""
+    from simtool.battery import run as brun
+    from simtool.performance import batch
+    q = _project(esc={"type": "chopper", "P_kW": 300, "efficiency": 1.0, "I_bat_max_A": 400})
+    q["architecture"]["nodes"].append({"id": "bat2", "type": "traction_battery", "name": "Second", "x": 0, "y": 0,
+                                       "params": {**q["architecture"]["nodes"][-1]["params"]}})
+    q["architecture"]["links"].append({"id": "lx", "from": {"node": "esc1", "port": "bat"}, "to": {"node": "bat2", "port": "dc"}})
+    esc, problem = brun.esc_of(q, q["architecture"]["nodes"][-1])
+    assert problem is None and esc["P_W"] == pytest.approx(150e3) and esc["I_bat_max_A"] == pytest.approx(200)
+    assert "shared by 2 batteries" in brun.describe_esc(esc)
+    for r in batch.run_case(q, q["performance"]["cases"][0])["batteries"]:
+        assert r["P"].max() <= 150e3 * 1.001 and "shared by 2" in r["esc"]
+    q["architecture"]["nodes"] = [n if n["type"] != "esc" else {**n, "params": {"type": "connection_box", "R_mohm": 10.0}}
+                                  for n in q["architecture"]["nodes"]]
+    esc, _ = brun.esc_of(q, q["architecture"]["nodes"][-1])
+    assert esc["R_mohm"] == pytest.approx(20.0)
+
+
 def test_esc_windows_and_limits_are_reported():
     from simtool.performance import batch
     q = _project(esc={"type": "chopper", "P_kW": 5000, "efficiency": 1.0, "I_bat_max_A": 100, "U_bat_min_V": 720, "U_bat_max_V": 730})
@@ -514,7 +533,10 @@ def test_battery_without_esc_is_calculated_with_a_warning_and_wrong_arrangements
                                        "params": {**q["architecture"]["nodes"][-1]["params"]}})
     q["architecture"]["links"].append({"id": "lx", "from": {"node": "esc1", "port": "bat"}, "to": {"node": "bat2", "port": "dc"}})
     out = batch.run_case(q, q["performance"]["cases"][0])["batteries"]
-    assert all("Several batteries on one ESC" in o["error"] for o in out)
+    assert len(out) == 2 and all("error" not in o for o in out)      # REQ-VEH-092: several batteries on one ESC
+    q["architecture"]["nodes"][-1]["params"]["model"] = {**q["architecture"]["nodes"][-1]["params"]["model"], "name": "Other"}
+    out = batch.run_case(q, q["performance"]["cases"][0])["batteries"]
+    assert any("different models on one ESC" in o.get("error", "") for o in out)
     q = _project(esc={"type": "teleporter"})
     assert "not known" in batch.run_case(q, q["performance"]["cases"][0])["batteries"][0]["error"]
     q = _project(esc={"type": "chopper", "P_kW": None})

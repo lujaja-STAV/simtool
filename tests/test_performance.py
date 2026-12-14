@@ -93,6 +93,22 @@ def test_line_current_limit(simple):
     assert res["summary"]["I_line_max_A"] <= 101
 
 
+def test_catenary_current_limit_only_in_traction(simple):
+    """REQ-PERF-092: the catenary current limit of the train limits the traction only; the regeneration is limited
+    by the pantographs alone."""
+    p = simple()
+    cap = capability(p, "AW0")
+    c = {**FAST, "braking": "regenerative", "regen_fraction": 1.0}
+    free = simulate(cap, flat(), c)
+    lim = simulate(cap, flat(), {**c, "I_catenary_max_A": 100})
+    assert free["summary"]["I_line_min_A"] < -150
+    assert lim["summary"]["I_line_max_A"] <= 101
+    assert lim["summary"]["I_line_min_A"] == pytest.approx(free["summary"]["I_line_min_A"], rel=0.05)
+    assert lim["summary"]["I_limit_A"] == pytest.approx(100) and lim["summary"]["I_limit_regen_A"] > 100
+    pant = simulate(cap, flat(), {**c, "I_catenary_max_A": 1000, "I_pantograph_max_A": 120})
+    assert pant["summary"]["I_line_min_A"] >= -121 and pant["summary"]["I_limit_regen_A"] == pytest.approx(120 * cap.n_pant)
+
+
 def test_jerk_limit_on_start(simple):
     p = simple()
     res = simulate(capability(p, "AW0"), flat(), {**FAST, "jerk_mps3": 0.5, "dx_m": 0.2})
@@ -1041,3 +1057,10 @@ def test_sweep_of_the_mass_raises_the_energy():
     assert len(e) == 3 and e[0] < e[1] < e[2]
     fig = sweep.figure(r, "Mass (%)", 100.0)
     assert fig.axes
+
+
+def test_speed_limit_is_one_continuous_line():
+    """REQ-PERF-093: sections joined by vertical steps, in order."""
+    from simtool.performance.plots import speed_limit_line
+    x, v = speed_limit_line([[300, 600, 40], [0, 300, 60], [600, 900, 80]])
+    assert x.tolist() == [0, 300, 300, 600, 600, 900] and v.tolist() == [60, 60, 40, 40, 80, 80]

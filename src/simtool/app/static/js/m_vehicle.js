@@ -27,10 +27,10 @@ page("veh.masses", {
         const ci = Number(a.split(".")[0]);
         return `<tr class="subtotal"><td colspan="3" class="muted">${esc(info.car_names[ci - 1] || "")} total</td>${L.map((l) => `<td class="num">${fmt(carSum(ci, (x) => (x.mass_t || {})[l]), 2)}</td>`).join("")}<td class="num">${fmt(carSum(ci, (x) => x.rotating_mass_t), 2)}</td><td class="fill"></td></tr>`;
       };
-      $("vmBody").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Masses per car (t)</span>${helpBtn("The total mass of each car for each load case. Typing a total spreads it equally over the axles of that car; the axle table below stays editable and this total follows it.")}</div>
+      $("vmBody").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Masses per car (t)</span><span class="tag" title="Calculated from the masses per axle">calculated</span>${helpBtn("The total mass of each car for each load case, calculated from the masses per axle below (read-only). To change it, edit the axles of the car.")}</div>
         <div class="table-wrap"><table class="table edit"><thead><tr><th>Car</th><th class="num">Axles</th>${L.map((l) => `<th class="num">${esc(l)}</th>`).join("")}<th class="fill"></th></tr></thead><tbody>
           ${info.cars.map((c) => `<tr><td class="nowrap"><b>${esc(c.name)}</b></td><td class="num">${axOfCar(c.index).length}</td>
-            ${L.map((l) => `<td class="num"><input type="text" data-carm="${c.index}|${esc(l)}" value="${Number(carSum(c.index, (x) => (x.mass_t || {})[l]).toFixed(3))}" aria-label="Mass of ${esc(c.name)} in ${esc(l)}" ${axOfCar(c.index).length ? "" : "disabled"}></td>`).join("")}<td class="fill"></td></tr>`).join("")}
+            ${L.map((l) => `<td class="num calc" aria-label="Mass of ${esc(c.name)} in ${esc(l)}">${fmt(carSum(c.index, (x) => (x.mass_t || {})[l]), 2)}</td>`).join("")}<td class="fill"></td></tr>`).join("")}
           <tr class="total"><td colspan="2"><b>Vehicle</b></td>${L.map((l) => `<td class="num"><b>${fmt(tot[l], 2)}</b></td>`).join("")}<td class="fill"></td></tr>
         </tbody></table></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Masses per axle (t)</span><span class="grow"></span>
@@ -61,17 +61,6 @@ page("veh.masses", {
       }));
       body.querySelectorAll("[data-ar]").forEach((inp) => inp.addEventListener("change", () => {
         v.axles[inp.dataset.ar].rotating_mass_t = scalar(inp.value, 0) ?? 0;
-        markDirty("");
-        refresh();
-      }));
-      body.querySelectorAll("[data-carm]").forEach((inp) => inp.addEventListener("change", () => {
-        const [ci, l] = inp.dataset.carm.split("|");
-        const t = Number(inp.value.trim().replace(",", ".")), ax = axOfCar(Number(ci));
-        if (inp.value.trim() === "" || !(t >= 0) || !ax.length) { toast("Type the total mass of the car in tonnes", true); refresh(); return; }
-        histNext(`mass of ${info.car_names[Number(ci) - 1]} in ${l}`);
-        const own = carW(Number(ci)).filter(([a]) => ax.includes(a)), fixed = carW(Number(ci)).filter(([a]) => !ax.includes(a)).reduce((s, [a, w]) => s + w * Number(((v.axles[a] || {}).mass_t || {})[l] || 0), 0);
-        const m = Math.max(0, t - fixed) / own.reduce((s, [, w]) => s + w, 0);
-        for (const a of ax) v.axles[a].mass_t[l] = Math.round(m * 1000) / 1000;
         markDirty("");
         refresh();
       }));

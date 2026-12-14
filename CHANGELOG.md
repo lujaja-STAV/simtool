@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Several components selected at once in the power architecture** (REQ-VEH-093): Ctrl or Shift + click, Shift +
+  drag for a box, Ctrl+A; they move, rotate and are deleted together, and the panel moves them to another car.
+- **Car boxes follow their components** (REQ-VEH-094): a component whose car changes goes into that car's column and
+  the boxes fit their new components; the cars on the right move along.
+- **Several batteries on one ESC** (REQ-VEH-092): each one takes an equal share of the ESC (power and current limit,
+  or resistance of the connection box); the thermal validation of the batteries no longer refuses it.
 - **Driving «All-out, coasting before braking»** (REQ-PERF-091): give only the speed to coast down to (e.g. 70 km/h);
   the vehicle runs all-out and, before each stop or lower limit, cuts the traction where it can coast down to that
   speed, then brakes normally. The case form draws it with the value typed and shows only the fields of the chosen
@@ -41,6 +47,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   those of before.
 
 ### Changed
+- **The catenary current limit applies to traction only** (REQ-PERF-092): the regenerative braking is limited only by
+  the pantographs; the field reads «… in traction» and the report plot shows both limits.
+- **Masses per car are read-only** (REQ-VEH-095): calculated from the masses per axle, marked «calculated».
+- **Speed limit of a route as one continuous line** (REQ-PERF-093).
+- **Sweeps of the running-time supplement or the coasting speed** grey out the cases whose driving does not use them
+  (REQ-PERF-094).
 - **Thermal is now part of Performance** (REQ-GEN-083, REQ-PERF-087…090, REQ-THERM-050): Performance has tabs and
   sub-tabs: Static requirements (Requirements · Effort curves · Stopping distances), Simulations (Routes · Simulation
   cases · Summary · Case analysis · Compare · Report), Sweeps and Thermal (Settings · External profile). The thermal

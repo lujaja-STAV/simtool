@@ -11,7 +11,7 @@ from .static import traction_fraction
 #: settings of the curves, kept in ``project["performance"]["curves"]`` (absent keys take these values)
 DEFAULTS = {"I_catenary_max_A": 0, "aux_P_kW": DEFAULT_CASE["aux_P_kW"], "vehicles": 1, "voltages": "",
             "towed_static_t": 0.0, "towed_dynamic_t": ""}
-LABELS = {"I_catenary_max_A": "Catenary current limit of the train (A)",
+LABELS = {"I_catenary_max_A": "Catenary current limit of the train in traction (A)",
           "aux_P_kW": "Auxiliary power per vehicle (kW)", "vehicles": "Vehicles in multiple traction",
           "voltages": "Line voltages to check (V)",
           "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)"}

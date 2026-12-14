@@ -443,7 +443,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         rep.figure(plots.plot_speed_time([(lab, rp)], ""), f"{lab}: speed against time with the speed limit on {t['name']}")
         rep.figure(plots.plot_efforts(rp, ""), f"{lab}: efforts at the wheel against time (traction, electric and "
                                               "friction brake)")
-        rep.figure(plots.plot_line(rp, "", s.get("I_limit_A")), f"{lab}: catenary power and current")
+        rep.figure(plots.plot_line(rp, "", s.get("I_limit_A"), s.get("I_limit_regen_A")), f"{lab}: catenary power and current")
         if r.get("notes"):
             rep.text(["Notes: " + "; ".join(r["notes"]) + "."])
         if s.get("energy_balance"):                # REQ-PERF-080

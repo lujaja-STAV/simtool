@@ -14,6 +14,18 @@ function swDefaults(p, st) {
   else Object.assign(st, { start: 0, stop: 1, n: 5 });
 }
 
+/* Why a case parameter does nothing in a case (its driving does not use it), or "" (REQ-PERF-094): such a case is
+   greyed out and cannot be chosen for that sweep. */
+const SW_DRIVING_ONLY = { "case:time_supplement_pct": ["supplement", "Running-time supplement"], "case:coast_to_kmh": ["all_out_coast", "All-out, coasting before braking"] };
+function swNotUsed(p, c) {
+  const need = p && SW_DRIVING_ONLY[p.id];
+  if (!need) return "";
+  const drv = c.driving ?? S.lib.case_default.driving;
+  if (drv === need[0]) return "";
+  const lab = ((S.lib.case_choices.driving || []).find(([k]) => k === drv) || [drv, drv])[1];
+  return `Driving «${lab}»: this parameter is only used with «${need[1]}»`;
+}
+
 const SW_COLS = [["time_running_s", "Running time", (v) => v == null ? "—" : clockOf(v)], ["E_line_net_kWh", "Energy (kWh)", (v) => v == null ? "—" : fmt(v, 1)],
   ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)], ["rotor_avg_max_C", "Rotor max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
 function clockOf(s) { s = Math.round(s); return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
@@ -49,7 +61,7 @@ page("perf.sweep", {
           <label class="field col"><span>To</span><input type="text" id="swTo" value="${esc(st.stop)}" data-check="sweep"></label>
           <label class="field col"><span>Values ${helpBtn("How many values between «From» and «To», both included (2 to 15).")}</span><input type="number" id="swN" min="2" max="15" value="${esc(st.n)}"></label>
         </div>
-        <div class="sw-cases"><span class="muted">Cases</span>${cases.map((x) => `<label class="qb-check"><input type="checkbox" data-swcase="${esc(x.id)}" ${ids.includes(x.id) ? "checked" : ""}> ${esc(x.id)}</label>`).join("") || '<span class="muted">No simulation cases yet</span>'}
+        <div class="sw-cases"><span class="muted">Cases</span>${cases.map((x) => { const no = swNotUsed(p, x); return `<label class="qb-check${no ? " off" : ""}" ${no ? `title="${esc(no)}"` : ""}><input type="checkbox" data-swcase="${esc(x.id)}" ${ids.includes(x.id) && !no ? "checked" : ""} ${no ? "disabled" : ""}> ${esc(x.id)}</label>`; }).join("") || '<span class="muted">No simulation cases yet</span>'}
           <span class="grow"></span><label class="qb-check" title="Runs the thermal model of the traction motor after every case (slower): maximum winding and rotor temperatures"><input type="checkbox" id="swTh" ${st.thermal ? "checked" : ""}> Motor temperatures</label>
           <button type="button" class="btn primary" id="swRun" ${cases.length ? "" : "disabled"}>Run the sweep</button></div></div>
       <div id="swOut">${c && c.data ? `${c.stale ? '<div class="banner warn">The data changed since this sweep: run it again to update it.</div>' : ""}
@@ -57,7 +69,7 @@ page("perf.sweep", {
         ${c.data.figure ? `<div class="fig-grid sw-fig">${(FIG_POOL[c.data.figure.id] = c.data.figure, figHtml(c.data.figure))}</div>` : ""}</div>
         <div class="card"><div class="card-head"><span class="card-title">Values</span><span class="muted">the row of the current value is highlighted</span></div>${swTable(c.data)}</div>` : emptyState("No sweep yet", "Choose a parameter, its range and the cases, then «Run the sweep».")}</div>`;
     const keep = () => { st.start = $("swFrom").value; st.stop = $("swTo").value; st.n = Number($("swN").value) || 5; st.thermal = $("swTh").checked;
-      st.ids = [...el.querySelectorAll("[data-swcase]")].filter((x) => x.checked).map((x) => x.dataset.swcase); };
+      st.ids = [...el.querySelectorAll("[data-swcase]")].filter((x) => x.checked && !x.disabled).map((x) => x.dataset.swcase); };
     $("swParam").onchange = (ev) => { keep(); st.param = ev.target.value; swDefaults(ps.find((x) => x.id === st.param), st); refresh(); };
     el.querySelectorAll("#swFrom, #swTo, #swN, #swTh, [data-swcase]").forEach((x) => x.onchange = keep);
     $("swRun").onclick = async () => {

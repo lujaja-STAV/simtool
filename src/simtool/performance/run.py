@@ -70,7 +70,7 @@ CASE_FIELDS = {
     "braking": "Electric brake", "regen_fraction": "Regenerated share of the electric brake (p.u.)",
     "blending": "Brake blending with a motor converter out", "U_traction_V": "Line voltage in traction (V)",
     "U_regen_V": "Line voltage in regenerative braking (V)", "U_rheostatic_V": "Line voltage in rheostatic braking (V)",
-    "I_catenary_max_A": "Catenary current limit of the train (A, 0 = none)",
+    "I_catenary_max_A": "Catenary current limit of the train in traction (A, 0 = none)",
     "vehicles": "Vehicles in multiple traction",
     "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)",
     "I_pantograph_max_A": "Pantograph current limit (A, 0 = from the pantograph)",
@@ -197,7 +197,7 @@ def regen_sink(cap: Capability, c: dict, P_aux, line: bool = True) -> float:
     """Braking power the sources of the condition can take at the DC link (W; REQ-PERF-065): the line (receptive; its
     current limit × voltage in regeneration plus the auxiliaries) and the batteries; never the diesel. ``line=False``:
     inside a section without catenary."""
-    I_lim = _current_limit(cap, c)
+    I_lim = _current_limit(cap, c, regen=True)       # REQ-PERF-092: only the pantographs limit the regeneration
     P_line = ((I_lim * c["U_regen_V"] + P_aux) if I_lim > 0 else math.inf) if cap.line_ok and line else 0.0
     return P_line + cap.P_ess_in
 
@@ -218,12 +218,14 @@ def _no_line_mask(x, gaps) -> np.ndarray:
     return m
 
 
-def _current_limit(cap: Capability, c: dict) -> float:
+def _current_limit(cap: Capability, c: dict, regen: bool = False) -> float:
+    """Line current limit of one vehicle (A, 0 = none). In traction: its pantographs and its share of the catenary
+    current limit of the train. In regeneration (``regen``): only its pantographs (REQ-PERF-092)."""
     lims = []
     I_p = c["I_pantograph_max_A"] or cap.I_pant
     if I_p > 0 and cap.n_pant > 0:
         lims.append(I_p * cap.n_pant)
-    if c["I_catenary_max_A"] > 0:                     # limit of the whole train, shared by its vehicles (REQ-PERF-056)
+    if c["I_catenary_max_A"] > 0 and not regen:                     # limit of the whole train, shared by its vehicles (REQ-PERF-056)
         lims.append(c["I_catenary_max_A"] / max(int(c.get("vehicles") or 1), 1))
     return min(lims) if lims else 0.0
 
@@ -493,7 +495,7 @@ TRAIN_SERIES = ("F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", 
 TRAIN_SUMMARY = ("E_wheel_traction_kWh", "E_regenerated_kWh", "E_rheostatic_kWh", "E_friction_kWh", "E_aux_kWh",
                  "E_line_in_kWh", "E_line_out_kWh", "E_line_net_kWh", "kWh_per_km", "P_line_max_kW", "P_line_min_kW",
                  "E_sources_in_kWh", "E_sources_out_kWh", "P_sources_kW", "P_ess_kW", "P_diesel_kW",
-                 "I_line_max_A", "I_line_min_A", "I_limit_A", "F_rms_kN", "mass_t", "mass_eq_t", "towed_static_t", "towed_dynamic_t",
+                 "I_line_max_A", "I_line_min_A", "I_limit_A", "I_limit_regen_A", "F_rms_kN", "mass_t", "mass_eq_t", "towed_static_t", "towed_dynamic_t",
                  "n_motors_traction", "E_coast_saved_kWh",
                  "n_motors")
 
@@ -741,7 +743,7 @@ def _electrics(cap, c, track, X, V, T, GR, VL, FS, KS, sections):
             "E_sources_in_kWh": E_src_in / 3.6e6, "E_sources_out_kWh": E_src_out / 3.6e6,
             "P_line_max_kW": float(stp["P_line"].max() / 1e3), "P_line_min_kW": float(stp["P_line"].min() / 1e3),
             "I_line_max_A": float(stp["I_line"].max()), "I_line_min_A": float(stp["I_line"].min()),
-            "I_pantograph_max_A": float(I_p.max()), "I_limit_A": I_lim or None,
+            "I_pantograph_max_A": float(I_p.max()), "I_limit_A": I_lim or None, "I_limit_regen_A": _current_limit(cap, c, regen=True) or None,
             "F_rms_kN": float(np.sqrt(np.sum(F_abs ** 2 * dts) / max(T_total, 1e-9)) / 1e3),
             "mass_t": cap.m / 1e3, "mass_eq_t": cap.m_eq / 1e3, "towed_static_t": cap.towed_m / 1e3,
             "towed_dynamic_t": cap.towed_m_eq / 1e3, "n_motors_traction": len(cap.drives_tr),

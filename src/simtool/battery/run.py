@@ -45,9 +45,12 @@ def esc_of(project: dict, node: dict) -> tuple[dict | None, str | None]:
     if len(escs) > 1:
         return None, "Several ESCs are connected to this battery: connect it to one"
     e = escs[0]
-    others = [i for i in links_of(project, e.get("id"), "bat") if i != node.get("id") and by_id.get(i, {}).get("type") == "traction_battery"]
-    if others:
-        return None, "Several batteries on one ESC are not supported yet: use one ESC per battery"
+    others = [by_id[i] for i in dict.fromkeys(links_of(project, e.get("id"), "bat"))
+              if i != node.get("id") and by_id.get(i, {}).get("type") == "traction_battery"]
+    mine = ((node.get("params") or {}).get("model") or {}).get("name")
+    if any(((o.get("params") or {}).get("model") or {}).get("name") not in (None, mine) for o in others):
+        return None, "Batteries of different models on one ESC are not supported: load the same model in all of them"
+    n_on = 1 + len(others)                  # REQ-VEH-092: the batteries of one ESC share it equally
     p = {**{k: None for k in ("P_kW", "efficiency", "I_bat_max_A", "U_bat_min_V", "U_bat_max_V", "I_rated_A")}, "R_mohm": 0, **(e.get("params") or {})}
     kind = p.get("type") or "chopper"
     if kind not in ("chopper", "connection_box"):
@@ -62,15 +65,19 @@ def esc_of(project: dict, node: dict) -> tuple[dict | None, str | None]:
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v < lo:
             raise ValueError(f"{e.get('name') or e.get('id')}: {label} = «{v}» is not valid")
         return float(v)
+    share = lambda x: None if x is None else x / n_on
+    base = {"name": e.get("name") or e.get("id"), "shared_by": n_on}
     if kind == "chopper":
         eta = num("efficiency", "Efficiency", 1e-6, False)
         if eta > 1:
             raise ValueError(f"{e.get('name') or e.get('id')}: Efficiency = «{eta:g}» must be up to 1")
-        return {"type": kind, "name": e.get("name") or e.get("id"), "efficiency": eta, "P_W": num("P_kW", "Rated power", 0, False) * 1e3,
-                "I_bat_max_A": num("I_bat_max_A", "Battery current limit", 0), "U_bat_min_V": num("U_bat_min_V", "Voltage window minimum", 0),
+        return {"type": kind, **base, "efficiency": eta, "P_W": num("P_kW", "Rated power", 0, False) * 1e3 / n_on,
+                "I_bat_max_A": share(num("I_bat_max_A", "Battery current limit", 0)),
+                "U_bat_min_V": num("U_bat_min_V", "Voltage window minimum", 0),
                 "U_bat_max_V": num("U_bat_max_V", "Voltage window maximum", 0)}, None
-    return {"type": kind, "name": e.get("name") or e.get("id"), "R_mohm": num("R_mohm", "Resistance", 0, False) or 0.0,
-            "I_rated_A": num("I_rated_A", "Rated current", 0)}, None
+    # the current of every battery crosses the box: each one sees n times its resistance
+    return {"type": kind, **base, "R_mohm": (num("R_mohm", "Resistance", 0, False) or 0.0) * n_on,
+            "I_rated_A": share(num("I_rated_A", "Rated current", 0))}, None
 
 
 def available_power(project: dict, battery_nodes, charge: bool = False) -> tuple[float, list[dict], list[str]]:
@@ -106,8 +113,14 @@ def available_power(project: dict, battery_nodes, charge: bool = False) -> tuple
 def describe_esc(esc: dict | None) -> str:
     if esc is None:
         return "None: direct connection (no ESC in the diagram)"
+    n = esc.get("shared_by") or 1
     if esc["type"] == "chopper":
+        if n > 1:
+            return (f"{esc['name']}: ESC chopper, {esc['P_W'] * n / 1e3:g} kW shared by {n} batteries "
+                    f"({esc['P_W'] / 1e3:.4g} kW each), efficiency {esc['efficiency'] * 100:g} %")
         return f"{esc['name']}: ESC chopper, {esc['P_W'] / 1e3:g} kW, efficiency {esc['efficiency'] * 100:g} %"
+    if n > 1:
+        return f"{esc['name']}: connection box, {esc['R_mohm'] / n:g} mΩ shared by {n} batteries"
     return f"{esc['name']}: connection box, {esc['R_mohm']:g} mΩ"
 
 

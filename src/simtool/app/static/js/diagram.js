@@ -11,6 +11,7 @@ class Diagram {
     this.onChange = onChange;
     this.onSelect = onSelect;
     this.sel = null;                        // {kind: "node"|"link", id}
+    this.group = new Set();                 // more components selected with it (REQ-VEH-093)
     this.vertical = vertical;               // top to bottom by car (REQ-ARCH-014): inputs on top, outputs below
     this.report = report;                   // rendering for a report (REQ-PERF-030): full texts, boxes grow, no editing
     this.view = { x: -20, y: -40, k: 1 };
@@ -18,12 +19,13 @@ class Diagram {
     host.innerHTML = `<svg class="diagram" tabindex="0" role="application" aria-label="Power architecture editor">
       <defs><pattern id="dgrid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#D7DBE1"/></pattern></defs>
       <rect class="bg" x="-5000" y="-5000" width="10000" height="10000" fill="url(#dgrid)"/>
-      <g class="bands"></g><g class="links"></g><g class="nodes"></g><path class="ghost" d="" fill="none"/></svg>`;
+      <g class="bands"></g><g class="links"></g><g class="nodes"></g><path class="ghost" d="" fill="none"/><rect class="marquee" x="0" y="0" width="0" height="0" visibility="hidden"/></svg>`;
     this.svg = host.querySelector("svg");
     this.gLinks = this.svg.querySelector(".links");
     this.gBands = this.svg.querySelector(".bands");
     this.gNodes = this.svg.querySelector(".nodes");
     this.ghost = this.svg.querySelector(".ghost");
+    this.marquee = this.svg.querySelector(".marquee");
     this._events();
     this.fit();
   }
@@ -165,24 +167,25 @@ class Diagram {
     return (this.model.cars || []).find((c) => cx >= c.x0 && cx < c.x1) || null;
   }
   /* A component dropped or moved into a car column takes that car (REQ-VEH-078). */
-  assignCar(n) {
+  assignCar(n, quiet = false) {
     const col = this.colAt(n);
-    if (!col || this.report) return;
+    if (!col || this.report) return false;
     const t = this.types[n.type] || { params: [] };
     const carName = col.car ? col.name || "Car " + col.car : "No car";
     const p = (t.params || []).find((q) => q.kind === "car");
     if (p) {
       const now = Number((n.params || {})[p.key]) || 0, want = col.car || 0;
-      if (now === want) return;
+      if (now === want) return false;
       (n.params || (n.params = {}))[p.key] = want || "";
-      toast(want ? `${n.name} assigned to ${carName}` : `${n.name} left without a car`, "info", 2500);
-      return;
+      if (!quiet) toast(want ? `${n.name} assigned to ${carName}` : `${n.name} left without a car`, "info", 2500);
+      return carName;
     }
     const ref = (t.params || []).find((q) => q.kind === "axle" || q.kind === "bogie");
     if (ref && col.car) {
       const v = String((n.params || {})[ref.key] || ""), c = Number(v.split(".")[0]) || 0;
       if (c && c !== col.car) toast(`${n.name} takes its car from its ${ref.kind} (${v}): change the ${ref.kind} in its form to move it to ${carName}`, "warn", 6000);
     }
+    return false;
   }
   /* Resize a car column (REQ-VEH-077): the cars on its right move with their components. */
   resizeCar(d, x) {
@@ -212,11 +215,13 @@ class Diagram {
   }
   deleteSelection() {
     if (!this.sel) return;
-    this.label(this.sel.kind === "node" ? `delete ${(this.node(this.sel.id) || {}).name || "component"}` : "delete a link");
+    const ids = this.sel.kind === "node" ? this.picked() : new Set();
+    this.label(ids.size > 1 ? `delete ${ids.size} components` : this.sel.kind === "node" ? `delete ${(this.node(this.sel.id) || {}).name || "component"}` : "delete a link");
     if (this.sel.kind === "node") {
-      const id = this.sel.id;
-      this.model.nodes = this.model.nodes.filter((n) => n.id !== id);
-      this.model.links = this.model.links.filter((l) => l.from.node !== id && l.to.node !== id);
+      const touched = new Set([...ids].map((id) => this.colIndex(this.node(id))));
+      this.model.nodes = this.model.nodes.filter((n) => !ids.has(n.id));
+      this.model.links = this.model.links.filter((l) => !ids.has(l.from.node) && !ids.has(l.to.node));
+      this.fitCars(touched);
     } else {
       this.model.links = this.model.links.filter((l) => l.id !== this.sel.id);
     }
@@ -226,15 +231,98 @@ class Diagram {
   /* Rotate the selected component 90° clockwise (REQ-VEH-059): «Rotate 90°» in its form, or the key R. */
   rotateSelection(step = 90) {
     if (!this.vertical || !this.sel || this.sel.kind !== "node") return;
-    const n = this.node(this.sel.id);
-    if (!n) return;
-    const r = (this.rot(n) + step + 360) % 360;
-    if (r) n.rotation = r; else delete n.rotation;
-    this.label(`rotate ${n.name}`);
+    const ns = [...this.picked()].map((id) => this.node(id)).filter(Boolean);
+    if (!ns.length) return;
+    for (const n of ns) {
+      const r = (this.rot(n) + step + 360) % 360;
+      if (r) n.rotation = r; else delete n.rotation;
+    }
+    this.label(ns.length > 1 ? `rotate ${ns.length} components` : `rotate ${ns[0].name}`);
     this.changed();
   }
-  select(sel) { this.sel = sel; this.render(); this.onSelect(sel); }
-  changed() { this.render(); this.onChange(); }
+  select(sel) { this.sel = sel; this.group = new Set(); this.render(); this.onSelect(sel); }
+  /* Several components selected (REQ-VEH-093): Ctrl or Shift + click adds or removes one, Shift + drag on the
+     background draws a box, Ctrl+A takes them all; they move, rotate and are deleted together. */
+  picked() {
+    const s = new Set(this.group);
+    if (this.sel && this.sel.kind === "node") s.add(this.sel.id);
+    return s;
+  }
+  isPicked(id) { return this.group.has(id) || !!(this.sel && this.sel.kind === "node" && this.sel.id === id); }
+  selectMany(ids) {
+    ids = [...new Set(ids)].filter((id) => this.node(id));
+    this.group = new Set(ids);
+    this.sel = ids.length ? { kind: "node", id: ids[ids.length - 1] } : null;
+    this.render();
+    this.onSelect(this.sel);
+  }
+  togglePick(id) {
+    const s = this.picked();
+    if (s.has(id)) s.delete(id); else s.add(id);
+    const ids = [...s];
+    if (s.has(id)) { ids.splice(ids.indexOf(id), 1); ids.push(id); }       // the one clicked is the main one
+    this.selectMany(ids);
+  }
+  changed() { this.fitCars(); this.render(); this.onChange(); }
+
+  /* ------------------------------------------------------------ car boxes follow their components (REQ-VEH-094) */
+  /* Car of a component from its own data: its car, or the car of its axle or bogie; null when its data say nothing
+     (it then belongs to the column where it is drawn). */
+  carOf(n) {
+    const t = this.types[n.type] || { params: [] }, p = n.params || {};
+    const c = (t.params || []).find((q) => q.kind === "car");
+    if (c) return Number(p[c.key]) || null;
+    const ref = (t.params || []).find((q) => q.kind === "axle" || q.kind === "bogie");
+    return ref ? Number(String(p[ref.key] || "").split(".")[0]) || null : null;
+  }
+  /* Column a component is drawn in (-1: none). */
+  colIndex(n) { const c = n && this.colAt(n); return c ? this.model.cars.indexOf(c) : -1; }
+  /* Column a component belongs to: that of its car, else where it is drawn. */
+  colOwn(n) {
+    const cols = this.model.cars || [], c = this.carOf(n);
+    const k = c ? cols.findIndex((o) => o.car === c) : -1;
+    return k >= 0 ? k : this.colIndex(n);
+  }
+  /* A component whose car changed goes into the column of that car (first free place at its height); a column that
+     gained or lost components (``touched``, or found here) is fitted to them, and a column whose components stick out
+     grows; the columns on its right move with their components. The other columns keep their width. */
+  fitCars(touched = new Set()) {
+    const cols = this.vertical && !this.report ? this.model.cars || [] : [];
+    if (!cols.length) return;
+    const PAD = 28, GAP = 28, STEP = this.W + 28;
+    touched = new Set([...touched].filter((k) => k >= 0));
+    const members = cols.map(() => []);
+    const moving = [];
+    for (const n of this.model.nodes) {
+      const k = this.colOwn(n), at = this.colIndex(n);
+      if (k < 0) continue;
+      members[k].push(n);
+      if (at !== k) { moving.push(n); touched.add(k); if (at >= 0) touched.add(at); }
+    }
+    for (const n of moving) {                      // into the column of its new car
+      const k = this.colOwn(n), c = cols[k];
+      const others = members[k].filter((m) => m !== n && !moving.includes(m) || m._placed);
+      const clash = (x) => others.some((m) => Math.abs(m.x - x) < this.W + 8 && Math.abs(m.y - n.y) < Math.max(this.hOf(m), this.hOf(n)) + 8);
+      let x = c.x0 + PAD;
+      for (let i = 0; i < 60 && clash(x); i++) x += STEP;
+      n.x = Math.round(x);
+      n._placed = true;
+    }
+    moving.forEach((n) => delete n._placed);
+    let cursor = cols[0].x0;
+    cols.forEach((c, k) => {
+      const ms = members[k];
+      const r0 = ms.length ? Math.min(...ms.map((m) => m.x)) - PAD : c.x0;
+      const r1 = ms.length ? Math.max(...ms.map((m) => m.x + this.W)) + PAD : c.x0 + this.W + 2 * PAD;
+      const tight = touched.has(k) || r0 < c.x0 - 0.5 || r1 > c.x1 + 0.5;
+      const from = tight ? r0 : c.x0, width = tight ? r1 - r0 : c.x1 - c.x0;
+      const dx = Math.round(cursor - from);
+      if (dx) for (const m of ms) m.x += dx;
+      c.x0 = cursor;
+      c.x1 = cursor + width;
+      cursor = c.x1 + GAP;
+    });
+  }
   /* What the next change is, for «Undo» and «Redo» (REQ-GEN-047). */
   label(text) { if (typeof histNext === "function") histNext(text); }
 
@@ -271,7 +359,7 @@ class Diagram {
     } else this.gBands.innerHTML = this.vertical ? this.bogieBoxes() : "";
     this.gNodes.innerHTML = this.model.nodes.map((n) => {
       const t = this.types[n.type] || { label: n.type, color: "#6B7280", ports: [], params: [] };
-      const sel = !this.report && this.sel && this.sel.kind === "node" && this.sel.id === n.id;
+      const sel = !this.report && this.isPicked(n.id);
       const tx2 = this.texts(n), nh = this.hOf(n);
       const ports = t.ports.map((p) => {
         const pp = this.portPos(n, p.id);
@@ -432,11 +520,20 @@ class Diagram {
         this.ghost.setAttribute("d", this.curve(a, { x: p.x, y: p.y }));
       } else if (nodeEl) {
         const n = this.node(nodeEl.dataset.node);
-        drag = { kind: "move", n, dx: p.x - n.x, dy: p.y - n.y, moved: false };
-        if (!(this.sel && this.sel.id === n.id)) this.select({ kind: "node", id: n.id });
+        if (!this.report && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) { this.togglePick(n.id); return; }   // REQ-VEH-093
+        if (!this.isPicked(n.id)) this.select({ kind: "node", id: n.id });
+        else if (this.sel.id !== n.id) { this.sel = { kind: "node", id: n.id }; this.onSelect(this.sel); }
+        const ns = [...this.picked()].map((id) => this.node(id)).filter(Boolean);
+        drag = { kind: "move", n, dx: p.x - n.x, dy: p.y - n.y, moved: false, x0: n.x, y0: n.y,
+          all: ns.map((m) => [m, m.x, m.y]), cols: new Set(ns.map((m) => this.colIndex(m))) };
       } else if (linkEl) {
         this.select({ kind: "link", id: linkEl.dataset.link });
         return;
+      } else if (!this.report && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {      // REQ-VEH-093: select with a box
+        drag = { kind: "box", x: p.x, y: p.y, keep: [...this.picked()] };
+        this.marquee.setAttribute("visibility", "visible");
+        this.marquee.setAttribute("x", p.x); this.marquee.setAttribute("y", p.y);
+        this.marquee.setAttribute("width", 0); this.marquee.setAttribute("height", 0);
       } else {
         drag = { kind: "pan", sx: ev.clientX, sy: ev.clientY, vx: this.view.x, vy: this.view.y, moved: false };
       }
@@ -447,10 +544,15 @@ class Diagram {
       const p = this.pt(ev);
       if (drag.kind === "carw") { this.resizeCar(drag, p.x); return; }
       if (drag.kind === "move") {
-        drag.n.x = Math.round((p.x - drag.dx) / 20) * 20;
-        drag.n.y = Math.round((p.y - drag.dy) / 20) * 20;
+        const ddx = Math.round((p.x - drag.dx) / 20) * 20 - drag.x0, ddy = Math.round((p.y - drag.dy) / 20) * 20 - drag.y0;
+        for (const [m, x, y] of drag.all) { m.x = x + ddx; m.y = y + ddy; }
         drag.moved = true;
         this.render();
+      } else if (drag.kind === "box") {
+        const [x0, x1] = [Math.min(drag.x, p.x), Math.max(drag.x, p.x)], [y0, y1] = [Math.min(drag.y, p.y), Math.max(drag.y, p.y)];
+        Object.assign(drag, { x0, x1, y0, y1 });
+        this.marquee.setAttribute("x", x0); this.marquee.setAttribute("y", y0);
+        this.marquee.setAttribute("width", x1 - x0); this.marquee.setAttribute("height", y1 - y0);
       } else if (drag.kind === "wire") {
         this.ghost.setAttribute("d", this.curve(drag.a, { x: p.x, y: p.y }));
       } else {
@@ -465,7 +567,20 @@ class Diagram {
       const d = drag;
       drag = null;
       this.ghost.setAttribute("d", "");
-      if (d.kind === "move" && d.moved) { this.label(`move ${d.n.name}`); this.assignCar(d.n); this.render(); this.onChange(); }
+      if (d.kind === "move" && d.moved) {
+        this.label(d.all.length > 1 ? `move ${d.all.length} components` : `move ${d.n.name}`);
+        const many = d.all.length > 1, to = new Set();
+        for (const [m] of d.all) { const c = this.assignCar(m, many); if (c) to.add(c); d.cols.add(this.colIndex(m)); }
+        if (many && to.size) toast(`Components assigned to ${[...to].join(", ")}`, "info", 2500);
+        this.fitCars(d.cols);                                            // REQ-VEH-094
+        this.render(); this.onChange();
+      }
+      if (d.kind === "box") {
+        this.marquee.setAttribute("visibility", "hidden");
+        if (d.x1 === undefined) return;
+        const inside = this.model.nodes.filter((n) => n.x < d.x1 && n.x + this.W > d.x0 && n.y < d.y1 && n.y + this.hOf(n) > d.y0).map((n) => n.id);
+        this.selectMany([...d.keep, ...inside]);
+      }
       if (d.kind === "carw" && d.moved) { this.label(`resize ${this.model.cars[d.i].name || "car"}`); this.onChange(); }
       if (d.kind === "pan" && !d.moved) this.select(null);
       if (d.kind === "wire") {
@@ -485,6 +600,8 @@ class Diagram {
     svg.addEventListener("wheel", (ev) => { ev.preventDefault(); this.zoom(ev.deltaY < 0 ? 1.12 : 1 / 1.12, ev.clientX, ev.clientY); }, { passive: false });
     svg.addEventListener("keydown", (ev) => {
       if ((ev.key === "Delete" || ev.key === "Backspace") && this.sel) { ev.preventDefault(); this.deleteSelection(); }
+      if (ev.key === "Escape" && this.sel) { ev.preventDefault(); this.select(null); }
+      if ((ev.key === "a" || ev.key === "A") && (ev.ctrlKey || ev.metaKey) && !this.report) { ev.preventDefault(); this.selectMany(this.model.nodes.map((n) => n.id)); }
       if ((ev.key === "r" || ev.key === "R") && !ev.ctrlKey && !ev.metaKey && !ev.altKey && this.sel && this.sel.kind === "node" && !this.report) {
         ev.preventDefault(); this.rotateSelection(ev.shiftKey ? -90 : 90);
       }
