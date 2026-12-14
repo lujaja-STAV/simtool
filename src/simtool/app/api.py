@@ -354,6 +354,8 @@ def _perf_key(project: dict) -> str:
     import hashlib
     import json
     sub = {k: project.get(k) for k in ("vehicle", "architecture", "performance")}
+    if isinstance(sub.get("performance"), dict):        # REQ-PERF-095: pasted cycles are not an input of the runs
+        sub["performance"] = {k: v for k, v in sub["performance"].items() if k != "external_cycles"}
     return hashlib.sha1(json.dumps(sub, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -414,6 +416,37 @@ def perf_case(project: dict, case_id: str) -> dict:
     if "error" in r:
         raise UserError(f"{case_id}: {r['error']}")
     return {"focus": case_id, "detail": _case_detail(r)}
+
+
+def perf_external_read(text: str, kind: str | None = None, roles: list | None = None, units: dict | None = None) -> dict:
+    """Columns pasted from Excel (REQ-PERF-095): what each column is, its unit and the cycle in base units."""
+    from ..performance import external
+    try:
+        return external.read(text, kind, roles, units)
+    except ValueError as exc:
+        raise UserError(str(exc)) from None
+
+
+def perf_external_compare(project: dict, cycle: dict) -> dict:
+    """A pasted cycle against the run of its SimTool case (REQ-PERF-095); the case is taken from the last run, or
+    simulated on its own if the data changed."""
+    from ..performance import external
+    case_id = (cycle or {}).get("case") or ""
+    res = _PERF_LAST["res"] if _PERF_LAST["key"] == _perf_key(project) else []
+    r = next((x for x in res if x["case"].get("id") == case_id), None)
+    if r is None:
+        got = batch.run_cases(project, [case_id]) if case_id else []
+        if not got:
+            raise UserError(f"Case {case_id or '(none)'} not found: choose the SimTool case to compare with")
+        r = got[0]
+    if "error" in r:
+        raise UserError(f"{case_id}: {r['error']}")
+    try:
+        out = external.compare(r, cycle)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise UserError(str(exc)) from None
+    out["case"] = {"id": case_id, "name": r["case"].get("name") or ""}
+    return out
 
 
 def _case_detail(r) -> dict:

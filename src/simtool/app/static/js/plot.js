@@ -41,7 +41,7 @@ function extent(arrs, from = null, to = null, xs = null) {
   return lo === Infinity ? [0, 1] : [lo, hi];
 }
 
-/* spec: {id, series: [{name, x, y, color?, dash?, width?}], xlabel, ylabel, height?, zeroY?} */
+/* spec: {id, series: [{name, x, y, color?, dash?, width?, dots?}], xlabel, ylabel, height?, zeroY?} (dots: scatter) */
 function iplotHtml(spec) {
   IP[spec.id] = { spec, view: null };
   return `<div class="iplot" id="ip_${esc(spec.id)}"><div class="iplot-bar"><span class="muted small">Drag to zoom · Shift+drag to pan · wheel zooms X · double click resets</span>
@@ -75,6 +75,20 @@ function iplotSvg(id, W, H, forExport = false) {
   g += `<clipPath id="cp_${id}"><rect x="${L}" y="${T}" width="${pw}" height="${ph}"/></clipPath><g clip-path="url(#cp_${id})" fill="none" stroke-linejoin="round">`;
   spec.series.forEach((s, k) => {
     const col = s.color || pal[k % pal.length];
+    if (s.dots) {                                    // scatter: one small square per pixel with a point (REQ-PERF-095)
+      const seen = new Set();
+      let d = "";
+      for (let i = 0; i < s.x.length; i++) {
+        const xv = s.x[i], yv = s.y[i];
+        if (xv == null || yv == null || !Number.isFinite(xv) || !Number.isFinite(yv) || xv < v.x0 || xv > v.x1 || yv < v.y0 || yv > v.y1) continue;
+        const px = Math.round(sx(xv)), py = Math.round(sy(yv)), key = px * 10000 + py;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        d += `M${px - 1.2},${py - 1.2}h2.4v2.4h-2.4z`;
+      }
+      g += `<path d="${d}" fill="${col}" fill-opacity="0.75" stroke="none"/>`;
+      return;
+    }
     // thin to about two points per pixel column (min and max of each column keep the peaks)
     let d = "", lastCol = null, mn = null, mx = null, pen = false;
     const flush = () => { if (lastCol == null) return; d += `${pen ? "L" : "M"}${lastCol},${mn.toFixed(1)}L${lastCol},${mx.toFixed(1)}`; pen = true; };

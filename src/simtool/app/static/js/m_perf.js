@@ -611,7 +611,7 @@ function perfCaseSelHtml(r) {
 
 page("perf.compare", {
   render(el) {
-    el.innerHTML = pageHead("Compare", "Cases side by side, or the results now against a stored revision (REQ-PERF-071)") + '<div id="prCmp"></div>';
+    el.innerHTML = pageHead("Compare", "Cases side by side, the results now against a stored revision, or a cycle of another software pasted from Excel") + '<div id="prCmp"></div>';
     if (!S.ui.cmp) perfCompareInit();
     perfCompareDraw();
   },
@@ -1048,10 +1048,11 @@ function perfCompareDraw() {
   const ok = c ? c.data.cases.filter((x) => !x.error) : [];
   const revs = (S.project.performance.revisions || []);
   const head = `<div class="card-head"><span class="card-title">Compare</span>
-      <div class="seg" role="tablist"><button type="button" role="tab" data-cmpmode="cases" class="${u.mode === "cases" ? "on" : ""}">Cases</button><button type="button" role="tab" data-cmpmode="rev" class="${u.mode === "rev" ? "on" : ""}">With a revision</button></div>
+      <div class="seg" role="tablist"><button type="button" role="tab" data-cmpmode="cases" class="${u.mode === "cases" ? "on" : ""}">Cases</button><button type="button" role="tab" data-cmpmode="rev" class="${u.mode === "rev" ? "on" : ""}">With a revision</button><button type="button" role="tab" data-cmpmode="ext" class="${u.mode === "ext" ? "on" : ""}" title="Paste (Ctrl+V) the columns of a motor cycle or vehicle cycle of another software and plot it on top of a case (REQ-PERF-095)">With another software</button></div>
       <span class="grow"></span></div>`;
   let body;
-  if (u.mode === "cases") {
+  if (u.mode === "ext") body = '<div id="extBox"></div>';
+  else if (u.mode === "cases") {
     if (!c) body = `<p class="empty">Run the cases first. <button type="button" class="btn small primary" data-cmprun>Run all cases</button></p>`;
     else {
       const chips = ok.map((x) => { const i = u.ids.indexOf(x.id); return `<label class="chip-check${i >= 0 ? " on" : ""}"><input type="checkbox" data-cmpi="${esc(x.id)}" ${i >= 0 ? "checked" : ""}>${i >= 0 ? `<i class="cmp-sw" style="background:${plotSeries()[i % plotSeries().length]}"></i>` : ""}${esc(x.id)} · ${esc(x.name || "")}</label>`; }).join("");
@@ -1094,6 +1095,7 @@ function perfCompareDraw() {
     if (r) { u.revRes = r; perfCompareDraw(); }
   };
   if (u.mode === "cases" && $("cmpPlots")) perfComparePlots();
+  if (u.mode === "ext") extDraw();                    // REQ-PERF-095
 }
 
 async function perfComparePlots() {

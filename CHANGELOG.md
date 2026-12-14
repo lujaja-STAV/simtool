@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Compare with another software by pasting columns** (REQ-PERF-095): Simulations › Compare › «With another
+  software»: copy in Excel the columns of a motor cycle (time · rpm · torque) or a vehicle-level cycle (time · km/h ·
+  effort) and press Ctrl+V; headers, units and decimal comma are recognised and can be changed. A motor cycle is turned
+  into vehicle speed and effort with the gear ratio, gear efficiency, wheel diameter and motors of the other software.
+  Plotted on top of a SimTool case with a table of key figures and differences; the cycles are kept in the project.
 - **Several components selected at once in the power architecture** (REQ-VEH-093): Ctrl or Shift + click, Shift +
   drag for a box, Ctrl+A; they move, rotate and are deleted together, and the panel moves them to another car.
 - **Car boxes follow their components** (REQ-VEH-094): a component whose car changes goes into that car's column and

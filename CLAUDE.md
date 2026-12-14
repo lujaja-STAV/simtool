@@ -115,6 +115,8 @@ planning each version), `docs/PLATFORM.md`
 - Daily-use tools: `copyTable`/`copyImage` (REQ-GEN-059), `pageState`/`stateDot` with `CALC_PAGES` (REQ-GEN-060; add new
   calculation pages there), `js/drop.js` (REQ-GEN-061; a dropped file answers the next `pickFile()` through `PICK_DROPPED`),
   `pdfViewer()` (REQ-PERF-069, `PdfReport(draft=True)`), compare in `m_perf.js` (REQ-PERF-071, `/api/perf/compare_revision`).
+  Compare with another software (REQ-PERF-095): `performance/external.py` (`read` = paste parsing and column guess, `compare`)
+  and `js/m_external.js` (paste handler, `project.performance.external_cycles`, not part of `_perf_key`); `iplot` series take `dots: true` for scatter.
 - Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
   `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
 - `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `window_frame.py` (title bar in the theme colour,

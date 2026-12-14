@@ -2026,3 +2026,35 @@ td.center { text-align: center; }
 html[data-theme="dark"] .wl-hero img.wl-photo, html[data-theme="dark"] .wl-hero .wl-logo img { filter: none; }
 html[data-theme="dark"] .wl-hero img.wl-train { filter: drop-shadow(0 28px 28px rgba(0, 0, 0, .35)); }
 .welcome-recent .recent button.has-thumb > span { align-self: stretch; text-align: left; }
+
+/* ================================================================ compare with another software (REQ-PERF-095) */
+.ext-drop { position: relative; display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 2px dashed #B8C2CF; border-radius: 10px; background: var(--primary-soft, #EEF3FA); cursor: pointer; outline: none; transition: border-color .15s, background .15s; }
+.ext-drop:hover, .ext-drop:focus { border-color: var(--primary); }
+.ext-drop:focus .ext-drop-t::after { content: " · ready"; color: var(--primary); font-weight: 500; font-size: 12px; }
+.ext-drop.small { padding: 10px 14px; align-items: center; }
+.ext-drop.small .ext-drop-ic svg { width: 20px; height: 20px; }
+.ext-drop-ic { color: var(--primary); flex: none; }
+.ext-drop-t { font-size: 15px; font-weight: 600; color: var(--ink, #161B22); }
+.ext-drop.small .ext-drop-t { font-size: 13px; font-weight: 500; }
+.ext-drop-s { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+.ext-drop kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border: 1px solid #C9CFD8; border-bottom-width: 2px; border-radius: 4px; background: var(--surface, #fff); }
+.ext-sample { margin-top: 10px; }
+.ext-sample table { border-collapse: collapse; font-family: var(--mono); font-size: 11px; background: var(--surface, #fff); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.ext-sample th, .ext-sample td { border: 1px solid #D7DBE1; padding: 2px 10px; text-align: right; }
+.ext-sample th { background: #F1F3F6; font-weight: 600; color: var(--ink-2); }
+.ext-ta { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; resize: none; border: 0; padding: 0; }
+.ext-read { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.ext-kind { align-items: center; gap: 12px; flex-wrap: wrap; }
+.ext-cols th { vertical-align: top; min-width: 150px; }
+.ext-cols th select { display: block; width: 100%; margin-top: 4px; font-size: 12px; }
+.ext-col-h { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.ext-range td { border-top: 1px dashed #D7DBE1; }
+.form.four-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; padding: 0; }
+.form.four-col .field, .ext-form .field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.form.four-col .field > span, .ext-form .field > span { font-size: 12px; color: var(--muted); }
+.ext-form { padding: 4px 0; }
+.ext-head { border-bottom: 1px solid var(--line-soft, #EEF0F3); }
+.ext-params { background: #FAFBFC; border-bottom: 1px solid var(--line-soft, #EEF0F3); }
+.ext-list .chips-check { align-items: center; }
+.ext-list button.chip-check { font-family: inherit; }
+.cmp-d.ext-big { color: var(--warn-ink, #8A5A00); font-weight: 600; }

@@ -61,6 +61,8 @@ JSON_ROUTES = {
                                                 b.get("ids"), b.get("thermal")),
     "/api/perf/run": lambda b: api.perf_run(b["project"], b.get("ids"), b.get("focus"), bool(b.get("fresh"))),
     "/api/perf/case": lambda b: api.perf_case(b["project"], b.get("id", "")),
+    "/api/perf/external_read": lambda b: api.perf_external_read(b.get("text", ""), b.get("kind"), b.get("roles"), b.get("units")),
+    "/api/perf/external_compare": lambda b: api.perf_external_compare(b["project"], b.get("cycle") or {}),
     "/api/harm/run": lambda b: api.harm_run(b["project"]),
     "/api/harm/vehicle": lambda b: api.harm_vehicle(b["project"], b.get("name", ""), b.get("quantity", "impedance"), b.get("scale", "linear")),
     "/api/harm/vehicle_input": lambda b: api.harm_vehicle_input(b["project"]),

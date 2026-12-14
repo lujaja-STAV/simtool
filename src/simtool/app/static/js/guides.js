@@ -169,6 +169,7 @@ const GUIDES = {
     intro: "Compare (Simulations › Compare): cases side by side, or the results now against a stored revision.",
     steps: [
       ["Compare", "«Cases»: two to four cases side by side (key results with the difference to the first one) and their speed, effort, line power and energy on the same axes. «With a revision»: the key results now against a stored revision and what changed in the data, to compare variants of the vehicle."],
+      ["With another software", "Copy in Excel the columns of a cycle of another software and press Ctrl+V on the page: a motor cycle (time · motor speed · torque per motor) or a vehicle-level cycle (time · speed · tractive effort). Headers are optional and a decimal comma is fine; the tool proposes what each column is and its unit, and you can change them. For a motor cycle give the gear ratio, gear efficiency, wheel diameter and motors the other software used (empty = those of the SimTool vehicle): its vehicle speed and effort are worked out from them. The cycle is plotted on top of the SimTool case you choose (speed, effort of the motors at the wheel, effort against speed, and motor speed and torque for a motor cycle), with a table of key figures and their difference; a time shift aligns the starts. The cycles are kept in the project."],
     ],
     needs: "run the cases",
     produces: "differences between cases or revisions",
