@@ -6,6 +6,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Driving «All-out with coasting»** (REQ-PERF-091): full effort up to «Coast from (km/h)», then coasting with no
+  traction down to «Accelerate again at (km/h)», then full effort again, instead of holding the speed; limits and stops
+  as in all-out. The case form draws the band with the values typed and shows only the fields of the chosen driving;
+  Case analysis and the PDF give the distance coasted, the extra time and the energy saved against all-out; «Coast from»
+  can be swept.
 - **A welcome screen with life** (REQ-GEN-082): the welcome images fill a band across the whole width, blended into
   the primary colour and slowly drifting (several images take turns); without images the band shows the 3D train of
   the last project. The three actions are cards with icons over the band and the recent projects are cards with their

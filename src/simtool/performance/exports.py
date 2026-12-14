@@ -193,6 +193,7 @@ def results_excel(project: dict, results: list[dict], revision: str | None = Non
     for r in ok:
         c = cases.get(r["case"]["id"], {})
         opts = "; ".join(f"{CASE_FIELDS[k]}: {c[k]}" for k in ("power_source", "energy_strategy", "driving", "scheduled_strategy",
+                                                                 *(("coast_on_kmh", "coast_off_kmh") if c.get("driving") == "all_out_coast" else ()),
                                                                  "braking", "stop_traffic_lights", "stop_crossings")
                          if k in c and c[k] not in ("", None))
         if c.get("towed_static_t"):                                                    # REQ-PERF-064

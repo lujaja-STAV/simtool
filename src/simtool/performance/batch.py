@@ -255,7 +255,9 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
                 r["case"].get("power_source_label") or "", str(r["case"].get("vehicles") or 1),
                 ch("driving", cset.get(r["case"]["id"], {}).get("driving", "")) + (
                     f" ({ch('scheduled_strategy', cset[r['case']['id']].get('scheduled_strategy'))})"
-                    if cset.get(r["case"]["id"], {}).get("driving") == "scheduled" else ""),
+                    if cset.get(r["case"]["id"], {}).get("driving") == "scheduled" else
+                    f" ({cset[r['case']['id']]['coast_on_kmh']:g} → {cset[r['case']['id']]['coast_off_kmh']:g} km/h)"
+                    if cset.get(r["case"]["id"], {}).get("driving") == "all_out_coast" else ""),      # REQ-PERF-091
                 ch("braking", cset.get(r["case"]["id"], {}).get("braking", ""))] for r in ok],
               "Cases in this report")
     notes = [[c.get("id"), str(c.get("notes")).strip()] for c in (project.get("performance") or {}).get("cases") or []
@@ -376,7 +378,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     # 6 ------------------------------------------------------------------ simulation overview
     rep.section("Simulation overview")
     rep.text(["Settings of every simulation case, one column per case. The units are given with each setting."])
-    keys = ["track", "load", "mode", "power_source", "energy_strategy", "no_catenary_km", "line_voltage_km", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "braking",
+    keys = ["track", "load", "mode", "power_source", "energy_strategy", "no_catenary_km", "line_voltage_km", "vehicles", "towed_static_t", "towed_dynamic_t", "adhesion_traction", "adhesion_brake", "driving", "scheduled_strategy", "coast_on_kmh", "coast_off_kmh", "braking",
             "regen_fraction", "blending", "U_traction_V", "U_regen_V", "U_rheostatic_V", "I_catenary_max_A",
             "I_pantograph_max_A", "a_max_mps2", "decel_mps2", "jerk_mps3", "aux_mode", "aux_P_kW", "aux_k", "dx_m",
             "stop_traffic_lights", "stop_crossings"]
@@ -431,7 +433,11 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
              f"{s.get('E_sources_in_kWh', 0):.1f} / {s.get('E_sources_out_kWh', 0):.1f} kWh"]]
             + ([["Power the sources can give at the DC link", f"{s['P_sources_kW']:.0f} kW"]] if s.get("P_sources_kW") is not None else [])
             + ([["Sections without catenary", ", ".join(f"{a / 1e3:.2f}–{b / 1e3:.2f} km" for a, b in r["no_catenary_m"])]]
-               if r.get("no_catenary_m") else []),
+               if r.get("no_catenary_m") else [])
+            + ([["All-out with coasting", f"coasts from {s['coast_on_kmh']:g} km/h down to {s['coast_off_kmh']:g} km/h; "
+                 f"{100 * s['coast_share']:.0f} % of the distance coasted; running time {s['time_running_s'] - s['time_all_out_s']:+.0f} s "
+                 f"and about {s['E_coast_saved_kWh']:.1f} kWh saved against all-out"]]
+               if s.get("coast_on_kmh") is not None else []),                                   # REQ-PERF-091
             f"Key results of {r['case']['id']}")
         rp = thin_for_plot(r)                      # one point per second, peaks kept (REQ-PERF-058)
         rep.figure(plots.plot_speed_time([(lab, rp)], ""), f"{lab}: speed against time with the speed limit on {t['name']}")

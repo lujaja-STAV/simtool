@@ -275,6 +275,22 @@ svg.train { width: 100%; height: auto; max-height: 210px; display: block; margin
 .chip-check.on { border-color: var(--primary); background: #E8F0FD; color: #0F4FB5; }
 .case-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 18px; padding: 4px 14px 10px; }
 .case-groups fieldset .field span { font-size: 12px; }
+/* all-out with coasting: sketch of the band (REQ-PERF-091) */
+.coast-sketch { grid-column: 1 / -1; margin: 6px 0 2px; }
+.coast-sketch svg { display: block; max-width: 100%; height: auto; }
+.coast-sketch text { font-size: 10px; fill: var(--muted); }
+.coast-sketch .cb-ref { stroke: var(--line); stroke-dasharray: 3 3; }
+.coast-sketch .cb-axis { stroke: var(--muted); }
+.coast-sketch line.cb-trac, .coast-sketch line.cb-coast, .coast-sketch line.cb-brake { stroke-width: 2.2; stroke-linecap: round; }
+.cb-trac { stroke: var(--primary); background: var(--primary); }
+.cb-coast { stroke: var(--ok); background: var(--ok); }
+.cb-brake { stroke: var(--bad); background: var(--bad); }
+.coast-sketch .hint { margin: 4px 0 0; }
+.cb-key { display: block; margin-top: 3px; font-size: 11px; }
+.cb-key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 8px; }
+.cb-key i:first-child { margin-left: 0; }
+.coast-note { grid-column: 1 / -1; font-size: 12px; margin: 6px 0; }
+.warn-text { color: var(--warn-ink, #6B4700); }
 tr.total td { border-top: 2px solid #D7DBE1; }
 tr.sel td { background: #EEF4FE; }
 .label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin: 6px 0 4px; }

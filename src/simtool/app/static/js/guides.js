@@ -125,6 +125,7 @@ const GUIDES = {
     intro: "A simulation case combines a route, a load, a mode and the driving settings (all-out or scheduled).",
     steps: [
       ["Energy-efficient driving", "Driving «Running-time supplement»: the case takes the all-out time plus the supplement (%, UIC 451-1, typical 3–7 %) and spends it where it saves most energy: per section a cruising speed and a coasting point. Scheduled strategy «Energy-optimal» meets the timetable in the same way. In the results, «Energy against supplement…» opens a sweep of the supplement."],
+      ["All-out with coasting", "Driving «All-out with coasting»: full effort up to «Coast from (km/h)», then coasting with no traction down to «Accelerate again at (km/h)», then full effort again (a saw-tooth instead of a constant speed). Limits and stops as in all-out. Case analysis shows the distance coasted, the extra time and the energy saved against all-out; «Coast from» can be swept."],
       ["Add cases", "One row per combination you need to check."],
       ["Simulate", "Untick «Simulate» to keep a case without running it: it is left out of the runs, the results, the reports, the sweeps and the thermal validation (motor and battery) until you tick it again."],
       ["Scheduled running", "With customer times, the run uses less effort or coasting to arrive on time at each stop."],
