@@ -2,7 +2,7 @@
 
 Levels from the line to the wheel: pantograph, breaker, line filter, DC link,
 converters, motors, gearboxes, wheelsets, friction brakes. Each component goes
-in the column of its car: from its own ``car`` parameter, or from what it is
+in the column of its car (the first car on the right, REQ-VEH-099): from its own ``car`` parameter, or from what it is
 connected to (a motor from the axle of its wheelset, a motor converter from its
 motors, a friction brake from its bogie); components without a car go to the
 car of the first pantograph. The motor chains (motor, gearbox, wheelset) are
@@ -171,12 +171,15 @@ def arrange(project: dict) -> dict:
                       [len(others[lv]) for lv in (0, 1, 2, 3, 8)] + [1])
         width[c] = n_slots
     x0, cols = 40, []
-    for c in list(range(1, ncar + 1)) + ([0] if no_car else []):   # components with no car: a marked column at the end
+    # the first car (first row of the layout) on the right (REQ-VEH-099); components with no car: a marked column
+    # at the right end
+    for c in list(range(ncar, 0, -1)) + ([0] if no_car else []):
         cols.append({"car": c, "name": names[c - 1] if c else "No car", "x0": x0 - GAP / 2, "x1": x0 + width[c] * SLOT - (SLOT - W) + GAP / 2})
-        x0 += width[c] * SLOT + GAP + (GAP if c == ncar and no_car else 0)
+        x0 += width[c] * SLOT + GAP + (GAP if c == 1 and no_car else 0)
     for col in cols:
         c, base = col["car"], col["x0"] + GAP / 2
-        motors = sorted([i for i in by[(c, 5)] if nodes[i]["type"] == "traction_motor"], key=motor_order)
+        # motor chains in axle order from the right, like the vehicle (REQ-VEH-099)
+        motors = sorted([i for i in by[(c, 5)] if nodes[i]["type"] == "traction_motor"], key=motor_order, reverse=True)
         mx = {}
         for k, m in enumerate(motors):
             mx[m] = base + k * SLOT

@@ -62,7 +62,7 @@ planning each version), `docs/PLATFORM.md`
   `motor.py` (three-region torque envelopes, wheel effort), `powertrain.py` (architecture graph, availability in
   degraded modes and by power source condition), `model.py` (`capability()`: efforts, adhesion, resistances for a mode,
   load case and power source condition, REQ-PERF-065/066), `genset.py` (diesel gensets: notch table, power at the DC
-  link, fuel, REQ-VEH-055…058). `quickbuild.py` (typical architecture drawn from the layout, REQ-VEH-063), `modes.py` (what
+  link, fuel, REQ-VEH-055…058). `quickbuild.py` (typical architecture drawn from the layout, REQ-VEH-063), `reorder.py` (order of the cars: move or reverse, every reference rewritten, REQ-VEH-099; the first row is drawn on the right in every drawing: `trainSvg`, `trainThumb`, `buildTrain` mirrored, `arrange`, `colX` of Auxiliaries), `modes.py` (what
   remains in each mode and typical single-failure modes, REQ-VEH-068/069).
 - `src/simtool/performance/`: static requirements, track Excel (one sheet per route), `run.py` (simulation of one
   case by sections), `batch.py` (all cases, PDF and summary).

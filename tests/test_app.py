@@ -261,7 +261,7 @@ def test_arrange_puts_components_without_car_in_a_marked_column(project):
     p["architecture"]["nodes"].append({"id": "loose", "type": "lv_distribution", "name": "Loose distribution", "x": 0, "y": 0, "params": {}})
     a = api.arch_arrange(p)["architecture"]
     ncars = len(p["vehicle"]["layout"]["cars"])
-    assert [c["car"] for c in a["cars"]] == list(range(1, ncars + 1)) + [0]
+    assert [c["car"] for c in a["cars"]] == list(range(ncars, 0, -1)) + [0]      # first car on the right (REQ-VEH-099)
     nocar = a["cars"][-1]
     loose = next(n for n in a["nodes"] if n["id"] == "loose")
     assert nocar["name"] == "No car" and nocar["x0"] <= loose["x"] <= nocar["x1"]

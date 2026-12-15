@@ -14,7 +14,8 @@ async function vehicleInfo(force = false) {
 
 /* ================================================================== side view of the vehicle */
 function trainSvg(info, opts = {}) {
-  const cars = info.cars || [];
+  // the first row on the right (REQ-VEH-099): the vehicle is drawn mirrored, last car, bogie and axle first
+  const cars = [...(info.cars || [])].reverse().map((c) => ({ ...c, bogies: [...c.bogies].reverse().map((b) => ({ ...b, axles: [...b.axles].reverse() })) }));
   const axW = 34, bogGap = 70, H = 170;
   let x = 10, s = "";
   const W = cars.reduce((w, c) => w + Math.max(150, c.bogies.length * (c.bogies[0] ? c.bogies[0].axles.length : 2) * axW + (c.bogies.length + 1) * bogGap) + 8, 20);
@@ -160,6 +161,7 @@ page("welcome", {
 function trainThumb(th) {
   if (th && !Array.isArray(th)) th = th.axles;                     // REQ-GEN-078: {axles, type, livery, …}
   if (!Array.isArray(th) || !th.length) return `<span class="r-thumb none" aria-hidden="true">${modIcon("vehicle", 18)}</span>`;
+  th = [...th].reverse().map((c) => [...c].reverse().map((b) => [...b].reverse()));   // first row on the right (REQ-VEH-099)
   const cw = (c) => Math.max(34, c.reduce((n, b) => n + b.length, 0) * 9 + (c.length + 1) * 6);
   const W = th.reduce((w, c) => w + cw(c) + 3, 1), H = 30;
   let x = 1, s = "";
@@ -372,10 +374,11 @@ page("veh.layout", {
         <div class="card-body"><div id="trainBar"></div><div id="trainBox"><p class="empty">Drawing…</p></div></div></div>
       <div class="grid-2">
         <div class="card"><div class="card-head"><span class="card-title">Cars</span><span class="grow"></span>
+            ${cars.length > 1 ? `<button type="button" class="btn small" id="carRev" title="Turn the whole vehicle round: the last row becomes the first (drawn on the right)">⇄ Reverse order</button>` : ""}
             <button type="button" class="btn small" id="carAdd">Add car</button></div>
           <div class="form">${bound("veh", "name", "Vehicle name")}
-          <div class="table-wrap"><table class="table edit"><thead><tr><th>#</th><th>Car name</th><th>Letter ${helpBtn("Schematic car letter (A, B, C…): the letter that starts the zone codes of the schematic lists, so the cars of the power diagram and of Schematics are the same. Unique in the vehicle.")}</th><th>Bogies</th><th>Axles per bogie ${helpBtn("Axles of each bogie as a list: «2, 2» is two bogies of two axles; «2, 0, 2» is not valid, remove the bogie instead. A module without running gear (suspended between its neighbours) has 0 bogies.")}</th><th>Shared ${helpBtn("Articulated joint: the last bogie of this car carries the end of the next car too (one bogie shared by two cars). Its mass counts half in each car's total.")}</th><th></th></tr></thead><tbody>
-          ${cars.map((c, i) => `<tr><td class="mono">${i + 1}</td><td><input type="text" data-car="${i}|name" value="${esc(c.name)}" aria-label="Name of car ${i + 1}"></td>
+          <div class="table-wrap"><table class="table edit"><thead><tr><th class="nowrap"># ${helpBtn("The first row is the car drawn on the right in every drawing (side view, 3D, power architecture, auxiliaries, reports); the last row is on the left. Move a car with ↑ ↓ (or Alt+↑ / Alt+↓ in a field of its row), or turn the whole vehicle round with «Reverse order». Axle identifiers (car.bogie.axle) and every reference to them follow the new rows.")}</th><th>Car name</th><th>Letter ${helpBtn("Schematic car letter (A, B, C…): the letter that starts the zone codes of the schematic lists, so the cars of the power diagram and of Schematics are the same. Unique in the vehicle.")}</th><th>Bogies</th><th>Axles per bogie ${helpBtn("Axles of each bogie as a list: «2, 2» is two bogies of two axles; «2, 0, 2» is not valid, remove the bogie instead. A module without running gear (suspended between its neighbours) has 0 bogies.")}</th><th>Shared ${helpBtn("Articulated joint: the last bogie of this car carries the end of the next car too (one bogie shared by two cars). Its mass counts half in each car's total.")}</th><th></th></tr></thead><tbody>
+          ${cars.map((c, i) => `<tr><td class="nowrap car-move"><span class="mono">${i + 1}</span>${carMoveBtns(cars, i)}</td><td><input type="text" data-car="${i}|name" value="${esc(c.name)}" aria-label="Name of car ${i + 1}"></td>
             <td><input type="text" data-car="${i}|letter" value="${esc(c.letter || "")}" maxlength="3" style="width:52px;text-transform:uppercase" aria-label="Schematic letter of car ${i + 1}"></td>
             <td><input type="number" min="0" max="6" data-car="${i}|nb" value="${c.bogies.length}" style="width:64px" aria-label="Bogies of car ${i + 1}"></td>
             <td><input type="text" data-car="${i}|ax" value="${esc(c.bogies.join(", "))}" style="width:110px" aria-label="Axles of each bogie of car ${i + 1}"></td>
@@ -417,6 +420,15 @@ page("veh.layout", {
       changed();
     }));
     el.querySelectorAll("[data-cardel]").forEach((b) => b.onclick = () => carRemove(Number(b.dataset.cardel)));
+    el.querySelectorAll("[data-carmv]").forEach((b) => b.onclick = () => { const [i, d] = b.dataset.carmv.split("|").map(Number); carMove(i, d); });
+    if ($("carRev")) $("carRev").onclick = () => carReorder(cars.map((_, i) => i).reverse(), "reverse the order of the cars");
+    el.querySelectorAll("[data-car]").forEach((inp) => inp.addEventListener("keydown", (e) => {   // Alt+↑ / Alt+↓ moves the car
+      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      const i = Number(inp.dataset.car.split("|")[0]);
+      inp.dispatchEvent(new Event("change"));
+      carMove(i, e.key === "ArrowUp" ? -1 : 1, inp.dataset.car.split("|")[1]);
+    }));
     el.querySelectorAll("[data-cardup]").forEach((b) => b.onclick = () => {
       const i = Number(b.dataset.cardup), c = cars[i], L = nextCarLetter(cars);
       histNext(`duplicate ${c.name}`);
@@ -436,7 +448,7 @@ page("veh.layout", {
     };
     vehicleInfo(true).then((info) => {
       if (!info || !$("trainBox")) return;
-      $("trainSub").textContent = `${cars.length} cars · ${info.axles.length} axles · ${info.motors.length} motored`;
+      $("trainSub").textContent = `${cars.length} cars · ${info.axles.length} axles · ${info.motors.length} motored${cars.length > 1 ? ` · first row (${cars[0].letter || cars[0].name}) on the right` : ""}`;
       // REQ-VEH-091: live 3D twin (the 2D drawing with the axle identifiers in the second tab)
       $("trainBar").innerHTML = layoutBar(info);
       layoutBarWire(info);
@@ -457,6 +469,38 @@ page("veh.layout", {
     });
   },
 });
+
+/* Move buttons of a row of Cars (REQ-VEH-099): disabled at the ends, and in an articulated vehicle, where a car
+   cannot leave its neighbours (only «Reverse order» is possible). */
+function carMoveBtns(cars, i) {
+  const art = cars.slice(0, -1).some((c) => c.shared_next);
+  const why = art ? "The cars share bogies (articulated): one car cannot be moved alone; use «Reverse order»" : "";
+  const nm = esc(cars[i].name || `car ${i + 1}`);
+  return `<button type="button" class="btn small icon" data-carmv="${i}|-1" ${art || i === 0 ? "disabled" : ""} title="${why || "Move up: one place to the right in the drawings"}" aria-label="Move ${nm} up">↑</button><button type="button" class="btn small icon" data-carmv="${i}|1" ${art || i === cars.length - 1 ? "disabled" : ""} title="${why || "Move down: one place to the left in the drawings"}" aria-label="Move ${nm} down">↓</button>`;
+}
+
+function carMove(i, d, focusKey) {
+  const cars = S.project.vehicle.layout.cars, j = i + d;
+  if (j < 0 || j >= cars.length) return;
+  if (cars.slice(0, -1).some((c) => c.shared_next)) { toast("The cars share bogies (articulated): one car cannot be moved alone; use «Reverse order»", "warn"); return; }
+  const order = cars.map((_, k) => k);
+  [order[i], order[j]] = [order[j], order[i]];
+  carReorder(order, `move ${cars[i].name} ${d < 0 ? "up" : "down"}`, focusKey ? `[data-car="${j}|${focusKey}"]` : `[data-carmv="${j}|${d}"]`);
+}
+
+/* New order of the cars (old rows in their new order): the server rewrites every reference (axles, bogies,
+   components, architecture columns, auxiliaries); one step of undo. */
+async function carReorder(order, label, focusSel) {
+  let r;
+  try { r = await api("/api/vehicle/reorder", { project: S.project, order }); } catch (e) { toast(e.message, "error"); return; }
+  histNext(label);
+  S.project = r.project;
+  markDirty("");
+  refresh();
+  const cars = S.project.vehicle.layout.cars;
+  toast(`From left to right: ${cars.map((c) => c.letter || c.name).reverse().join(" · ")} (${cars[0].letter || cars[0].name} on the right)`, "ok");
+  if (focusSel) setTimeout(() => { const f = document.querySelector(focusSel); if (f && !f.disabled) f.focus(); }, 0);
+}
 
 function nextCarLetter(cars) {
   const used = new Set(cars.map((x) => (x.letter || "").toUpperCase()));

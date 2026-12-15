@@ -84,7 +84,9 @@ function factorOf(loadId, car, u = auxSel()) {
 
 /* ================================================================== single-line diagram (REQ-AUX-004…012) */
 const AX = { CW: 280, GAP: 18, X0: 16, LH: 50, SUB: 19, CONV: 84 };
-const colX = (car) => AX.X0 + (car - 1) * (AX.CW + AX.GAP);
+// the first car on the right, like every drawing of the vehicle (REQ-VEH-099)
+const colX = (car) => AX.X0 + (carNames().length - car) * (AX.CW + AX.GAP);
+const carAtX = (x) => carNames().length - Math.floor((x - AX.X0) / (AX.CW + AX.GAP));
 
 function auxDiagramSvg(info) {
   const a = AUX(), u = auxSel();
@@ -263,15 +265,15 @@ function auxDiagramSvg(info) {
     const A = a.buses.find((b) => b.id === k.a), B = a.buses.find((b) => b.id === k.b);
     if (!A || !B) continue;
     const amax = Math.max(...(A.cars || [1]).map(Number)), bmin = Math.min(...(B.cars || [1]).map(Number));
-    const left = amax < bmin ? A : B;
+    const left = amax < bmin ? B : A;                     // higher car numbers are on the left
     ends[left.id] = { ...(ends[left.id] || {}), r: true };
     ends[(left === A ? B : A).id] = { ...(ends[(left === A ? B : A).id] || {}), l: true };
   }
   for (const b of mainBuses()) {
     const cars = (b.cars || []).map(Number).filter((c) => c >= 1 && c <= n);
     if (!cars.length) continue;
-    const x1 = colX(Math.min(...cars)) + 6 + ((ends[b.id] || {}).l ? 14 : 0);
-    const x2 = colX(Math.max(...cars)) + AX.CW - 6 - ((ends[b.id] || {}).r ? 14 : 0);
+    const x1 = colX(Math.max(...cars)) + 6 + ((ends[b.id] || {}).l ? 14 : 0);
+    const x2 = colX(Math.min(...cars)) + AX.CW - 6 - ((ends[b.id] || {}).r ? 14 : 0);
     const unfed = feeding[b.id] && !feeding[b.id].length;
     buses += `<g class="ax-bus ${unfed ? "unfed" : ""} ${isSel("bus", b.id) ? "sel" : ""}" data-sel="bus|${esc(b.id)}">
       <line x1="${x1}" y1="${busY}" x2="${x2}" y2="${busY}" class="hit"/><line x1="${x1}" y1="${busY}" x2="${x2}" y2="${busY}" class="line"/>
@@ -284,7 +286,7 @@ function auxDiagramSvg(info) {
     if (kKind(k) === "bus") {                 // on a main bus, at the boundary between two cars
       const pair = (k.between || []).map(Number).sort((x, y) => x - y);
       if (pair.length < 2 || pair[1] > n) continue;
-      const xm = colX(pair[1]) - AX.GAP / 2, closed = kClosed(mode, k);
+      const xm = colX(pair[0]) - AX.GAP / 2, closed = kClosed(mode, k);
       buses += `<g class="ax-k ${closed ? "closed" : "open"} ${isSel("coupler", k.id) ? "sel" : ""}" data-sel="coupler|${esc(k.id)}">
         <rect x="${xm - 30}" y="${busY - 40}" width="60" height="56" fill="transparent"/>
         <rect x="${xm - 13}" y="${busY - 4}" width="26" height="8" fill="#fff"/>
@@ -299,8 +301,8 @@ function auxDiagramSvg(info) {
     if (!A || !B) continue;
     const amax = Math.max(...(A.cars || [1]).map(Number)), bmin = Math.min(...(B.cars || [1]).map(Number));
     const bmax = Math.max(...(B.cars || [1]).map(Number)), amin = Math.min(...(A.cars || [1]).map(Number));
-    const xr = amax < bmin ? colX(amax) + AX.CW : colX(bmax) + AX.CW;
-    const xl = amax < bmin ? colX(bmin) : colX(amin);
+    const xr = amax < bmin ? colX(bmin) + AX.CW : colX(amin) + AX.CW;   // right edge of the bus on the left
+    const xl = amax < bmin ? colX(amax) : colX(bmax);                   // left edge of the bus on the right
     const xm = (xr + xl) / 2;
     const closed = kClosed(mode, k);
     buses += `<g class="ax-k ${closed ? "closed" : "open"} ${isSel("coupler", k.id) ? "sel" : ""}" data-sel="coupler|${esc(k.id)}">
@@ -373,7 +375,7 @@ function auxDiagramEvents(host) {
     if (!drag.moved) { drag.moved = true; svg.setPointerCapture(ev.pointerId); drag.g.classList.add("dragging"); }
     drag.g.setAttribute("transform", `translate(${dx},${dy})`);
     const pt = svgPoint(svg, ev);
-    const car = Math.floor((pt.x - AX.X0) / (AX.CW + AX.GAP)) + 1;
+    const car = carAtX(pt.x);
     svg.querySelectorAll(".ax-band").forEach((b) => b.classList.toggle("drop", Number(b.dataset.car) === car));
     drag.g.style.pointerEvents = "none";
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -392,7 +394,7 @@ function auxDiagramEvents(host) {
     const sb = under && under.closest && under.closest("[data-subbus]");
     const pt = svgPoint(svg, ev);
     const n = carNames().length;
-    const car = Math.max(1, Math.min(n, Math.floor((pt.x - AX.X0) / (AX.CW + AX.GAP)) + 1));
+    const car = Math.max(1, Math.min(n, carAtX(pt.x)));
     const [id, from] = d.id.split("|");
     moveLoad(loadById(id), Number(from), sb ? Number(AUX().buses.find((b) => b.id === sb.dataset.subbus).car || car) : car, sb ? sb.dataset.subbus : null);
     S.ui.suppressClick = true;

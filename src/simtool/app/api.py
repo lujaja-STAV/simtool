@@ -1173,6 +1173,12 @@ def vehicle_typical_modes(project: dict) -> dict:
     return {"modes": vmodes.typical(project)}
 
 
+def vehicle_reorder(project: dict, order: list) -> dict:
+    """The project with its cars in a new order, every reference following them (REQ-VEH-099)."""
+    from ..vehicle.reorder import reorder
+    return {"project": reorder(project, order)}
+
+
 def motor_curves(project: dict, node: str) -> dict:
     """Torque–speed curve and wheel effort of one traction motor of the architecture (REQ-VEH-070)."""
     from ..vehicle.motor import curves

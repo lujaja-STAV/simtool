@@ -245,7 +245,8 @@ const T3D = (() => {
     seg(lower, A, Kn); seg(upper, Kn, H); head.position.set(H.x, H.y, 0);
   }
 
-  /* The train of a spec as a group; returns the parts the views animate. */
+  /* The train of a spec as a group; returns the parts the views animate. The first car (first row of the layout)
+     is on the right (REQ-VEH-099): the cars are laid out along −x, each body turned round (bodyGrp, half a turn). */
   function buildTrain(K, LU, sp) {
     const { THREE, M, std } = K;
     const train = new THREE.Group(), cars = [], spin = [], motorMats = [], convMats = [], pantos = [], gangways = [], bogies = [], bats = [];
@@ -255,8 +256,8 @@ const T3D = (() => {
     sp.cars.forEach((car, i) => {
       const S = SHAPES[car.shape], len = car.len, cx = x + len / 2;
       yt = Math.max(yt, S.yt); wr = S.wr;
-      const grp = new THREE.Group(); grp.position.x = cx; train.add(grp);
-      const bodyGrp = new THREE.Group(); grp.add(bodyGrp);
+      const grp = new THREE.Group(); grp.position.x = -cx; train.add(grp);
+      const bodyGrp = new THREE.Group(); bodyGrp.rotation.y = Math.PI; grp.add(bodyGrp);
       const doors = [];
       for (let d = 0; d < car.doors; d++) doors.push(-len / 2 + (len * (d + 1)) / (car.doors + 1) + (car.cab === "start" && car.doors <= 2 ? 1 : car.cab === "end" && car.doors <= 2 ? -1 : 0));
       const cabA = car.cab === "start" || car.cab === "both", cabB = car.cab === "end" || car.cab === "both";
@@ -297,13 +298,13 @@ const T3D = (() => {
       });
       if (car.panto) {
         const lift = car.shape === "lowtram" ? 0.3 : 0, base = S.yt + 0.08 + lift;
-        const add = (px, rot) => { const p = pantograph(K); p.position.set(px, base, 0); p.rotation.y = rot; p.userData.reach = 6.15 - base - 0.25; bodyGrp.add(p); setPanto(THREE, p, 0.15); pantos.push({ p, car: i, x: cx + px }); };
+        const add = (px, rot) => { const p = pantograph(K); p.position.set(px, base, 0); p.rotation.y = rot; p.userData.reach = 6.15 - base - 0.25; bodyGrp.add(p); setPanto(THREE, p, 0.15); pantos.push({ p, car: i, x: -(cx + px) }); };
         if (lift) { const ped = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.3, 1.5), M.light); ped.position.set(0, S.yt + 0.15, 0); bodyGrp.add(ped); }
         if (car.shape === "loco") { add(-len * 0.3, 0); add(len * 0.3, Math.PI); } else add(len > 10 ? -len * 0.22 : 0, 0);
       }
       const addBogie = (b, bx, a, bb) => {
-        const r = bogie(K, b, S.wr, sp.shoes); r.g.position.x = bx; train.add(r.g);
-        bogies.push({ g: r.g, x0: bx, a, b: bb, B: b, conv: cx + convX, car: i }); spin.push(...r.spin); if (r.mat) motorMats.push(r.mat);
+        const r = bogie(K, b, S.wr, sp.shoes); r.g.position.x = -bx; train.add(r.g);
+        bogies.push({ g: r.g, x0: -bx, a, b: bb, B: b, conv: -(cx + convX), car: i }); spin.push(...r.spin); if (r.mat) motorMats.push(r.mat);
       };
       car.bogies.forEach((b) => addBogie(b, cx - len / 2 + b.f * len, i, i));
       if (car.shared) addBogie(car.shared, cx + len / 2 + GAP / 2, i, i + 1);
@@ -311,7 +312,7 @@ const T3D = (() => {
         const gh = Math.min(2.5, S.yt - S.yb - 0.4);
         const gw = new THREE.Mesh(new THREE.BoxGeometry(GAP + 0.3, gh, Math.min(1.7, W - 0.6)), M.dark); gw.position.set(len / 2 + GAP / 2, S.yb + 0.2 + gh / 2, 0); bodyGrp.add(gw); gangways.push(gw);
       }
-      cars.push({ grp, bodyGrp, body, x0: cx, car, convX: cx + convX });
+      cars.push({ grp, bodyGrp, body, x0: -cx, car, convX: -(cx + convX) });
       x += len + GAP;
     });
     return { train, cars, spin, motorMats, convMats, pantos, gangways, bogies, bats, total, yt, wr };
@@ -347,7 +348,7 @@ const T3D = (() => {
     scene.environmentIntensity = 0.55;
     scene.add(new THREE.HemisphereLight(0xffffff, 0xd9dde3, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-    sun.position.set(-30, 50, 25); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    sun.position.set(30, 50, 25); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 30, bottom: -30, near: 1, far: 160 });
     sun.shadow.bias = -0.0004; scene.add(sun);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(400, 48), new THREE.MeshBasicMaterial({ map: radialTex(THREE, "#e4e7ec", "#" + new THREE.Color(bg).getHexString()), toneMapped: false, fog: false }));
@@ -416,7 +417,7 @@ const T3D = (() => {
 
   /* Three-quarter view that fits a length L (m) in the width of the view, whatever its shape. */
   function camHero(cam, L, target, y = 1.9, H = 4.6) {
-    const dir = [-0.42, 0.24, 0.875], n = Math.hypot(...dir), tv = Math.tan((cam.fov * Math.PI) / 360);
+    const dir = [0.42, 0.24, 0.875], n = Math.hypot(...dir), tv = Math.tan((cam.fov * Math.PI) / 360);
     const th = tv * Math.max(0.3, cam.aspect || 2);
     const d = Math.max((L * 0.62) / th + L * 0.22, (H * 0.75) / tv, 12);
     target.set(0, y, 0);
@@ -441,8 +442,8 @@ const T3D = (() => {
     st.track.third.visible = !!sp.shoes;
     const cam = new THREE.PerspectiveCamera(opts.fov || 30, w / h, 0.1, 800), tgt = new THREE.Vector3();
     if (opts.front) {
-      const L = Math.min(T.total, 32), x0 = -T.total / 2 + L / 2, d = Math.max(opts.near ? 15 : 22, L * (opts.zoom || 0.62));
-      cam.position.set(x0 - L * 0.48 - d * 0.42, d * 0.27, d * 0.86); tgt.set(x0 - L * 0.16, 2.0, 0);
+      const L = Math.min(T.total, 32), x0 = T.total / 2 - L / 2, d = Math.max(opts.near ? 15 : 22, L * (opts.zoom || 0.62));
+      cam.position.set(x0 + L * 0.48 + d * 0.42, d * 0.27, d * 0.86); tgt.set(x0 + L * 0.16, 2.0, 0);   // the first car, on the right
     } else camHero(cam, T.total, tgt, 1.9, 4.6);
     cam.lookAt(tgt);
     r.render(st.scene, cam);
@@ -569,8 +570,8 @@ const T3D = (() => {
     function layoutExplode() {
       const T = self.T, e = self.explode, n = T.cars.length;
       const off = (i) => (i - (n - 1) / 2) * 6 * e;
-      T.cars.forEach((c, i) => { c.grp.position.x = c.x0 + off(i); c.bodyGrp.position.y = 3.8 * e; });
-      T.bogies.forEach((b) => { b.g.position.x = b.x0 + (off(b.a) + off(b.b)) / 2; });
+      T.cars.forEach((c, i) => { c.grp.position.x = c.x0 - off(i); c.bodyGrp.position.y = 3.8 * e; });   // car 1 on the right
+      T.bogies.forEach((b) => { b.g.position.x = b.x0 - (off(b.a) + off(b.b)) / 2; });
       T.gangways.forEach((g) => { g.visible = e < 0.08; });
     }
     function placeLabels() {
@@ -729,7 +730,7 @@ const T3D = (() => {
       if (hasLine) {
         const p = T.pantos[0];
         pts = [[p.x, 6.05, 0], [p.x, T.cars[p.car] ? SHAPES[T.cars[p.car].car.shape].yt + 0.35 : roofY, 0], [car.convX, roofY, 0], [car.convX, roofY, side], { j: true, p: [car.convX, low, side] }];
-      } else pts = [[T.cars[0].x0 - T.cars[0].car.len * 0.15, low, side], [car.convX, low, side]];
+      } else pts = [[T.cars[0].x0 + T.cars[0].car.len * 0.15, low, side], [car.convX, low, side]];
       pts.push([b.x0, low, side], [b.x0, b.B.n ? T.wr + 0.2 : 0.6, side - 0.3]);
       const P = pts.map((q) => (Array.isArray(q) ? { p: q, j: false } : q));
       let L = 0; const acc = [0];

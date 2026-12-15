@@ -22,7 +22,7 @@ const GUIDES = {
   "veh.layout": {
     intro: "The vehicle is defined once and used by every module. Start here: name it and describe its cars, bogies and axles.",
     steps: [
-      ["Cars", "Add one row per car, in running order. The names appear in every diagram and report. The letter (A, B, C…) is the car letter of the schematic zone codes."],
+      ["Cars", "Add one row per car, in running order. The first row is the car drawn on the right in every drawing (3D, side view, power architecture, auxiliaries, reports). ↑ ↓ (or Alt+↑ / Alt+↓) move a car; «Reverse order» turns the whole vehicle round, so car A can be on the right or on the left; axle identifiers and every reference follow. The names appear in every diagram and report. The letter (A, B, C…) is the car letter of the schematic zone codes."],
       ["Bogies and axles", "Write the axles of each bogie as a list: «2, 2» is two bogies of two axles."],
       ["Check the drawing", "Motored axles are filled in once the motors are connected in the power architecture."],
       ["Duplicate or remove a car", "«Duplicate» adds a copy of the car at the end, with its axle masses. Removing a car asks first; the cars after it are renumbered and every reference follows (its components stay in the architecture without car). Ctrl+Z undoes both."],

@@ -482,7 +482,8 @@ function schDrawTrain(data, info, codes) {
   const v = SV();
   const cars = data.cars;
   const bw = 230, bh = 120, gap = 150;
-  const pos = Object.fromEntries(cars.map((c, i) => [c.car, { x: i * (bw + gap), y: 60 }]));
+  // the first car of the layout on the right, like every drawing of the vehicle (REQ-VEH-099)
+  const pos = Object.fromEntries(cars.map((c, i) => [c.car, { x: (cars.length - 1 - i) * (bw + gap), y: 60 }]));
   const vis = data.links.filter((l) => !v.hidden.includes(l.signal));
   const pairs = {};
   vis.forEach((l) => { (pairs[l.a + l.b] = pairs[l.a + l.b] || []).push(l); });
@@ -491,7 +492,7 @@ function schDrawTrain(data, info, codes) {
     ls.forEach((l, k) => {
       const a = pos[l.a], b = pos[l.b];
       if (!a || !b) return;
-      const y = 60 + 30 + k * 22, x1 = a.x + bw, x2 = b.x;
+      const y = 60 + 30 + k * 22, x1 = Math.min(a.x, b.x) + bw, x2 = Math.max(a.x, b.x);
       const far = Math.abs(cars.findIndex((c) => c.car === l.a) - cars.findIndex((c) => c.car === l.b)) > 1;
       const path = far ? `M${a.x + bw / 2},${a.y + bh} C${a.x + bw / 2},${a.y + bh + 90} ${b.x + bw / 2},${b.y + bh + 90} ${b.x + bw / 2},${b.y + bh}` : `M${x1},${y} L${x2},${y}`;
       lines += `<path d="${path}" stroke="${schSignalColour(l.signal, codes)}" stroke-width="${(1.5 + Math.log2(l.wires + 1) * 1.6).toFixed(1)}" fill="none"><title>${l.wires} wires of group ${esc(l.signal)} between ${esc(l.a)} and ${esc(l.b)}</title></path>
@@ -509,7 +510,7 @@ function schDrawTrain(data, info, codes) {
   const svg = schSvg(cars.length * (bw + gap) - gap, 320, lines + boxes);
   svg.querySelectorAll("[data-svclick=car]").forEach((g) => g.onclick = () => { if (g.classList.contains("missing")) { toast(`Car ${g.dataset.car}: import its lists first`); return; } v.car = g.dataset.car; v.tf = null; v.open = []; schDrawView(); });
   schLegend(codes, info, new Set(data.links.map((l) => l.signal)));
-  $("svSide").innerHTML = `<div class="sv-panel"><h3>Train</h3><p class="hint">One box per car, in the order of Vehicle → Layout, with the inter-car wires per SIGNAL group. Click a car to open its network.</p>
+  $("svSide").innerHTML = `<div class="sv-panel"><h3>Train</h3><p class="hint">One box per car, in the order of Vehicle → Layout (first row on the right), with the inter-car wires per SIGNAL group. Click a car to open its network.</p>
     ${info.groups.length ? `<p><b>${(info.levels.error || 0)}</b> errors · <b>${(info.levels.warning || 0)}</b> warnings <button type="button" class="btn small" data-route="sch.warnings">Warnings</button></p>` : ""}</div>`;
 }
 

@@ -76,6 +76,7 @@ JSON_ROUTES = {
     "/api/arch/quick_preview": lambda b: api.arch_quick_preview(b["project"], b.get("options")),
     "/api/vehicle/modes": lambda b: api.vehicle_modes(b["project"]),
     "/api/vehicle/typical_modes": lambda b: api.vehicle_typical_modes(b["project"]),
+    "/api/vehicle/reorder": lambda b: api.vehicle_reorder(b["project"], b.get("order") or []),
     "/api/vehicle/motor_curves": lambda b: api.motor_curves(b["project"], b["node"]),
     "/api/aux/info": lambda b: api.aux_info(b["project"], b.get("mode"), b.get("case")),
     "/api/line/report": lambda b: api.line_report(b["project"], b.get("measurement")),

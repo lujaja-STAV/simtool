@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Order of the cars** (REQ-VEH-099): ↑ ↓ on each row of Cars (or Alt+↑ / Alt+↓) and «Reverse order» (articulated
+  vehicles too, shared bogies kept between the same cars); axle identifiers and every reference follow (wheelsets,
+  brakes, components, architecture columns, auxiliaries). The first row is drawn on the right in every drawing
+  (side view, 3D, start screen, recent projects, reports, playback, power architecture, auxiliaries, schematics).
 - **Plots closer to MATLAB** (REQ-GEN-086): thinner lines, centred bold panel titles, axis limits rounded to ticks.
 - **Lighter tables in the PDF reports** (REQ-GEN-085): no coloured header or row shading; black rules above and under
   the header and under the last row.
