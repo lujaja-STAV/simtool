@@ -6,6 +6,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Lighter tables in the PDF reports** (REQ-GEN-085): no coloured header or row shading; black rules above and under
+  the header and under the last row.
 - **Traction batteries in the 3D train** (REQ-PERF-101): a box per battery on its car; in the 3D playback «by temperature»
   colours them by the cell temperature of the case, with a label.
 - **Compare the traction battery with another software** (REQ-PERF-102): Compare › «With another software» accepts

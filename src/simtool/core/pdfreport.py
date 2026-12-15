@@ -574,20 +574,22 @@ class PdfReport:
         fig.text(M / w, (y - 0.05) / h, "\n".join(" ".join(c) for c in cap), fontsize=CAP_FS, color=INK2, va="top",
                  style="italic", linespacing=1.3)
         yy = y - 0.17 - CAP_LH * len(cap)
-        fig.add_artist(plt.Rectangle((M / w, (yy - hdr_h) / h), avail / w, hdr_h / h, color=self.primary, lw=0))
+        x0, x1 = M / w, (M + avail) / w
+        hline = lambda yv, c, lw: fig.add_artist(plt.Line2D([x0, x1], [yv / h] * 2, color=c, lw=lw))  # noqa: E731
+        hline(yy, INK, 1.0)                  # REQ-GEN-085: rules only, no fills
+        hline(yy - hdr_h, INK, 0.6)
+        head_col = INK
 
         def xpos(x, cw, a):
             return (x + cw - 0.06) if a == "right" else (x + cw / 2) if a == "center" else (x + 0.06)
         x = M
         for c, cw, a in zip(lay["heads"], widths, align):
-            fig.text(xpos(x, cw, a) / w, (yy - hdr_h / 2) / h, c, fontsize=fs - 0.5, color="white", weight="bold",
+            fig.text(xpos(x, cw, a) / w, (yy - hdr_h / 2) / h, c, fontsize=fs - 0.5, color=head_col, weight="bold",
                      va="center", ha=a, multialignment=a, linespacing=1.15)
             x += cw
         yy -= hdr_h
         for n, k in enumerate(it["sel"]):
             r, raw, rh = lay["rows"][k], lay["raw"][k], lay["row_h"][k]
-            if n % 2:
-                fig.add_artist(plt.Rectangle((M / w, (yy - rh) / h), avail / w, rh / h, color=SOFT, lw=0))
             x = M
             for j, (v, cw) in enumerate(zip(r, widths)):
                 color = INK
@@ -603,7 +605,7 @@ class PdfReport:
                          family="monospace" if lay["mono"][j] else None, linespacing=1.15)
                 x += cw
             yy -= rh
-        fig.add_artist(plt.Line2D([M / w, (M + avail) / w], [yy / h] * 2, color=LINE, lw=0.8))
+        hline(yy, INK, 1.0)
         return yy - 0.3
 
 
