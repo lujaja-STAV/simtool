@@ -60,8 +60,10 @@ def to_yaml(model: dict, only: list[str] | None = None) -> str:
     """The file of a model. ``only``: the network keys to write (those the original file gave: nothing is invented)."""
     m = {**model["motor"], "harmonic": model["harmonic"]}
     net = model["network"] if only is None else {k: v for k, v in model["network"].items() if k in only}
-    return yaml.safe_dump({"format": modelfile.FORMAT, "name": model["name"], "network": net, "motor": m},
-                          sort_keys=False, allow_unicode=True)
+    doc = {"format": modelfile.FORMAT, "name": model["name"], "network": net, "motor": m}
+    if model.get("topology"):                          # REQ-THERM-051: the network of the motor (A.7)
+        doc = {"format": doc["format"], "name": doc["name"], "network": net, "topology": model["topology"], "motor": m}
+    return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
 
 
 def _entries() -> list[dict]:
@@ -141,11 +143,17 @@ def delete(name: str) -> None:
 
 def loss_data(model: dict) -> dict:
     """What is stored in the motor component when the model is given to it."""
-    return {"motor": copy.deepcopy(model["motor"]), "harmonic": copy.deepcopy(model["harmonic"]),
-            "network": copy.deepcopy(model["network"]), "source": model["name"], "model": model["name"]}
+    out = {"motor": copy.deepcopy(model["motor"]), "harmonic": copy.deepcopy(model["harmonic"]),
+           "network": copy.deepcopy(model["network"]), "source": model["name"], "model": model["name"]}
+    if model.get("topology"):
+        out["topology"] = copy.deepcopy(model["topology"])
+    return out
 
 
 def from_component(data: dict, network: dict, name: str) -> dict:
     """A model from the data of a motor component (to export it and give it to colleagues)."""
-    return {"name": data.get("model") or name, "network": network, "motor": copy.deepcopy(data["motor"]),
-            "harmonic": copy.deepcopy(data["harmonic"])}
+    out = {"name": data.get("model") or name, "network": network, "motor": copy.deepcopy(data["motor"]),
+           "harmonic": copy.deepcopy(data["harmonic"])}
+    if data.get("topology"):
+        out["topology"] = copy.deepcopy(data["topology"])
+    return out

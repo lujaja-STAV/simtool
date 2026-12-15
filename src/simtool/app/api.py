@@ -2042,6 +2042,12 @@ def thermal_info(project: dict, motor_id: str | None = None) -> dict:
     p = node.get("params") or {}
     data, src = trun.loss_data(node)
     out["defaults"], out["defaults_origin"] = trun.base_network(node)
+    out["param_groups"] = trun.param_groups(data)                    # REQ-THERM-051: network of the model
+    try:
+        _, net, _ = trun.model_of(node)
+        out["nodes"] = {"mass": list(net.names[:net.n_mass]), "labels": dict(net.labels)}
+    except ValueError:
+        pass
     out["motor"] = {"id": node["id"], "name": node.get("name"), "problems": check(data), "source": src,
                     "model": (p.get("loss_data") or {}).get("model") or "",
                     "own_data": bool((p.get("loss_data") or {}).get("motor")), "params": data.get("motor") or {},
@@ -2174,10 +2180,9 @@ def thermal_motor_check(project: dict, motor_id: str | None = None, pattern: str
 
 def _th_run_detail(r: dict) -> dict:
     from ..thermal import run as trun
-    from ..thermal.network import LABELS, NODES
     return {"summary": trun.summary(r), "series": trun.decimate(r),
-            "max": [{"key": k, **v} for k, v in r["max"].items()], "labels": {**trun.RESULTS, **LABELS},
-            "nodes": NODES, "cycle_ends": r["cycle_ends"][:200],
+            "max": [{"key": k, **v} for k, v in r["max"].items()], "labels": {**trun.RESULTS, **r["node_labels"]},
+            "nodes": r["node_names"], "cycle_ends": r["cycle_ends"][:200],
             "E_loss_kWh": {k: _num(v, 4) for k, v in r["E_loss_kWh"].items()}}
 
 

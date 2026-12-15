@@ -64,6 +64,12 @@ def check(data: dict) -> list[str]:
         for mode in ("traction", "braking"):
             if _curve((cur or {}).get(mode)) is None:
                 out.append(f"harmonic losses: «{pat}» needs a {mode} curve with at least two points")
+        rs = (cur or {}).get("rotor_share")
+        if rs not in (None, []):                       # REQ-THERM-052: optional share of the rotor
+            c = _curve(rs)
+            if c is None or np.any(c[:, 1] < 0) or np.any(c[:, 1] > 1):
+                out.append(f"harmonic losses: the rotor share of «{pat}» needs two or more [f1, share] points "
+                           "with shares between 0 and 1")
     return out
 
 
@@ -75,6 +81,8 @@ class Motor:
         self.m = {k: float(data["motor"][k]) for k in MOTOR}
         self.m.update({k: float(data["motor"][k]) for k in OPTIONAL_MOTOR if data["motor"].get(k) not in (None, "")})
         self.h = {p: {k: _curve(c[k]) for k in ("traction", "braking")} for p, c in data["harmonic"].items()}
+        # REQ-THERM-052: share of the harmonic losses in the rotor versus f1, per pattern (None: K_HR of the network)
+        self.share = {p: _curve(c.get("rotor_share")) for p, c in data["harmonic"].items()}
 
     @property
     def patterns(self) -> list[str]:
@@ -84,7 +92,8 @@ class Motor:
         """Losses that do not depend on the winding temperatures, at each point (arrays M, n).
 
         Returns ``Is2``, ``Ir2`` (squared currents, A²), ``P_fe``, ``P_h`` (with the overload factor), ``P_add``,
-        ``P_fric`` (W) and the flux ``psi`` chosen.
+        ``P_fric`` (W), the flux ``psi`` chosen, the stator frequency ``f1`` and, when the pattern has its curve
+        (REQ-THERM-052), the share ``rotor_share`` of the harmonic losses in the rotor.
         """
         p = self.m
         M = np.asarray(M, float)
@@ -135,8 +144,12 @@ class Motor:
         Pfric = p["P_FRIC0"] * (n / p["N_REF"]) ** p["MEXP_FR"]
         Padd = p["P_ADD"] * np.abs(M * n * 2 * math.pi / 60)
         Ir2 = (p["LH"] / LR * iq_b) ** 2
-        return {"Is2": Is2, "Ir2": Ir2, "P_fe": Pfe, "P_h": Ph, "P_add": Padd, "P_fric": Pfric, "psi": psi_b,
-                "f1": f1}
+        out = {"Is2": Is2, "Ir2": Ir2, "P_fe": Pfe, "P_h": Ph, "P_add": Padd, "P_fric": Pfric, "psi": psi_b,
+               "f1": f1}
+        sc = self.share.get(pat)
+        if sc is not None:                             # linear in f1, constant outside the curve
+            out["rotor_share"] = np.interp(f1, sc[:, 0], sc[:, 1])
+        return out
 
     def copper(self, Is2, Ir2, T_s, T_r):
         """Copper losses at the temperature of their node (W): stator at T_s, rotor at T_r (arrays or numbers)."""

@@ -6,6 +6,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Thermal network of the motor defined in its model file** (REQ-THERM-051): a motor thermal model may hold a section
+  `topology` that declares its nodes with mass, its air nodes, the conduction and convection links, the share of each
+  loss type in each node, the result temperatures and the initial state (Appendix A.7). The model checker checks it
+  completely; results, plots, the Excel, the report, the initial state «every node given» and the advanced settings
+  list the nodes and parameters of that model. Without `topology` nothing changes (base network of A.1).
+- **Share of the harmonic losses in the rotor versus the stator frequency** (REQ-THERM-052): optional curve
+  `rotor_share` ([f1, share]) next to the harmonic loss curves of each pulse pattern; replaces the constant K_HR.
 - **Change several simulation cases at once** (REQ-PERF-097): in Simulations › Simulation cases, Ctrl+click,
   Shift+click or Ctrl+A select several cases; the form below then changes all of them in one go (e.g. «Wheels» → New
   in every case). Settings that differ show «(multiple)»; a setting only some cases use («n of m») is written only into

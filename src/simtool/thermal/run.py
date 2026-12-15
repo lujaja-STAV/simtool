@@ -9,9 +9,9 @@ Euler with copper losses at the temperature of their node at the start of the st
 Project section ``thermal``::
 
     ambient_C: 25                     # default ambient (inlet air) temperature
-    initial: ambient | given | nodes  # cold start; the given Ts, Ty, Tr (A.4); or the eight nodes given
+    initial: ambient | given | nodes  # cold start; the given Ts, Ty, Tr (A.4); or the nodes with mass given
     initial_C: {winding: 80, yoke: 60, rotor: 90}
-    initial_nodes: {WS: .., WE: .., TT: .., TY: .., TF: .., RB: .., RR: .., RC: ..}
+    initial_nodes: {WS: .., WE: .., …}   # the nodes with mass of the network of the motor (A.1 or A.7)
     step_s: 2.0                       # integration step dt (A.2)
     motor: ""                         # traction motor component modelled (default: the first one)
     cases: {<case id>: {ambient_C, initial, ...}}   # per simulation (REQ-THERM-011)
@@ -28,7 +28,8 @@ import numpy as np
 
 from . import defaults as dflt
 from .losses import Motor, check
-from .network import IDX, LABELS, MASS_NODES, NODES, Network
+from . import topology as topo_mod
+from .network import Network, build
 
 RPM = 2 * math.pi / 60
 H_FINE = 0.25                         # s: grid of the losses (A.2)
@@ -147,7 +148,43 @@ def model_of(node: dict) -> tuple[Motor, Network, dict]:
     except ValueError as exc:
         raise ValueError(f"{node.get('name')}: {exc}") from None
     par = network_params(node)
-    return motor, Network(par), par
+    try:
+        net = build(par, data.get("topology"))
+    except ValueError as exc:
+        raise ValueError(f"{node.get('name')}: {exc}") from None
+    return motor, net, par
+
+
+def topology_params(data: dict) -> list[str]:
+    """Network parameters named by the network of a model (REQ-THERM-051) that are not those of A.5."""
+    t = data.get("topology")
+    if not t:
+        return []
+    problems, top = topo_mod.check(t)
+    return [] if problems else [k for k in top["params"] if k not in dflt.NETWORK]
+
+
+def param_groups(data: dict) -> list | None:
+    """Parameters of the network declared in a model (REQ-THERM-051), grouped as the advanced settings show them:
+    [[title, [[key, label], …]], …]; None for the base network (the client knows its groups)."""
+    t = data.get("topology")
+    if not t:
+        return None
+    problems, top = topo_mod.check(t)
+    if problems:
+        return None
+    lab = top["labels"]
+    caps = [[f"C_{k}", lab[k]] for k in top["nodes"]]
+    cond = [[k, f"{lab[a]} ↔ {lab[b]}"] for a, b, k in top["conduction"]]
+    conv = [[k + s, f"{lab[a]} ↔ {lab[b]}: G{s}"] for a, b, k in top["convection"] for s in "01"]
+    used = {k for g in (caps, cond, conv) for k, _ in g}
+    shares = [[k, "Share or weight of the model"] for k in top["params"] if k not in used]
+    return [["Thermal capacities (J/K)", caps], ["Conduction (W/K)", cond],
+            ["Convection G0 + G1·u (W/K), u = (|n|/n_max)^U_EXP", conv],
+            ["Ventilation and speed", [["n_max", "n_max (rpm): speed normalisation"], ["U_EXP", "Exponent U_EXP of the convection"],
+                                       ["W0", "Ventilation W0 (W/K)"], ["W1", "Ventilation W1 (W/K at n_max)"]]],
+            ["Split of the losses (p.u.)", shares + [["K_HR", "Harmonic losses: in the rotor (without a rotor-share curve)"],
+                                                     ["KSAT", "Overload factor of the harmonic losses"]]]]
 
 
 def base_network(node: dict) -> tuple[dict, str]:
@@ -155,7 +192,8 @@ def base_network(node: dict) -> tuple[dict, str]:
     component (REQ-THERM-024), else the defaults (REQ-THERM-018); and where they come from."""
     data = (node.get("params") or {}).get("loss_data") or {}
     if data.get("network"):
-        return {**dflt.NETWORK, **{k: float(v) for k, v in data["network"].items() if k in dflt.NETWORK}}, \
+        known = set(dflt.NETWORK) | set(topology_params(data))
+        return {**dflt.NETWORK, **{k: float(v) for k, v in data["network"].items() if k in known}}, \
             f"motor thermal model «{data.get('model') or data.get('source') or 'of the component'}»"
     d, _, origin = dflt.load()
     return d, origin
@@ -317,7 +355,7 @@ def initial_label(eff: dict) -> str:
         c = eff["initial_C"]
         return f"given (winding {float(c['winding']):g} °C, yoke {float(c['yoke']):g} °C, rotor {float(c['rotor']):g} °C)"
     if eff["initial"] == "nodes":
-        return "all 8 nodes given"
+        return "all nodes given"
     return "cold start at the ambient"
 
 
@@ -347,16 +385,16 @@ def check_limits(runs: list[dict], lim: dict) -> dict:
 
 
 def _cycle_end_nodes(r: dict, prof: dict, c: int) -> np.ndarray:
-    """Node temperatures (8 with mass) at the last point of cycle c (1-based) of a run of whole cycles."""
+    """Node temperatures (those with mass) at the last point of cycle c (1-based) of a run of whole cycles."""
     t = np.asarray(prof["t"], float)
     span = float(t[-1] - t[0])
     j = min(int(np.searchsorted(r["time"], (c - 1) * r["period_s"] + span)), len(r["time"]) - 1)
-    return r["nodes"][j, :8]
+    return r["nodes"][j, :r.get("n_mass", 8)]
 
 
 def simulate_steady(node: dict, prof: dict, st: dict, case_opts: dict | None = None) -> dict:
     """Load cycle repeated until it repeats itself (REQ-THERM-032): the run stops at the first cycle c ≥ 2 whose end
-    temperatures (the 8 nodes with mass) differ from those of cycle c − 1 by less than ``steady_tol_K`` (default
+    temperatures (the nodes with mass) differ from those of cycle c − 1 by less than ``steady_tol_K`` (default
     0.1 K) in every node. Up to ``steady_max_cycles`` (default 60); if that is not enough the run keeps them all and
     ``r["steady"]["converged"]`` is False. ``r["steady"]``: converged, cycles, tol_K, max_diff_K."""
     tol = float(st.get("steady_tol_K") or 0.1)
@@ -420,6 +458,8 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
     def avg(a):
         return np.asarray(a, float)[:nb * k].reshape(nb, k).mean(axis=1)
     A = {key: avg(pts[key]) for key in ("Is2", "Ir2", "P_fe", "P_h", "P_add", "P_fric")}
+    # harmonic losses of the rotor: the curve of the pattern at each f1 of the fine grid (REQ-THERM-052), else K_HR
+    A["P_hr"] = avg(pts["P_h"] * pts["rotor_share"]) if "rotor_share" in pts else A["P_h"] * par["K_HR"]
     x = avg(np.abs(nf) / net.n_max)
     for lt, key in dflt.SPEED_FACTORS.items():                         # REQ-THERM-033 (copper: on the squared current)
         a1, a2 = par.get(f"X_{lt}_1", 0.0), par.get(f"X_{lt}_2", 0.0)
@@ -428,6 +468,9 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
             if np.any(f < 0):
                 raise ValueError(f"Speed factor of the {lt} losses is negative at some speed (X_{lt}_1, X_{lt}_2)")
             A[key] = A[key] * f
+            if key == "P_h":
+                A["P_hr"] = A["P_hr"] * f
+    A["P_hs"] = A["P_h"] - A["P_hr"]
     Ta = avg(Taf)
     t_end = tf[0:nb * k:k] + dt - t0                                     # step i ends at t_fine(first of block) + dt
     time = np.concatenate([[0.0], t_end])
@@ -436,7 +479,8 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
     cu = np.zeros((nb, 2))
 
     def node_losses(i, Told):
-        P, by = net.split(A["Is2"][i], A["Ir2"][i], motor, A["P_fe"][i], A["P_h"][i], A["P_add"][i], A["P_fric"][i], Told)
+        P, by = net.split(A["Is2"][i], A["Ir2"][i], motor, A["P_fe"][i], A["P_hs"][i], A["P_hr"][i], A["P_add"][i],
+                          A["P_fric"][i], Told)
         cu[i] = (by["P_cu1"], by["P_cu2"])
         return P
     Tn = net.integrate(dt, x, Ta, node_losses, T0)
@@ -450,10 +494,10 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
         a = res_t[key]
         j = int(np.argmax(a))
         mx[key] = {"label": lab, "max_C": float(a[j]), "t_s": float(time[j]), "end_C": float(a[-1])}
-    for key in NODES:
-        a = Tn[:, IDX[key]]
+    for key in net.names:
+        a = Tn[:, net.idx[key]]
         j = int(np.argmax(a))
-        mx[key] = {"label": LABELS[key], "max_C": float(a[j]), "t_s": float(time[j]), "end_C": float(a[-1])}
+        mx[key] = {"label": net.labels[key], "max_C": float(a[j]), "t_s": float(time[j]), "end_C": float(a[-1])}
     ends = []
     if st["repeat"] != "duration" and cycles <= 200:
         for c_ in range(1, cycles + 1):
@@ -463,7 +507,8 @@ def simulate(node: dict, prof: dict, st: dict, case_opts: dict | None = None) ->
     return {"name": prof.get("name"), "motor": node.get("name"), "pattern": pattern, "ambient_C": T_amb0,
             "repeat_label": repeat_label(st, cycles), "initial_label": initial_label(st),
             "dt": dt, "cycles": cycles, "period_s": period, "duration_s": float(time[-1]),
-            "time": time, "nodes": Tn, "results": res_t, "losses": P, "P_total": P_tot, "speed": avg(np.abs(nf)),
+            "time": time, "nodes": Tn, "node_names": list(net.names), "node_labels": dict(net.labels),
+            "node_index": dict(net.idx), "n_mass": net.n_mass, "results": res_t, "losses": P, "P_total": P_tot, "speed": avg(np.abs(nf)),
             "torque": avg(Mf), "max": mx, "cycle_ends": ends, "E_loss_kWh": E,
             "P_mean_kW": float(np.mean(P_tot) / 1e3), "limited_share": 0.0,
             "T_requested_max": float(np.max(np.abs(Mf))) if Mf.size else 0.0}
@@ -483,7 +528,7 @@ def decimate(r: dict, max_points: int = 3000) -> dict:
     sl = slice(None, None, step)
     out = {"t_min": (r["time"][sl] / 60).round(3).tolist(),
            "results": {k: np.round(v[sl], 2).tolist() for k, v in r["results"].items()},
-           "nodes": {k: np.round(r["nodes"][sl, IDX[k]], 2).tolist() for k in NODES}}
+           "nodes": {k: np.round(r["nodes"][sl, r["node_index"][k]], 2).tolist() for k in r["node_names"]}}
     Nl = len(r["P_total"])
     st2 = max(1, math.ceil(Nl / max_points))
     out["t_loss_min"] = (r["time"][1:][::st2] / 60).round(3).tolist()

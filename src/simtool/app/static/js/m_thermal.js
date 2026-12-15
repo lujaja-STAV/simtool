@@ -14,7 +14,11 @@ const TH_PARAMS = [
 ];
 
 async function thInfo(motor) {
-  try { return await api("/api/thermal/info", { project: S.project, motor: motor || S.ui.thMotor || null }); } catch (e) { toast(e.message, true); return null; }
+  try {
+    const info = await api("/api/thermal/info", { project: S.project, motor: motor || S.ui.thMotor || null });
+    if (info && info.nodes && info.nodes.mass) TH_NODES = info.nodes.mass;   // nodes of the network of the motor model (REQ-THERM-051)
+    return info;
+  } catch (e) { toast(e.message, true); return null; }
 }
 const thNode = (id) => S.project.architecture.nodes.find((n) => n.id === id);
 function thNoMotor(box) {
@@ -51,9 +55,9 @@ page("thermal.run", {
       const pats = m.patterns || [];
       $("trForm").innerHTML = `${info.motors.length ? `<label class="field"><span>Motor</span><select data-bind="thermal|motor"><option value="">first motor</option>${info.motors.map((x) => `<option value="${esc(x.id)}" ${x.id === t.motor ? "selected" : ""}>${esc(x.name)}${x.has_data ? "" : " (no data)"}</option>`).join("")}</select></label>` : ""}
         ${bound("thermal", "ambient_C", "Ambient temperature", "°C", { help: "Temperature of the inlet air; a case can have its own." })}
-        ${bound("thermal", "initial", "Start", "", { options: [["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "the eight nodes given"]] })}
+        ${bound("thermal", "initial", "Start", "", { options: [["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "every node given"]] })}
         ${t.initial === "given" ? `${bound("thermal", "initial_C.winding", "Winding at the start", "°C")}${bound("thermal", "initial_C.yoke", "Yoke at the start", "°C")}${bound("thermal", "initial_C.rotor", "Rotor at the start", "°C", { help: "The other nodes are derived from these three." })}` : ""}
-        ${t.initial === "nodes" ? ["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"].map((k) => bound("thermal", "initial_nodes." + k, (info.nodes.labels[k] || k) + " at the start", "°C")).join("") : ""}
+        ${t.initial === "nodes" ? info.nodes.mass.map((k) => bound("thermal", "initial_nodes." + k, (info.nodes.labels[k] || k) + " at the start", "°C")).join("") : ""}
         ${bound("thermal", "step_s", "Integration step", "s", { help: "Integration step dt (default 2 s). The losses are computed every 0.25 s and averaged over the step; implicit Euler, stable for any step." })}
         ${m.id ? `<div class="th-motor">
           <div class="kv"><span>Model</span><b>${m.model ? esc(m.model) : '<span class="muted">no model: generic data</span>'}</b></div>
@@ -157,7 +161,7 @@ page("thermal.advanced", {
       const n = Object.keys(ov).length;
       box.innerHTML = `<div class="banner error">These parameters come preconfigured and are normally not changed: they change every thermal result of ${esc(m.name)}. Defaults: ${esc(info.defaults_origin)}.</div>
         <div class="row"><b>${esc(m.name)}</b><span class="muted">${n} parameter${n === 1 ? "" : "s"} changed</span><span class="grow"></span><button type="button" class="btn small danger" id="taReset" ${n ? "" : "disabled"}>Restore defaults</button><button type="button" class="btn small" data-route="thermal.motor">Back to motor data</button></div>
-        <div class="grid-2">${TH_PARAMS.map(([title, ps]) => `<div class="card"><div class="card-head"><span class="card-title">${esc(title)}</span></div>
+        <div class="grid-2">${(info.param_groups || TH_PARAMS).map(([title, ps]) => `<div class="card"><div class="card-head"><span class="card-title">${esc(title)}</span></div>
           <div class="table-wrap"><table class="table edit compact"><thead><tr><th>Parameter</th><th class="num">Default</th><th class="num">Value</th></tr></thead><tbody>
           ${ps.map(([k, lab]) => `<tr class="${k in ov ? "warnrow" : ""}"><td>${esc(lab)} <span class="muted mono">${esc(k)}</span></td><td class="num mono">${esc(info.defaults[k])}</td>
             <td class="num"><input type="text" class="num" data-ta="${esc(k)}" value="${esc(ov[k] ?? "")}" placeholder="${esc(info.defaults[k])}"></td></tr>`).join("")}</tbody></table></div></div>`).join("")}</div>`;
@@ -283,14 +287,14 @@ function tbMountPlots() { (S.ui.tbSpecs || []).forEach((sp) => { if ($("ip_" + s
 
 /* ================================================================== thermal settings of a case, in the case (REQ-PERF-089)
    Kept where they always were (project.thermal.cases[id]); edited in the group «Thermal» of the simulation case. */
-const TH_NODES = ["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"];
+let TH_NODES = ["WS", "WE", "TT", "TY", "TF", "RB", "RR", "RC"];   // replaced by the nodes of the motor model (thInfo)
 function thCaseFields(id) {
   const o = (TH().cases || {})[id] || {}, amb = TH().ambient_C ?? 25;
   const num = (k, lab, val, ph, help) => `<label class="field"><span>${esc(lab)}${help ? " " + helpBtn(help) : ""}</span><input type="text" class="num" data-thk="${k}" name="${k.split("|").pop()}" value="${esc(val ?? "")}" placeholder="${esc(ph ?? "")}"></label>`;
   return num("ambient_C", "Ambient temperature (°C)", o.ambient_C, amb, "Inlet air of the motor and ambient of the battery in this case; empty: the default of Performance › Thermal › Settings.")
-    + `<label class="field"><span>Start of the motor</span><select data-thk="initial">${[["", "default"], ["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "the eight nodes given"]].map(([v, l]) => `<option value="${v}" ${(o.initial || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`
+    + `<label class="field"><span>Start of the motor</span><select data-thk="initial">${[["", "default"], ["ambient", "cold, at the ambient"], ["given", "given winding, yoke and rotor"], ["nodes", "every node given"]].map(([v, l]) => `<option value="${v}" ${(o.initial || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`
     + (o.initial === "given" ? ["winding", "yoke", "rotor"].map((k) => num(`initial_C|${k}`, `${k[0].toUpperCase() + k.slice(1)} at the start (°C)`, (o.initial_C || {})[k], "")).join("") : "")
-    + (o.initial === "nodes" ? `<label class="field"><span>Eight nodes at the start (°C) ${helpBtn("WS, WE, TT, TY, TF, RB, RR, RC separated by commas.")}</span><input type="text" data-thk="nodes" value="${esc(TH_NODES.map((k) => (o.initial_nodes || {})[k] ?? "").join(", ").replace(/^(, )+$/, ""))}" placeholder="WS, WE, TT, TY, TF, RB, RR, RC"></label>` : "")
+    + (o.initial === "nodes" ? `<label class="field"><span>Nodes at the start (°C) ${helpBtn(`${TH_NODES.join(", ")} separated by commas: the nodes with mass of the thermal network of the motor.`)}</span><input type="text" data-thk="nodes" value="${esc(TH_NODES.map((k) => (o.initial_nodes || {})[k] ?? "").join(", ").replace(/^(, )+$/, ""))}" placeholder="${esc(TH_NODES.join(", "))}"></label>` : "")
     + (thHasBattery() || o.bat_T0_C != null ? num("bat_T0_C", "Initial cell temperature (°C)", o.bat_T0_C, "battery form", "Traction battery only; empty: the value of the battery form.") : "");
 }
 function thCaseBind(box, id) {

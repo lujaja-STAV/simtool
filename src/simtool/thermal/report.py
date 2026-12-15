@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from .network import IDX, LABELS, NODES
 from .run import LIMIT_KEYS, RESULTS, check_limits
 
 
@@ -22,8 +21,8 @@ def fig_temperatures(r: dict, nodes: bool = False, limits: dict | None = None):
     t = r["time"] / 60
     series = figstyle.series()
     if nodes:
-        for k, name in enumerate(NODES):
-            ax.plot(t, r["nodes"][:, IDX[name]], lw=1.0, color=series[k % len(series)], label=LABELS[name],
+        for k, name in enumerate(r["node_names"]):
+            ax.plot(t, r["nodes"][:, r["node_index"][name]], lw=1.0, color=series[k % len(series)], label=r["node_labels"][name],
                     ls="-" if k < len(series) else "--")
     else:
         for k, (key, lab) in enumerate(RESULTS.items()):
@@ -134,7 +133,11 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
         rep.text("No thermal simulation: the traction motor has no loss data.")
         return
     r0 = runs[0]
-    rep.text([f"Thermal network of {r0['motor']} (8 nodes with mass and 2 air nodes without mass) driven by the losses of the motor "
+    from .network import NODES
+    nm, names = r0["n_mass"], r0["node_names"]
+    own = ", declared in its model (A.7)" if list(names) != NODES else ""
+    rep.text([f"Thermal network of {r0['motor']} ({nm} nodes with mass and {len(names) - nm} air nodes without mass{own}) "
+              f"driven by the losses of the motor "
               f"along each simulation: the efforts of the run shared out over the motors that pull or brake. Step "
               f"{st['step_s']:g} s. Repetition of the load cycle and initial state per simulation as in the table "
               f"(project default: {'cold start at the ambient' if st['initial'] == 'ambient' else 'given start temperatures'}, "
@@ -168,13 +171,13 @@ def excel(project: dict, runs: list[dict], theme: dict | None = None, battery_ru
                    description="Maximum temperatures of the traction motor in every simulation.")
     for r in runs:
         step = max(1, len(r["time"]) // 20000)
-        head = ["Time (s)"] + list(RESULTS.values()) + [LABELS[k] for k in NODES] + \
+        head = ["Time (s)"] + list(RESULTS.values()) + [r["node_labels"][k] for k in r["node_names"]] + \
             ["Speed (rpm)", "Torque (N·m)", "Losses (kW)"]
         rows = []
         for i in range(0, len(r["time"]), step):
             j = max(i - 1, 0)
             rows.append([round(float(r["time"][i]), 2)] + [round(float(r["results"][k][i]), 2) for k in RESULTS] +
-                        [round(float(r["nodes"][i, IDX[k]]), 2) for k in NODES] +
+                        [round(float(r["nodes"][i, r["node_index"][k]]), 2) for k in r["node_names"]] +
                         [round(float(r["speed"][j]), 1), round(float(r["torque"][j]), 1),
                          round(float(r["P_total"][j]) / 1e3, 3)])
         book.table(str(r["name"])[:28], head, rows, description=f"Temperatures of {r['motor']} along {r['name']}.")

@@ -229,7 +229,7 @@ def test_node_loss_allocation_of_appendix_a3():
     net = network.Network(dict(defaults.NETWORK))
     p = net.p
     T = np.full(10, 150.0)
-    P, by = net.split(1000.0, 400.0, mo, 700.0, 600.0, 90.0, 40.0, T)
+    P, by = net.split(1000.0, 400.0, mo, 700.0, (1 - p["K_HR"]) * 600.0, p["K_HR"] * 600.0, 90.0, 40.0, T)
     cs, cr = mo.copper(1000.0, 400.0, 150.0, 150.0)
     assert P[IDX["WS"]] == pytest.approx(p["PHI"] * cs + (1 - p["K_HR"]) * 600.0)
     assert P[IDX["WE"]] == pytest.approx((1 - p["PHI"]) * cs)
@@ -352,7 +352,7 @@ def test_parameter_names_are_those_of_appendix_a():
     import re
     text = (Path(__file__).parents[1] / "docs" / "requirements" / "thermal.md").read_text(encoding="utf-8")
     a5 = text[text.index("### A.5"):text.index("### A.6")].split("\n", 1)[1]
-    a6 = text[text.index("### A.6"):text.index("## History")].split("\n", 1)[1]
+    a6 = text[text.index("### A.6"):text.index("### A.7")].split("\n", 1)[1]
     tokens = lambda sec: set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", " ".join(re.findall(r"`([^`]+)`", sec))))
     assert tokens(a5) == set(defaults.NETWORK)
     assert tokens(a6) - {"harmonic"} == set(defaults.MOTOR) | set(defaults.OPTIONAL_MOTOR)   # U_BRAKE: REQ-THERM-031

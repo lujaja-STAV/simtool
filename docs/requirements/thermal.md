@@ -55,6 +55,8 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 | REQ-THERM-048 | **Compact initial state per case** (author, 2026-12-10: «this is huge»). In Thermal → Simulations, the column *Initial state* of the table *Per simulation* is as narrow as its content: the choice (default, cold, given W·Y·R, 8 nodes) takes the width of its text, and the winding, yoke and rotor temperatures (or the 8 nodes) are small fields on the same line, inside the cell. | Medium | Done |
 | REQ-THERM-049 | **Load cycle only per case** (author, 2026-12-10: «I would remove it from Thermal: Simulations, because in the end it is defined in each case»). Thermal → Simulations has no default load cycle (repeated N times / for a duration): the repetition is set only in each simulation case (Performance → Simulation cases, group «Thermal»: one time, N cycles, up to a duration, up to steady state); a case that does not set it runs one time. The External profile chooses its own load cycle, as for the battery. Existing projects (format 11): the setting of Thermal is copied into every case without its own, with a note when the project is opened (format 12). The columns of the tables *Per simulation* (motor and battery) take the width of their content and the case the rest (REQ-THERM-048). | High | Done |
 | REQ-THERM-050 | **Thermal is part of Performance** (author, 2026-12-13). The pages of this module move into Performance (REQ-PERF-087…090): settings, external profile and network parameters in Performance › Thermal; the per-case settings in each simulation case; the results in Performance › Simulations › Case analysis and Summary. The family switch of REQ-THERM-044 stays only on the external profile. The models and calculations of this file do not change. | High | Done |
+| REQ-THERM-051 | **Thermal network defined in the motor model file** (author, 2026-12-15: «do not hesitate to change the number of nodes or the architecture of the motor thermal model; something at the base is wrong and now is the time to change it»). The fixed network of A.1 cannot follow the cooling concept of each motor (e.g. a closed, self-ventilated motor whose outer air flows through ducts in the stator core and whose inner air gives its heat to the core, not directly to the outer air). The motor model file (REQ-THERM-024, REQ-VEH-046) may therefore hold an optional section `topology` (Appendix A.7) that declares the nodes with mass, the air nodes without mass, the conduction and convection links, the share of each loss type in each node, the result temperatures (winding, rotor, stator yoke) as weighted means of nodes and the initial temperature of every node from the given winding, yoke and rotor temperatures. Its parameters stay in the `network` section, with the names the topology gives them. Without `topology` the network is the base network of A.1 and nothing changes for existing models and projects. The model checker (REQ-VEH-046) checks the topology completely (A.7) with one clear message per problem. Results, plots, the Excel and the report list the nodes of the model of each motor; the initial state «all nodes given» (REQ-THERM-027) and the advanced network settings (REQ-THERM-021) list the nodes and parameters of that model. Integration (A.2), losses (A.3), ventilation and outlet air (A.1) are unchanged. | High | Done 0.1.0 (model, checker, UI, tests) |
+| REQ-THERM-052 | **Share of the harmonic losses in the rotor depends on the pulse pattern and the stator frequency** (author, 2026-12-15, from the fit of a motor model to reference simulations with two pulse patterns). The harmonic currents of the converter flow at the carrier frequencies (asynchronous modulation) or at low multiples of the stator frequency (synchronous pulse numbers), and the stator and rotor AC resistances rise very differently with frequency (skin effect), so the constant share `K_HR` of A.3 is replaced, when the model gives it, by a curve `rotor_share` per pulse pattern: points [f1 (Hz), share (0…1)], interpolated linearly in f1 and held constant outside its range; the rotor part of the harmonic losses goes to the nodes of `harmonic_rotor`, the rest to `harmonic_stator` (A.7; for the base network: RB and WS). Without the curve, `K_HR` as before. The curve is data of the motor (computed outside the application from the stator and rotor resistances versus frequency of the motor supplier and the pulse pattern of the converter) and goes in the model file next to the harmonic loss curves of that pattern. | High | Done 0.1.0 (model, checker, UI, tests) |
 
 ## Appendix A — Traction motor model (normative, REQ-THERM-016/017/020)
 
@@ -155,6 +157,42 @@ Optional, default 0 (REQ-THERM-033/034): `X_CU1_1 X_CU1_2 X_CU2_1 X_CU2_2 X_FE_1
 P_FRIC0 N_REF MEXP_FR P_ADD PSI_MIN_PU I_WP U_TRAC F_ASYNC`, optional `U_BRAKE` (REQ-THERM-031), and the harmonic curves: one frequency grid and, per
 pulse pattern, a traction and a braking curve (W). Per simulation: pulse pattern and u_brake.
 
+
+### A.7 Network defined in the model file (optional section `topology`, REQ-THERM-051/052)
+
+    topology:
+      nodes: {WS: Stator copper in slots, WE: End windings, ...}   # nodes with mass, capacity C_<node> in `network`
+      air: {AI: Inner air, AE: Outer air}                          # nodes without mass; AE is required
+      conduction: [[WS, WE, G_WSE], ...]                           # constant conductance, parameter in `network`
+      convection: [[TY, AE, G_YE], ...]                            # G = <p>0 + <p>1·u, u = (|n|/n_max)^U_EXP
+      losses:                                                      # share of each loss type in each node
+        stator_copper: {WS: PHI, WE: 1 - PHI}                      #   copper at the temperature of its node
+        rotor_copper: {RB: KB, RR: 1 - KB}
+        iron: {TT: K_FT, TY: 1 - K_FT}
+        harmonic_stator: {WS: 1}
+        harmonic_rotor: {RB: 1}
+        additional: {RC: K_AR, TT: 1 - K_AR}
+        friction: {TF: K_FB, AI: K_FI, AE: 1 - K_FB - K_FI}
+      results:                                                     # weighted means of nodes
+        winding: {WS: PHI, WE: 1 - PHI}
+        rotor: {RB: KB, RR: 1 - KB}
+        yoke: {TY: 1}
+      initial: {WS: Ts, WE: Ts, TT: 0.5*Ts + 0.5*Ty, ...}          # every node with mass, from Ts, Ty, Tr, Ta
+
+Shares, weights and initial temperatures are expressions of numbers and names of `network` parameters (the initial
+ones also of `Ts`, `Ty`, `Tr`, `Ta`) with `+ − * /` and parentheses only. The outer air AE keeps its link to the
+ambient 2·W·(T_AE − T_a), W = W0 + W1·|n|/n_max, and the outlet air T_out = 2·T_AE − T_a (A.1); no other node is
+connected to the ambient. Harmonic losses (with the overload factor, A.3) are split into rotor = share·P_h and
+stator = (1 − share)·P_h, share = the `rotor_share` curve of the pulse pattern at the stator frequency f1 of each
+point of the fine grid (REQ-THERM-052), else `K_HR`; for the base network the rotor part goes to RB and the stator part
+to WS, as in A.3. The speed factors of REQ-THERM-033 apply before the allocation; the optional node RX of
+REQ-THERM-034 belongs to the base network only (with `topology`, declare the node).
+
+Checks of the model file: node names unique, letters and digits; every link joins two declared nodes and names a
+parameter of `network` (conductances ≥ 0; capacities > 0); the seven loss types are all allocated, every share within
+0…1 and the shares of each type add up to 1; the weights of each result add up to 1; every node with mass has an
+initial temperature; every node is connected, through links, to AE (else the network has no solution).
+
 ## History
 
 - Entries before 2026-11-30 use internal development build numbers (0.1–0.6); no version had been released. Everything done or planned so far belongs to the first release, 0.1.0; numbered versions start after it.
@@ -195,3 +233,4 @@ pulse pattern, a traction and a braking curve (W). Per simulation: pulse pattern
 - 2026-12-10: THERM-048: compact column «Initial state» in the per-simulation table, asked by the author; done.
 - 2026-12-10: THERM-049: the default load cycle leaves Thermal → Simulations (set per case only); column widths of the per-simulation tables; asked by the author; done.
 - 2026-12-13: THERM-050 (the Thermal pages become part of Performance, REQ-PERF-087…090), asked by the author; done.
+- 2026-12-15: THERM-051 (thermal network defined in the motor model file, Appendix A.7) and THERM-052 (share of the harmonic losses in the rotor per pulse pattern and stator frequency), from the author's request to rethink the architecture of the motor thermal model after the fit to reference simulations of one motor with two pulse patterns. Implemented the same day: model, model checker, results, report, Excel, initial state and advanced settings follow the nodes of the model; the base network written as a topology gives the same results.

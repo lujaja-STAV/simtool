@@ -5,9 +5,11 @@ The file is the one of the local defaults (Appendix A of ``docs/requirements/the
     format: simtool-motor-1            # identifier (REQ-GEN-044); files of earlier versions without it are accepted
     name: Motor X                      # optional (default: the file name)
     network: {n_max: …, C_WS: …, …}    # A.5; the keys not given take the generic values (and are reported)
+    topology: {nodes: …, air: …, …}    # optional: the network of the motor (A.7, REQ-THERM-051); its parameters in network
     motor:                             # A.6: every key of ``defaults.MOTOR`` is mandatory
       ZP: …
-      harmonic: {<pattern>: {traction: [[f_Hz, P_W], …], braking: [[f_Hz, P_W], …]}}
+      harmonic: {<pattern>: {traction: [[f_Hz, P_W], …], braking: [[f_Hz, P_W], …],
+                             rotor_share: [[f1_Hz, share], …]}}     # rotor_share optional (REQ-THERM-052)
 
 :func:`parse` checks the whole file **before** anything is used and raises one ``ValueError`` that lists every
 problem found, like the battery loader (REQ-VEH-041). Values are never corrected or replaced.
@@ -20,8 +22,9 @@ from pathlib import Path
 
 from ..core import strictyaml
 from . import defaults as dflt
+from . import topology as topo_mod
 
-_TOP = ("format", "name", "network", "motor")
+_TOP = ("format", "name", "network", "topology", "motor")
 FORMAT = "simtool-motor-1"
 _FRACTIONS = ("PHI", "KB", "K_HR", "K_FT", "K_FI", "K_RX")          # shares: 0…1
 _POSITIVE_MOTOR = ("ZP", "RS_150", "RR_150", "LH", "LSIG_R", "PSIH_REF", "PSIH_WP", "F_REF", "N_REF", "I_WP", "U_TRAC")
@@ -87,16 +90,26 @@ def check(d, filename: str = "model.yaml") -> tuple[list[str], dict | None]:
         E.append("network: a section is expected")
         net_in = {}
 
+    topology, extra = None, []
+    if d.get("topology") is not None:                  # REQ-THERM-051: the network of the motor (A.7)
+        tp, top = topo_mod.check(d["topology"])
+        E.extend(tp)
+        if top is not None:
+            topology = d["topology"]
+            extra = [k for k in top["params"] if k not in dflt.NETWORK]
     network = copy.deepcopy(dflt.NETWORK)
     given = []
     for k, v in net_in.items():
-        if k not in dflt.NETWORK:
-            E.append(f"network: unknown parameter «{k}»")
+        if k not in dflt.NETWORK and k not in extra:
+            E.append(f"network: unknown parameter «{k}»" + (" (not named by the topology)" if topology else ""))
             continue
         x = num(v, f"network.{k}", _rule_network(k))
         if x is not None:
             network[k] = x
             given.append(k)
+    E.extend(f"network.{k}: missing (named by the topology)" for k in extra if k not in net_in)
+    if topology is not None and not E:
+        E.extend(topo_mod.validate(top, network))
 
     motor, harmonic = {}, {}
     if isinstance(d.get("motor"), dict):
@@ -117,8 +130,11 @@ def check(d, filename: str = "model.yaml") -> tuple[list[str], dict | None]:
 
     if E:
         return E, None
-    return [], {"name": str(name).strip() if name is not None else Path(filename).stem, "network": network,
-                "motor": motor, "harmonic": harmonic, "network_given": given}
+    out = {"name": str(name).strip() if name is not None else Path(filename).stem, "network": network,
+           "motor": motor, "harmonic": harmonic, "network_given": given}
+    if topology is not None:
+        out["topology"] = copy.deepcopy(topology)
+    return [], out
 
 
 def _harmonic(harm, E, num) -> dict:
@@ -135,27 +151,32 @@ def _harmonic(harm, E, num) -> dict:
         if not isinstance(cur, dict):
             E.append(f"{path}: a section with «traction» and «braking» is expected")
             continue
-        E.extend(f"{path}: unknown key «{k}» (allowed: traction, braking)" for k in cur if k not in ("traction", "braking"))
+        E.extend(f"{path}: unknown key «{k}» (allowed: traction, braking, rotor_share)" for k in cur
+                 if k not in ("traction", "braking", "rotor_share"))
         res = {}
-        for mode in ("traction", "braking"):
+        for mode in ("traction", "braking", "rotor_share"):
             rows = cur.get(mode)
             p = f"{path}.{mode}"
+            share = mode == "rotor_share"
             if rows is None:
-                E.append(f"{p}: missing")
+                if not share:
+                    E.append(f"{p}: missing")
                 continue
+            what = "[f1 Hz, share 0…1]" if share else "[frequency Hz, losses W]"
             if not isinstance(rows, list) or len(rows) < 2 or any(not isinstance(r, (list, tuple)) or len(r) != 2
                                                                   for r in rows):
-                E.append(f"{p}: a list of two or more [frequency Hz, losses W] pairs is expected")
+                E.append(f"{p}: a list of two or more {what} pairs is expected")
                 continue
+            rule = (lambda x: 0 <= x <= 1, "between 0 and 1") if share else (lambda x: x >= 0, "0 or more")
             pts = [(num(a, f"{p}[{i + 1}] frequency", (lambda x: x >= 0, "0 or more")),
-                    num(b, f"{p}[{i + 1}] losses", (lambda x: x >= 0, "0 or more"))) for i, (a, b) in enumerate(rows)]
+                    num(b, f"{p}[{i + 1}] {'share' if share else 'losses'}", rule)) for i, (a, b) in enumerate(rows)]
             if any(x is None or y is None for x, y in pts):
                 continue
             if any(b[0] <= a[0] for a, b in zip(pts, pts[1:])):
                 E.append(f"{p}: the frequencies must increase")
                 continue
             res[mode] = [[x, y] for x, y in pts]
-        if len(res) == 2:
+        if "traction" in res and "braking" in res:
             out[str(pat)] = res
     return out
 
