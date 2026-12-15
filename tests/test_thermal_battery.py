@@ -175,3 +175,34 @@ def test_sweep_follows_the_battery_temperatures():
     assert "cell_max_C" in out["metrics"] and all(v is not None for v in cell) and cell[1] > cell[0]
     off = sweep.run(p, "component:traction_battery:T_amb_C", 10, 30, 2, thermal=False, battery=False)
     assert "cell_max_C" not in off["metrics"]
+
+
+def test_battery_columns_of_another_software_are_read():
+    """REQ-PERF-102: battery columns pasted from Excel: roles and units found, K to °C, p.u. to %."""
+    from simtool.performance import external
+    r = external.read("Time [s]\tP bat [kW]\tT cell [°C]\tSOC [%]\n0\t0\t25\t80\n1\t200\t25,1\t79,9\n2\t-100\t25,2\t79,95")
+    assert r["kind"] == "battery" and r["roles"] == ["time", "power", "cell", "soc"] and "error" not in r
+    r = external.read("0\t0\t298.15\t0.8\n10\t100000\t299.15\t0.79", kind="battery")
+    cy = r["cycle"]
+    assert r["units"] == {"time": "s", "power": "W", "cell": "K", "soc": "p.u."}
+    assert cy["power"][1] == pytest.approx(100) and cy["cell"][0] == pytest.approx(25) and cy["soc"][1] == pytest.approx(79)
+    r = external.read("0\t0\t0\n1\t1\t1", kind="battery", roles=["time", "ignore", "ignore"])
+    assert "at least one" in r["error"]
+
+
+def test_battery_compared_with_its_thermal_run():
+    """REQ-PERF-102: the SimTool battery of the case against itself gives no difference; the figures are those of the run."""
+    from simtool.app import api
+    from simtool.performance import batch
+    p = _project()
+    res = batch.run_cases(p)[0]
+    run = tb.run_case(p, res, tb.brun.nodes(p)[0])
+    cycle = {"kind": "battery", "case": res["case"]["id"], "t": list(run["time"] - run["time"][0]),
+             "power": list(run["P"] / 1e3), "cell": list(run["T"]), "soc": list(run["soc"] * 100)}
+    out = api.perf_external_compare(p, cycle)
+    keys = {x["key"] for x in out["rows"]}
+    assert {"T_max_C", "soc_min_pct", "E_dis_kWh", "P_dis_kW"} <= keys
+    assert all(abs(x["diff"]) < 1e-6 for x in out["rows"])
+    assert out["battery"]["id"] == "bat1" and set(out["simtool"]) == {"t", "P", "T", "soc"}
+    only_T = api.perf_external_compare(p, {**cycle, "power": None, "soc": None})
+    assert {x["key"] for x in only_T["rows"]} == {"duration_s", "T_max_C", "T_end_C"}

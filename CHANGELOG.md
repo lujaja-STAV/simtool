@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Traction batteries in the 3D train** (REQ-PERF-101): a box per battery on its car; in the 3D playback «by temperature»
+  colours them by the cell temperature of the case, with a label.
+- **Compare the traction battery with another software** (REQ-PERF-102): Compare › «With another software» accepts
+  pasted battery columns (time · power · cell temperature · SOC) and compares them with the battery thermal run of a case.
 - **The traction battery wherever the traction motor is** (REQ-PERF-098): own check box «Thermal validation of the
   traction battery» in Simulations › Report; «Battery temperatures» in the parameter sweeps (cell and coolant maxima) and
   the battery parameters that change them can be swept; coolant column and limits on hover in Summary; the start screen

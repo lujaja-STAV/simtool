@@ -14,15 +14,19 @@ import numpy as np
 RPM = 2 * math.pi / 60
 MAX_POINTS = 6000
 
-ROLES = ("time", "speed", "torque", "effort", "ignore")
+ROLES = ("time", "speed", "torque", "effort", "power", "cell", "soc", "ignore")
 UNITS = {
     "time": {"s": 1.0, "ms": 1e-3, "min": 60.0, "h": 3600.0},
     "speed_motor": {"rpm": 1.0, "rad/s": 1 / RPM},                   # → rpm
     "speed_vehicle": {"km/h": 1.0, "m/s": 3.6},                       # → km/h
     "torque": {"N·m": 1.0, "kN·m": 1e3},                              # → N·m
     "effort": {"kN": 1.0, "N": 1e-3},                                 # → kN
+    "power": {"kW": 1.0, "W": 1e-3, "MW": 1e3},                       # → kW (REQ-PERF-102)
+    "cell": {"°C": 1.0, "K": 1.0},                                    # → °C (K: minus 273.15)
+    "soc": {"%": 1.0, "p.u.": 100.0},                                 # → %
 }
-KINDS = {"motor": "Motor cycle", "vehicle": "Vehicle level"}
+KINDS = {"motor": "Motor cycle", "vehicle": "Vehicle level", "battery": "Traction battery"}
+BATTERY_ROLES = ("power", "cell", "soc")
 
 _WORDS = {
     "time": ("time", "tiempo", "zeit", "temps", "t", "tps", "seconds", "segundos"),
@@ -166,10 +170,77 @@ def _guess_head(head: str) -> tuple[str | None, str | None]:
 MOTOR_SPEED, VEHICLE_SPEED = ("rpm", "rad/s"), ("km/h", "m/s")
 
 
+# ------------------------------------------------------------------ traction battery columns (REQ-PERF-102)
+_BAT_WORDS = {
+    "soc": ("soc", "state of charge", "estado de carga", "ladezustand", "carga"),
+    "cell": ("cell", "celda", "zelle", "temperature", "temperatura", "temp", "t_cell", "tcell", "t cell", "°c", "degc"),
+    "power": ("power", "potencia", "leistung", "puissance", "p", "p_bat", "pbat", "kw", "mw"),
+}
+
+
+def _guess_bat(head: str) -> tuple[str | None, str | None]:
+    """Role and unit of a battery column from its header («SOC [%]», «T cell (°C)», «P [kW]»…)."""
+    if not head:
+        return None, None
+    low = head.lower()
+    bracket = " ".join(re.findall(r"[\[(]([^\])]*)[\])]", low)) or low
+    w = _words(head)
+    for r in ("soc", "cell", "power"):
+        if any(k in w for k in _BAT_WORDS[r]) or any(len(k) > 3 and k in low for k in _BAT_WORDS[r]):
+            unit = None
+            if r == "soc":
+                unit = "%" if "%" in low else ("p.u." if re.search(r"p\.?u\.?|0\s*[-…]\s*1", bracket) else None)
+            elif r == "cell":
+                unit = "K" if re.search(r"(?<![°º])\bk\b", bracket) and "°" not in bracket else "°C"
+            else:
+                unit = "MW" if re.search(r"\bmw\b", bracket) else "kW" if re.search(r"\bkw\b", bracket) else \
+                    "W" if re.search(r"\bw\b", bracket) else None
+            return r, unit
+    if "%" in low:
+        return "soc", "%"
+    if "°" in low:
+        return "cell", "°C"
+    r, u = _guess_head(head)
+    return ("time", u) if r == "time" else (None, None)
+
+
+def _looks_battery(parsed: dict) -> bool:
+    heads = parsed["headers"]
+    motor = [_guess_head(h)[0] for h in heads]
+    bat = [_guess_bat(h)[0] for h in heads]
+    if any(r in ("soc", "cell") for r in bat):
+        return True
+    return "power" in bat and not any(r in ("speed", "torque", "effort") for r in motor)
+
+
+def _guess_battery(parsed: dict) -> dict:
+    heads, a = parsed["headers"], parsed["data"]
+    n = a.shape[1]
+    roles, units = ["ignore"] * n, {}
+    for j, h in enumerate(heads):
+        r, u = _guess_bat(h)
+        if r and r not in roles:
+            roles[j] = r
+            if u:
+                units[r] = u
+    if "time" not in roles:
+        for j in range(n):
+            if roles[j] == "ignore" and np.all(np.diff(a[:, j]) >= 0) and a[-1, j] > a[0, j]:
+                roles[j] = "time"
+                break
+    free = [j for j in range(n) if roles[j] == "ignore" and not heads[j]]
+    for r in BATTERY_ROLES:                       # no headers: power, cell temperature, SOC in that order
+        if r not in roles and free:
+            roles[free.pop(0)] = r
+    return {"kind": "battery", "roles": roles, "units": fill_units(a, roles, units, "battery")}
+
+
 def guess(parsed: dict, kind: str | None = None) -> dict:
     """Proposed kind (motor cycle or vehicle level), role of every column and unit of each role. With several speed
     columns (motor rpm and vehicle km/h) or both a torque and an effort, the ones of the kind are taken: the motor
     speed and the torque for a motor cycle, the vehicle speed and the effort at vehicle level."""
+    if kind == "battery" or (kind not in KINDS and _looks_battery(parsed)):
+        return _guess_battery(parsed)
     heads, a = parsed["headers"], parsed["data"]
     n = a.shape[1]
     by_head = [_guess_head(h) for h in heads]
@@ -238,6 +309,20 @@ def fill_units(a, roles, units: dict, kind: str) -> dict:
     col = lambda r: a[:, roles.index(r)] if r in roles else None   # noqa: E731
     if out.get("time") not in UNITS["time"]:
         out["time"] = "s"
+    if kind == "battery":
+        for k in ("speed", "torque", "effort"):
+            out.pop(k, None)
+        for r, dflt in (("power", lambda v: "W" if np.nanmax(np.abs(v)) > 20000 else "kW"),
+                        ("cell", lambda v: "K" if np.nanmin(v) > 200 else "°C"),
+                        ("soc", lambda v: "p.u." if np.nanmax(np.abs(v)) <= 1.0 else "%")):
+            v = col(r)
+            if v is None:
+                out.pop(r, None)
+            elif out.get(r) not in UNITS[r]:
+                out[r] = dflt(v)
+        return out
+    for k in BATTERY_ROLES:
+        out.pop(k, None)
     sp = UNITS["speed_motor" if kind == "motor" else "speed_vehicle"]
     if out.get("speed") not in sp:
         out["speed"] = "rpm" if kind == "motor" else "km/h"
@@ -282,6 +367,8 @@ def build(parsed: dict, kind: str, roles: list[str], units: dict) -> dict:
     a = parsed["data"]
     if len(roles) != a.shape[1]:
         raise ValueError("Choose what every column is")
+    if kind == "battery":
+        return _build_battery(a, roles, units)
     load_role = "torque" if kind == "motor" else "effort"
     for r, lab in (("time", "time"), ("speed", "speed"), (load_role, load_role)):
         if roles.count(r) != 1:
@@ -300,6 +387,34 @@ def build(parsed: dict, kind: str, roles: list[str], units: dict) -> dict:
             "rows": int(len(t))}
 
 
+def _build_battery(a: np.ndarray, roles: list[str], units: dict) -> dict:
+    """Battery columns in base units: ``t`` (s, from 0), ``power`` (kW, + discharge), ``cell`` (°C), ``soc`` (%)."""
+    for r in ("time", *BATTERY_ROLES):
+        if roles.count(r) > 1:
+            raise ValueError(f"Only one column can be the {BATTERY_LABELS[r].lower()}")
+    if "time" not in roles:
+        raise ValueError("Choose one column as time")
+    if not any(r in roles for r in BATTERY_ROLES):
+        raise ValueError("Choose at least one column as power, cell temperature or SOC")
+    units = fill_units(a, roles, units, "battery")
+    t = a[:, roles.index("time")] * UNITS["time"][units["time"]]
+    if np.any(np.diff(t) < 0):
+        k = int(np.flatnonzero(np.diff(t) < 0)[0]) + 2
+        raise ValueError(f"The time decreases at row {k} of the numbers: check the time column")
+    cols = {}
+    for r in BATTERY_ROLES:
+        if r in roles:
+            v = a[:, roles.index(r)] * UNITS[r][units[r]]
+            cols[r] = v - 273.15 if r == "cell" and units[r] == "K" else v
+    t = t - t[0]
+    idx = thin(t, list(cols.values()))
+    return {"kind": "battery", "units": units, "t": [round(float(x), 3) for x in t[idx]], "rows": int(len(t)),
+            **{k: [round(float(x), 4) for x in v[idx]] for k, v in cols.items()}}
+
+
+BATTERY_LABELS = {"time": "Time", "power": "Power", "cell": "Cell temperature", "soc": "SOC"}
+
+
 def read(text: str, kind: str | None = None, roles: list | None = None, units: dict | None = None) -> dict:
     """Parse the pasted text and build the cycle with the choices given (the proposed ones where missing)."""
     p = parse(text)
@@ -310,7 +425,7 @@ def read(text: str, kind: str | None = None, roles: list | None = None, units: d
     u = dict(g["units"]) if not given else {}
     if given:                                      # units read from the headers of the columns chosen
         for j, r in enumerate(roles):
-            hr, hu = _guess_head(p["headers"][j])
+            hr, hu = (_guess_bat if kind == "battery" else _guess_head)(p["headers"][j])
             if r != "ignore" and hu and (r == hr or {r, hr} <= {"torque", "effort"}):
                 u[r] = hu
     u.update({k: v for k, v in (units or {}).items() if v})
@@ -431,3 +546,67 @@ def compare(res: dict, cycle: dict) -> dict:
     ext_out["t"] = [round(x + shift, 3) for x in ext_out["t"]]
     return {"simtool": _thin_series(sim), "other": ext_out, "rows": rows, "params": fb,
             "motor": "n" in ext and "n" in sim}
+
+
+# ------------------------------------------------------------------ traction battery against SimTool (REQ-PERF-102)
+BATTERY_FIGURES = [("duration_s", "Duration", "s", 0), ("P_dis_kW", "Maximum discharge power", "kW", 1),
+                   ("P_ch_kW", "Maximum charge power", "kW", 1), ("E_dis_kWh", "Energy discharged", "kWh", 2),
+                   ("E_ch_kWh", "Energy charged", "kWh", 2), ("T_max_C", "Maximum cell temperature", "°C", 1),
+                   ("T_end_C", "Cell temperature at the end", "°C", 1), ("soc_min_pct", "Minimum SOC", "%", 1),
+                   ("soc_end_pct", "SOC at the end", "%", 1)]
+
+
+def battery_figures(s: dict) -> dict:
+    """Key figures of a battery series ``{t (s), P (kW), T (°C), soc (%)}``; only those of the quantities given."""
+    t = np.asarray(s["t"], float)
+    out = {"duration_s": float(t[-1] - t[0]) if len(t) else 0.0}
+    if s.get("P") is not None:
+        P = np.asarray(s["P"], float)
+        dt, Pm = np.diff(t), (P[1:] + P[:-1]) / 2
+        out.update({"P_dis_kW": float(max(0.0, np.max(P))), "P_ch_kW": float(max(0.0, -np.min(P))),
+                    "E_dis_kWh": float(np.sum(np.clip(Pm, 0, None) * dt) / 3600),
+                    "E_ch_kWh": float(np.sum(np.clip(-Pm, 0, None) * dt) / 3600)})
+    if s.get("T") is not None:
+        T = np.asarray(s["T"], float)
+        out.update({"T_max_C": float(np.max(T)), "T_end_C": float(T[-1])})
+    if s.get("soc") is not None:
+        q = np.asarray(s["soc"], float)
+        out.update({"soc_min_pct": float(np.min(q)), "soc_end_pct": float(q[-1])})
+    return out
+
+
+def compare_battery(project: dict, res: dict, cycle: dict) -> dict:
+    """The pasted battery columns next to the battery thermal run of the case (REQ-PERF-102)."""
+    from ..battery.run import nodes
+    from ..thermal import battery as tbat
+    bats = [n for n in nodes(project) if (n.get("params") or {}).get("model")]
+    if not bats:
+        raise ValueError("No traction battery with a model in the power architecture: load its model in its form")
+    node = next((n for n in bats if n.get("id") == cycle.get("battery")), bats[0])
+    run = tbat.run_case(project, res, node)
+    t = np.asarray(run["time"], float)
+    sim = {"t": t - t[0], "P": np.asarray(run["P"], float) / 1e3, "T": np.asarray(run["T"], float),
+           "soc": np.asarray(run["soc"], float) * 100}
+    ext = {"t": np.asarray(cycle["t"], float), "P": cycle.get("power"), "T": cycle.get("cell"), "soc": cycle.get("soc")}
+    a, b = battery_figures(sim), battery_figures(ext)
+    rows = []
+    for k, lab, unit, dec in BATTERY_FIGURES:
+        if k not in a or k not in b:
+            continue
+        x, y = a[k], b[k]
+        d = y - x
+        rows.append({"key": k, "label": lab, "unit": unit, "dec": dec, "simtool": x, "other": y, "diff": d,
+                     "pct": (100 * d / abs(x)) if abs(x) > 1e-9 else None})
+    shift = float(cycle.get("shift_s") or 0)
+
+    def thin_s(s: dict) -> dict:
+        keys = [k for k in ("P", "T", "soc") if s.get(k) is not None]
+        tt = np.asarray(s["t"], float)
+        idx = thin(tt, [np.asarray(s[k], float) for k in keys], 4000)
+        return {k: [round(float(x), 3) for x in np.asarray(s[k], float)[idx]] for k in ["t", *keys]}
+    other = thin_s(ext)
+    other["t"] = [round(x + shift, 3) for x in other["t"]]
+    return {"kind": "battery", "simtool": thin_s(sim), "other": other, "rows": rows,
+            "battery": {"id": node.get("id"), "name": node.get("name") or node.get("id")},
+            "batteries": [{"id": n.get("id"), "name": n.get("name") or n.get("id")} for n in bats],
+            "repeat": run.get("repeat_label")}

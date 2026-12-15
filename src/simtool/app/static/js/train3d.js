@@ -102,7 +102,7 @@ const T3D = (() => {
       if (shapeKey === "tram" && !isCab) doors = 1;
       if (shapeKey === "lowtram") doors = isCab || !own.length ? 1 : 0;
       const panto = anyPanto ? (c.components || []).some((x) => /pantograph/i.test(x)) : (TYPE_PANTO[type] || []).includes(i) && i < n;
-      return { name: c.name, index: i, len, cab, shape: shapeKey, doors, panto, bogies: own.map((b, k) => bog(b, at[k])),
+      return { name: c.name, index: i, len, cab, shape: shapeKey, doors, panto, bat: (c.batteries || []).map((b) => ({ id: b.id, name: b.name })), bogies: own.map((b, k) => bog(b, at[k])),
         shared: shared ? bog(c.bogies.at(-1), 1) : null, mass, axles, motN, offN: c.bogies.reduce((s, b) => s + b.axles.filter((a) => off.has(a.id)).length, 0) };
     });
     return { type, shape: shapeKey, cars, w: S.w || (shapeKey === "loco" || shapeKey === "shunter" ? 2.95 : 2.85), shoes: type === "emu-metro" && !anyPanto,
@@ -248,7 +248,7 @@ const T3D = (() => {
   /* The train of a spec as a group; returns the parts the views animate. */
   function buildTrain(K, LU, sp) {
     const { THREE, M, std } = K;
-    const train = new THREE.Group(), cars = [], spin = [], motorMats = [], convMats = [], pantos = [], gangways = [], bogies = [];
+    const train = new THREE.Group(), cars = [], spin = [], motorMats = [], convMats = [], pantos = [], gangways = [], bogies = [], bats = [];
     const n = sp.cars.length, W = sp.w;
     const total = sp.cars.reduce((a, c) => a + c.len, 0) + GAP * Math.max(0, n - 1);
     let x = -total / 2, yt = 0, wr = 0.43;
@@ -288,6 +288,13 @@ const T3D = (() => {
       } else if (car.shape === "lowtram" || car.shape === "tram") {
         const ac = new THREE.Mesh(new THREE.BoxGeometry(Math.min(3, len * 0.5), 0.35, 1.6), M.light); ac.position.set(0, S.yt + 0.17, 0); ac.castShadow = true; bodyGrp.add(ac);
       }
+      (car.bat || []).forEach((bt, k) => {                // REQ-PERF-101: a box per traction battery, roof or underfloor
+        const bm = std(0x12866B, { emissive: 0x12866B, emissiveIntensity: 0.05 }), under = S.yb > 0.6;
+        const bl = Math.min(2.6, len * 0.22), sgn = car.cab === "end" ? -1 : 1, bx = sgn * (len * (under ? 0.3 : 0.3) - k * (bl + 0.3));
+        const box = new THREE.Mesh(new THREE.BoxGeometry(bl, under ? 0.55 : 0.5, Math.min(1.7, W - 0.9)), bm);
+        box.position.set(bx, under ? S.yb - 0.28 : S.yt + 0.25, 0); box.castShadow = true; bodyGrp.add(box);
+        bats.push({ mesh: box, mat: bm, id: bt.id, name: bt.name, car: i });
+      });
       if (car.panto) {
         const lift = car.shape === "lowtram" ? 0.3 : 0, base = S.yt + 0.08 + lift;
         const add = (px, rot) => { const p = pantograph(K); p.position.set(px, base, 0); p.rotation.y = rot; p.userData.reach = 6.15 - base - 0.25; bodyGrp.add(p); setPanto(THREE, p, 0.15); pantos.push({ p, car: i, x: cx + px }); };
@@ -307,7 +314,7 @@ const T3D = (() => {
       cars.push({ grp, bodyGrp, body, x0: cx, car, convX: cx + convX });
       x += len + GAP;
     });
-    return { train, cars, spin, motorMats, convMats, pantos, gangways, bogies, total, yt, wr };
+    return { train, cars, spin, motorMats, convMats, pantos, gangways, bogies, bats, total, yt, wr };
   }
 
   function liveryUniforms(THREE, l) {
@@ -737,11 +744,14 @@ const T3D = (() => {
       track2 = makeProfTrack(K, LEN, false, false); track2.g.position.z = -5.4; st.scene.add(track2.g);
     }
     const Pmax = Math.max(1, ...run.P.map((p) => Math.abs(p)));
-    const S = { t: 0, i: 0, speed: 10, playing: true, flow: true, colour: data.temps ? "temp" : "load", lastX: run.x[0] || 0, vscale: data.vscale || 5 };
+    const S = { t: 0, i: 0, speed: 10, playing: true, flow: true, colour: data.temps || data.batTemps ? "temp" : "load", lastX: run.x[0] || 0, vscale: data.vscale || 5 };
     V.pb = S;
     const at = (r, t) => { let lo = 0, hi = r.t.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r.t[m] <= t) lo = m; else hi = m; } return lo; };
     function heatColor(u) { const c = new THREE.Color(), a = new THREE.Color(0x1A5FA8), m = new THREE.Color(0xF0A020), r = new THREE.Color(0xD92D20); u = Math.min(1, Math.max(0, u)); return u < 0.5 ? c.lerpColors(a, m, u * 2) : c.lerpColors(m, r, (u - 0.5) * 2); }
     const tempRange = data.temps ? [Math.min(...data.temps.T), Math.max(...data.temps.T)] : null;
+    const batRange = data.batTemps ? [Math.min(...data.batTemps.T), Math.max(...data.batTemps.T)] : null;
+    const batTags = data.batTemps ? T.bats.map((b) => { const d = document.createElement("div"); d.className = "t3d-tag"; V.el.querySelector(".t3d-labels").appendChild(d); return { d, b }; }) : [];
+    const wp = new THREE.Vector3();
     // tags over the motored bogies and over the trains in a comparison
     const tags = T.bogies.filter((b) => b.B.mot).map((b) => { const d = document.createElement("div"); d.className = "t3d-tag" + (b.B.off ? " iso" : ""); V.el.querySelector(".t3d-labels").appendChild(d); return { d, b }; });
     const ab = cmp ? ["A", "B"].map((k) => { const d = document.createElement("div"); d.className = "t3d-tag ab " + k.toLowerCase(); d.textContent = k === "A" ? data.label || "This case" : cmp.label; V.el.querySelector(".t3d-labels").appendChild(d); return d; }) : [];
@@ -777,6 +787,16 @@ const T3D = (() => {
         else { m.color.setHex(C.motor); m.emissive.setHex(regen ? C.ok : C.motor); m.emissiveIntensity = 0.15 + 1.6 * u; }
       });
       T.convMats.forEach((m) => { m.emissiveIntensity = 0.05 + 0.5 * u; });
+      let bcol = null;                                       // REQ-PERF-101: battery boxes by cell temperature
+      if (S.colour === "temp" && data.batTemps) {
+        const k = at(data.batTemps, S.t), Tb = data.batTemps.T[k];
+        bcol = heatColor((Tb - batRange[0]) / Math.max(1, batRange[1] - batRange[0]));
+        S.btemp = Tb;
+      }
+      T.bats.forEach((b) => {
+        if (bcol) { b.mat.color.copy(bcol); b.mat.emissive.copy(bcol); b.mat.emissiveIntensity = 0.9; }
+        else { b.mat.color.setHex(0x12866B); b.mat.emissive.setHex(0x12866B); b.mat.emissiveIntensity = 0.05 + 0.6 * u; }
+      });
       // particles
       const on = S.flow && paths.length && Math.abs(P) > 0.02 * Pmax;
       flow.visible = !!on;
@@ -805,6 +825,13 @@ const T3D = (() => {
           d.textContent = b.B.off ? "isolated" : S.colour === "temp" && data.temps ? `${Math.round(S.temp)} °C` : `${Math.round(u * 100)} %`;
           if (!b.B.off) d.style.background = "#" + (col || new THREE.Color(regen ? C.ok : C.motor)).getHexString();
           const [px, py, vis] = V.project(b.g.position.x, b.g.position.y + T.wr + 1.0, 1.6); d.style.left = px + "px"; d.style.top = py + "px"; d.hidden = !vis || px < 0 || px > w;
+        });
+        batTags.forEach(({ d, b }) => {
+          const show = S.colour === "temp" && bcol;
+          d.hidden = !show; if (!show) return;
+          d.textContent = `Battery ${Math.round(S.btemp)} °C`; d.style.background = "#" + bcol.getHexString();
+          b.mesh.getWorldPosition(wp);
+          const [px, py, vis] = V.project(wp.x, wp.y + 1.1, wp.z); d.style.left = px + "px"; d.style.top = py + "px"; d.hidden = !vis || px < 0 || px > w;
         });
         if (ab.length) {
           let p = V.project(L0 / 2 - 6, T.yt + 2.2, 0); ab[0].style.left = p[0] + "px"; ab[0].style.top = p[1] + "px";

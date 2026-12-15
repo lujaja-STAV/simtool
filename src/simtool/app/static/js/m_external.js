@@ -4,9 +4,15 @@
    is turned into vehicle speed and effort with the gear ratio, gear efficiency, wheel diameter and motors of the
    other software; a vehicle-level cycle (time · km/h · effort) is compared as it is. The cycles stay in the project. */
 
-const EXT_ROLE = [["time", "Time"], ["speed", "Speed"], ["torque", "Torque per motor"], ["effort", "Tractive effort"], ["ignore", "— not used —"]];
-const EXT_UNITS = { time: ["s", "ms", "min", "h"], speed_motor: ["rpm", "rad/s"], speed_vehicle: ["km/h", "m/s"], torque: ["N·m", "kN·m"], effort: ["kN", "N"] };
-const EXT_KIND = { motor: "Motor cycle", vehicle: "Vehicle level" };
+const EXT_ROLE = [["time", "Time"], ["speed", "Speed"], ["torque", "Torque per motor"], ["effort", "Tractive effort"],
+  ["power", "Battery power"], ["cell", "Cell temperature"], ["soc", "SOC"], ["ignore", "— not used —"]];
+const EXT_UNITS = { time: ["s", "ms", "min", "h"], speed_motor: ["rpm", "rad/s"], speed_vehicle: ["km/h", "m/s"], torque: ["N·m", "kN·m"], effort: ["kN", "N"],
+  power: ["kW", "W", "MW"], cell: ["°C", "K"], soc: ["%", "p.u."] };
+const EXT_KIND = { motor: "Motor cycle", vehicle: "Vehicle level", battery: "Traction battery" };
+/* the roles each kind offers (REQ-PERF-102: the traction battery has its own) */
+const EXT_KIND_ROLES = { motor: ["time", "speed", "torque", "ignore"], vehicle: ["time", "speed", "effort", "ignore"], battery: ["time", "power", "cell", "soc", "ignore"] };
+const EXT_KIND_HINT = { motor: "time · motor speed · torque of one motor (+ traction, − braking)", vehicle: "time · vehicle speed · tractive effort of the vehicle (+ traction, − braking)",
+  battery: "time · power at the battery terminals (+ discharge, − charge) · cell temperature · SOC; time and at least one of the others" };
 
 function extCycles() {
   const p = S.project.performance;
@@ -17,7 +23,7 @@ function extColor() { const p = plotSeries(); return { sim: p[0], other: p[1 % p
 
 function extUnitList(role, kind) {
   if (role === "speed") return EXT_UNITS[kind === "motor" ? "speed_motor" : "speed_vehicle"];
-  return EXT_UNITS[role] || [];
+  return role === "ignore" ? [] : EXT_UNITS[role] || [];
 }
 
 /* Whole «With another software» view inside the Compare card. */
@@ -36,7 +42,7 @@ function extPasteHtml() {
   const zone = `<div class="ext-drop${p ? " small" : ""}" id="extZone" tabindex="0" role="button" aria-label="Paste the columns copied in Excel here">
       <div class="ext-drop-ic" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h6"/></svg></div>
       <div><div class="ext-drop-t">${p ? "Paste again to replace these columns" : "Copy the columns in Excel and press <kbd>Ctrl</kbd>+<kbd>V</kbd>"}</div>
-      ${p ? "" : `<div class="ext-drop-s"><b>Motor cycle</b>: time · motor speed · torque per motor &nbsp;or&nbsp; <b>Vehicle level</b>: time · speed · tractive effort.<br>With or without headers, decimal point or comma, any column order: the tool finds what each column is and you can change it.</div>
+      ${p ? "" : `<div class="ext-drop-s"><b>Motor cycle</b>: time · motor speed · torque per motor &nbsp;or&nbsp; <b>Vehicle level</b>: time · speed · tractive effort &nbsp;or&nbsp; <b>Traction battery</b>: time · power · cell temperature · SOC.<br>With or without headers, decimal point or comma, any column order: the tool finds what each column is and you can change it.</div>
         <div class="ext-sample" aria-hidden="true"><table><tr><th>Time [s]</th><th>Speed [rpm]</th><th>Torque [Nm]</th></tr><tr><td>0</td><td>0</td><td>2450</td></tr><tr><td>0,5</td><td>38</td><td>2450</td></tr><tr><td>1</td><td>77</td><td>2448</td></tr><tr><td>…</td><td>…</td><td>…</td></tr></table></div>`}</div>
       <textarea id="extTa" class="ext-ta" aria-hidden="true" tabindex="-1"></textarea></div>`;
   if (!p) return `<div class="card-body">${zone}${extCycles().length ? '<div class="row" style="margin-top:8px"><button type="button" class="btn small" data-extcancel>Cancel</button></div>' : ""}</div>`;
@@ -47,7 +53,7 @@ function extPasteHtml() {
   const cols = r.columns.map((c, j) => {
     const role = r.roles[j], units = extUnitList(role, kind);
     return `<th><div class="ext-col-h" title="${esc(c.header || "")}">${esc(c.header || `Column ${j + 1}`)}</div>
-      <select data-extrole="${j}" aria-label="What column ${j + 1} is">${EXT_ROLE.filter(([k]) => !(kind === "motor" && k === "effort") && !(kind === "vehicle" && k === "torque")).map(([k, l]) => `<option value="${k}" ${k === role ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select data-extrole="${j}" aria-label="What column ${j + 1} is">${EXT_ROLE.filter(([k]) => (EXT_KIND_ROLES[kind] || EXT_KIND_ROLES.motor).includes(k)).map(([k, l]) => `<option value="${k}" ${k === role ? "selected" : ""}>${l}</option>`).join("")}</select>
       ${units.length ? `<select data-extunit="${role}" aria-label="Unit of the ${role}">${units.map((x) => `<option ${x === r.units[role] ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : '<span class="muted small">not used</span>'}</th>`;
   }).join("");
   const rows = [0, 1, 2, 3, 4].filter((i) => r.columns[0].first[i] != null).map((i) => `<tr>${r.columns.map((c, j) => `<td class="num${r.roles[j] === "ignore" ? " muted" : ""}">${fmt(c.first[i], 3)}</td>`).join("")}</tr>`).join("");
@@ -55,7 +61,7 @@ function extPasteHtml() {
   return `<div class="card-body">${zone}
     <div class="ext-read"><span class="tag ok">${r.rows} rows read</span>${r.skipped ? `<span class="tag warn">${r.skipped} rows left out (not numbers or empty cells)</span>` : ""}${r.header_rows ? `<span class="muted">${r.header_rows} header row${r.header_rows > 1 ? "s" : ""} used to find the columns</span>` : '<span class="muted">no headers: columns found from their order and values</span>'}</div>
     <div class="row ext-kind"><span class="label" style="margin:0">These columns are</span><div class="seg">${Object.entries(EXT_KIND).map(([k, l]) => `<button type="button" data-extkind="${k}" class="${kind === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <span class="hint" style="margin:0">${kind === "motor" ? "time · motor speed · torque of one motor (+ traction, − braking)" : "time · vehicle speed · tractive effort of the vehicle (+ traction, − braking)"}</span></div>
+      <span class="hint" style="margin:0">${EXT_KIND_HINT[kind] || ""}</span></div>
     <div class="table-wrap"><table class="table compact ext-cols"><thead><tr>${cols}</tr></thead><tbody>${rows}${range}</tbody></table></div>
     ${r.error ? `<div class="banner warn">${esc(r.error)}</div>` : ""}
     <div class="form two-col ext-form"><label class="field"><span>Name</span><input type="text" id="extName" value="${esc(p.name || "Other software")}" placeholder="e.g. Supplier X, cycle C-01"></label>
@@ -85,15 +91,22 @@ function extViewHtml(c) {
       <label class="field"><span>Compare with the SimTool case</span><select data-extf="case">${cases.map((x) => `<option value="${esc(x.id)}" ${x.id === c.case ? "selected" : ""}>${esc(x.id)} · ${esc(x.name || "")}</option>`).join("")}</select></label>
       <label class="field"><span>Time shift (s) ${helpBtn("Added to the time of the pasted cycle, to align its start with the SimTool case. Negative moves it to the left.")}</span><input type="text" inputmode="decimal" data-extf="shift_s" value="${esc(c.shift_s ?? 0)}"></label>
       <div class="field"><span>&nbsp;</span><div class="row" style="margin:0"><span class="tag">${esc(EXT_KIND[c.kind])} · ${c.rows || c.t.length} rows</span><button type="button" class="btn small danger" data-extdel>Delete</button></div></div></div></div>
-    ${c.kind === "motor" ? extParamsHtml(c, res && res.params) : ""}`;
+    ${c.kind === "motor" ? extParamsHtml(c, res && res.params) : ""}${c.kind === "battery" ? extBatteryHtml(c, res) : ""}`;
   if (!res) return head + '<div class="card-body"><p class="empty">Comparing…</p></div>';
   if (res.error) return head + `<div class="card-body"><div class="banner error">${esc(res.error)}</div></div>`;
   const v = (x, d, unit) => x == null ? "—" : unit === "s" ? mmss(x) : fmt(x, d);
   const table = `<div class="table-wrap"><table class="table cmp-table ext-fig"><thead><tr><th>Result</th><th class="num"><i class="cmp-sw" style="background:${col.sim}"></i>SimTool<br><span class="muted">${esc(res.case.id)}</span></th><th class="num"><i class="cmp-sw" style="background:${col.other}"></i>${esc(c.name)}<br><span class="muted">${esc(EXT_KIND[c.kind])}</span></th><th class="num">Difference<br><span class="muted">other − SimTool</span></th></tr></thead><tbody>
     ${res.rows.map((x) => `<tr><td>${esc(x.label)}${x.unit === "s" ? "" : ` (${esc(x.unit)})`}</td><td class="num">${v(x.simtool, x.dec, x.unit)}</td><td class="num">${v(x.other, x.dec, x.unit)}</td>
       <td class="num">${x.diff == null ? "—" : Math.abs(x.diff) < 1e-9 ? '<span class="muted">=</span>' : `<span class="cmp-d ${x.pct != null && Math.abs(x.pct) > 5 ? "ext-big" : ""}">${x.diff > 0 ? "+" : "−"}${x.unit === "s" ? mmss(Math.abs(x.diff)) : fmt(Math.abs(x.diff), x.dec)}${x.pct != null ? ` · ${x.pct > 0 ? "+" : ""}${fmt(x.pct, 1)} %` : ""}</span>`}</td></tr>`).join("")}</tbody></table></div>
-    <p class="hint" style="padding:0 14px">SimTool effort = effort of the motors at the wheel (traction − electric brake), without the friction brake.${c.kind === "motor" ? " The other software's vehicle speed and effort come from its motor cycle with the data above." : ""} Differences above 5 % are marked.</p>`;
+    <p class="hint" style="padding:0 14px">${c.kind === "battery" ? `SimTool = thermal run of ${esc((res.battery || {}).name || "the traction battery")} in ${esc(res.case.id)} (settings of Performance › Thermal and of the case; load cycle: ${esc(res.repeat || "one time")}). Power at the battery terminals, + discharge.` : `SimTool effort = effort of the motors at the wheel (traction − electric brake), without the friction brake.${c.kind === "motor" ? " The other software's vehicle speed and effort come from its motor cycle with the data above." : ""}`} Differences above 5 % are marked.</p>`;
   return head + table + `<div class="card-body"><div id="extPlots" class="cmp-plots"></div></div>`;
+}
+
+/* REQ-PERF-102: which traction battery of the vehicle is compared (only when there are several) */
+function extBatteryHtml(c, res) {
+  const bs = (res && res.batteries) || [];
+  if (bs.length < 2) return "";
+  return `<div class="card-body ext-params"><div class="form four-col"><label class="field"><span>Traction battery of SimTool</span><select data-extf="battery">${bs.map((b) => `<option value="${esc(b.id)}" ${b.id === (res.battery || {}).id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label></div></div>`;
 }
 
 function extPlotSpecs(c, res) {
@@ -103,6 +116,11 @@ function extPlotSpecs(c, res) {
     series: [{ name: `SimTool ${res.case.id}`, x: S1[xk], y: S1[k], color: col.sim, width: 1.6, dots },
       { name: c.name, x: S2[xk], y: S2[k], color: col.other, width: 1.6, dash: "6 3", dots }],
   });
+  if (c.kind === "battery") {
+    const two = (id, title, ylabel, k) => { const sp = pair(id, title, ylabel, k); sp.series = sp.series.filter((x) => x.y); return sp; };
+    return [two("P", "Power at the battery terminals (+ discharge)", "Power (kW)", "P"), two("T", "Cell temperature", "Temperature (°C)", "T"),
+      two("soc", "State of charge", "SOC (%)", "soc")].filter((sp) => sp.series.length > 1);
+  }
   const out = [pair("v", "Vehicle speed", "Speed (km/h)", "v"), pair("F", "Effort of the motors at the wheel", "Effort (kN)", "F"),
     pair("Fv", "Effort against speed (operating points)", "Effort (kN)", "F", "v", "Speed (km/h)", true)];
   if (res.motor) out.push(pair("n", "Motor speed", "Motor speed (rpm)", "n"), pair("T", "Torque per motor", "Torque (N·m)", "T"));
@@ -178,7 +196,9 @@ function extBind(box) {
       const cy = p.res.cycle;
       if (!cy) return;
       const c = { id: extNewId(), name: ($("extName").value || "Other software").trim(), kind: cy.kind, case: $("extCase").value, shift_s: 0,
-        params: {}, units: cy.units, rows: cy.rows, t: cy.t, speed: cy.speed, load: cy.load };
+        params: {}, units: cy.units, rows: cy.rows, t: cy.t };
+      if (cy.kind === "battery") ["power", "cell", "soc"].forEach((k) => { if (cy[k]) c[k] = cy[k]; });
+      else Object.assign(c, { speed: cy.speed, load: cy.load });
       histNext(`paste the cycle «${c.name}»`);
       extCycles().push(c);
       markDirty("perf.external");

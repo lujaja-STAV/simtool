@@ -241,6 +241,13 @@ function pbTemps(caseId) {
   if (!det || det.id !== caseId || !det.series || !det.series.results || !det.series.results.winding) return null;
   return { t: det.series.t_min.map((m) => m * 60), T: det.series.results.winding };
 }
+/* REQ-PERF-101: the cell temperature of the traction battery in the case (Case analysis or a full battery thermal run) */
+function pbBatTemps(caseId) {
+  const tc = typeof TEMP_CASE !== "undefined" && TEMP_CASE[caseId], th = S.cache["thermal.battery"];
+  const det = tc && tc.rev === S.rev && tc.battery ? tc.battery : th && !th.stale && th.data && th.data.detail;
+  if (!det || !det.summary || det.summary.id !== caseId || !det.series || !det.series.T) return null;
+  return { t: det.series.t_min.map((m) => m * 60), T: det.series.T, name: det.summary.battery };
+}
 /* REQ-PERF-086: the route and the part of it (m, along the route) that a case runs: «From»/«To» stations. */
 function pbSpan(caseId) {
   const pc = perfCases().find((x) => x.id === caseId) || {}, tracks = S.project.performance.tracks || [];
@@ -271,31 +278,31 @@ function perfPlaybackHtml(r) {
   const d = r.detail, others = r.cases.filter((c) => !c.error && c.id !== d.case.id);
   const ok = others.filter((c) => pbCommon(d.case.id, c.id));                     // REQ-PERF-086: same route, overlapping
   if (S.ui.pb && S.ui.pb.cmp && !ok.some((c) => c.id === S.ui.pb.cmp)) S.ui.pb.cmp = "";
-  const temps = pbTemps(d.case.id), u = S.ui.pb || (S.ui.pb = { speed: 10, flow: true, colour: "load", cmp: "", vscale: 5 });
+  const temps = pbTemps(d.case.id) || pbBatTemps(d.case.id), u = S.ui.pb || (S.ui.pb = { speed: 10, flow: true, colour: "load", cmp: "", vscale: 5 });
   if (!u.vscale) u.vscale = 5;
   if (!T3D.supported()) return `<div class="card"><div class="card-head"><span class="card-title">3D playback</span></div><div class="t3d-none">3D is not available on this computer (no WebGL).</div></div>`;
-  return `<div class="card" id="pbCard"><div class="card-head"><span class="card-title">3D playback</span>${helpBtn("The train of this project runs the case from its results: wheels at the speed, pantograph up, masts and stations passing. Particles show the energy: from the line to the motors in traction (blue), back to the line when braking electrically (green). Motors are coloured by their load, or by the winding temperature when Thermal has been run for this case. Motors out of traction in the mode of the case are shown «isolated». «Compare with» runs another case on the next track. Nothing is calculated here.")}<span class="muted">${esc(d.case.mode)}${d.case.n_motors_traction < d.case.n_motors ? ` · ${d.case.n_motors - d.case.n_motors_traction} motors isolated` : ""}</span></div>
+  return `<div class="card" id="pbCard"><div class="card-head"><span class="card-title">3D playback</span>${helpBtn("The train of this project runs the case from its results: wheels at the speed, pantograph up, masts and stations passing. Particles show the energy: from the line to the motors in traction (blue), back to the line when braking electrically (green). Motors and traction batteries are coloured by their load, or by temperature (motor winding, battery cell) when the temperatures of this case have been calculated. Motors out of traction in the mode of the case are shown «isolated». «Compare with» runs another case on the next track. Nothing is calculated here.")}<span class="muted">${esc(d.case.mode)}${d.case.n_motors_traction < d.case.n_motors ? ` · ${d.case.n_motors - d.case.n_motors_traction} motors isolated` : ""}</span></div>
     <div class="card-body">
     ${S.ui.pbOpen === d.case.id ? `<div class="t3d-bar"><button type="button" class="btn small primary" id="pbPlay">Pause</button>
       <span class="seg">${[5, 10, 30].map((k) => `<button type="button" data-pbs="${k}" class="${u.speed === k ? "on" : ""}">×${k}</button>`).join("")}</span>
       <label><input type="checkbox" id="pbFlow" ${u.flow ? "checked" : ""}> Energy flow</label>
-      <label>Motors <select id="pbCol"><option value="load">by load</option><option value="temp" ${temps ? "" : "disabled"} ${temps && u.colour === "temp" ? "selected" : ""}>by winding temperature${temps ? "" : " (run Thermal for this case)"}</option></select></label>
+      <label>Colour <select id="pbCol"><option value="load">by load</option><option value="temp" ${temps ? "" : "disabled"} ${temps && u.colour === "temp" ? "selected" : ""}>by temperature${temps ? "" : " (calculate the temperatures of this case)"}</option></select></label>
       <label>Vertical scale <select id="pbVs">${[1, 5, 10].map((k) => `<option value="${k}" ${u.vscale === k ? "selected" : ""}>×${k}${k === 1 ? " (true)" : ""}</option>`).join("")}</select></label>
       <label>Compare with <select id="pbCmp"><option value="">${ok.length ? "—" : "no other case on this route"}</option>${ok.map((c) => `<option value="${esc(c.id)}" ${u.cmp === c.id ? "selected" : ""}>${esc(c.id)} · ${esc(c.name || "")}${c.range ? ` (${esc(c.range)})` : ""}</option>`).join("")}</select>${helpBtn("Only cases on the same route whose part of the route overlaps this one; both are shown on the common part only, starting together at its beginning.")}</label>
       <span class="grow"></span><span class="muted" id="pbCmpTxt"></span></div>
       <div id="pbBox"></div>
       <div class="pb-hud" id="pbHud"></div>
       <div class="pb-chart"><canvas id="pbChart" aria-label="Speed against distance; click to jump"></canvas></div>
-      <div class="t3d-legend"><span><i style="background:#4FA3FF"></i>traction from the line</span><span><i style="background:#3DDC84"></i>electric braking back to the line</span><span><i style="background:#3E434B"></i>isolated motor</span><span><i style="background:#D92D20"></i>hot / high load</span></div>`
-    : `<div class="row"><button type="button" class="btn primary" id="pbOpen">Play this case in 3D</button><span class="hint">The train of the vehicle runs the case from its results${temps ? ", with the motor temperatures of Thermal" : ""}.</span></div>`}
+      <div class="t3d-legend"><span><i style="background:#4FA3FF"></i>traction from the line</span><span><i style="background:#3DDC84"></i>electric braking back to the line</span><span><i style="background:#3E434B"></i>isolated motor</span><span><i style="background:#12866B"></i>traction battery</span><span><i style="background:#D92D20"></i>hot / high load</span></div>`
+    : `<div class="row"><button type="button" class="btn primary" id="pbOpen">Play this case in 3D</button><span class="hint">The train of the vehicle runs the case from its results${temps ? ", with the temperatures of the motors and batteries" : ""}.</span></div>`}
     </div></div>`;
 }
 function perfPlaybackBind(r) {
   const d = r.detail;
   if ($("pbOpen")) { $("pbOpen").onclick = () => { S.ui.pbOpen = d.case.id; $("prCase").innerHTML = perfCaseHtml(r); perfCaseBind(); }; return; }
   if (!$("pbBox")) return;
-  const u = S.ui.pb, temps = pbTemps(d.case.id);
-  if (u.colour === "temp" && !temps) u.colour = "load";
+  const u = S.ui.pb, temps = pbTemps(d.case.id), batTemps = pbBatTemps(d.case.id);
+  if (u.colour === "temp" && !temps && !batTemps) u.colour = "load";
   const mount = async () => {
     const info = await vehicleInfo();
     if (!info || !$("pbBox")) return;
@@ -308,7 +315,7 @@ function perfPlaybackBind(r) {
     if (cmp && common) { run = pbCrop(run, ...common); cmp.run = pbCrop(cmp.run, ...common); cmp.common = common; } else cmp = null;
     PB.run = run;
     const pc = perfCases().find((x) => x.id === d.case.id) || {};
-    const key = JSON.stringify([d.case.id, u.cmp, S.rev]);
+    const key = JSON.stringify([d.case.id, u.cmp, S.rev, !!temps, !!batTemps]);
     if (PB.view && !PB.view.disposed && PB.key === key) { $("pbBox").appendChild(PB.el); pbWire(d, cmp); return; }
     if (PB.view && !PB.view.disposed) PB.view.dispose();
     PB.el = document.createElement("div"); PB.el.classList.add("tall");
@@ -320,7 +327,7 @@ function perfPlaybackBind(r) {
     const stops = (d.stops || []).map((st) => ({ x: pbAt(full.t, full.x, st[0]), name: st[1], type: st[2] }))
       .filter((s) => s.x >= run.x[0] - 1 && s.x <= run.x.at(-1) + 1);
     PB.stops = stops;
-    PB.state = T3D.playback(PB.view, { run, stops, temps, profile: { x: run.x, z: run.z }, vscale: S.ui.pb.vscale, compare: cmp, label: d.case.id, onFrame: (S2, now) => pbFrame(d, run, cmp, S2, now) });
+    PB.state = T3D.playback(PB.view, { run, stops, temps, batTemps, profile: { x: run.x, z: run.z }, vscale: S.ui.pb.vscale, compare: cmp, label: d.case.id, onFrame: (S2, now) => pbFrame(d, run, cmp, S2, now) });
     pbWire(d, cmp);
   };
   mount();

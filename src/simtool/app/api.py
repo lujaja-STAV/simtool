@@ -212,6 +212,14 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
         braked[str(b["params"].get("bogie") or "")] = b["name"]
     cars = []
     names = car_names(veh.get("layout"))
+    n_cars = len(veh["layout"]["cars"])
+    bat_car = {}                                             # REQ-PERF-101: traction batteries on their car (else the first)
+    for n in g.of_type("traction_battery"):
+        try:
+            k = int(float(n["params"].get("car") or 1))
+        except (TypeError, ValueError):
+            k = 1
+        bat_car.setdefault(k if 1 <= k <= n_cars else 1, []).append({"id": n["id"], "name": n["name"]})
     for c, car in enumerate(veh["layout"]["cars"], start=1):
         bog = []
         for b, n in enumerate(car.get("bogies") or [], start=1):
@@ -220,7 +228,7 @@ def vehicle_info(project: dict, load: str | None = None, mode: str | None = None
                 {"id": f"{bid}.{a}", "motor": motored.get(f"{bid}.{a}")} for a in range(1, int(n) + 1)]})
         cars.append({"index": c, "name": names[c - 1], "bogies": bog, "shared_next": bool(car.get("shared_next")),
                      "components": [n["name"] for n in g.nodes.values() if str(n["params"].get("car", "")) == str(c)
-                                    and n["type"] in ("pantograph", "aux_converter")]})
+                                    and n["type"] in ("pantograph", "aux_converter")], "batteries": bat_car.get(c, [])})
     mass = []
     for L in veh.get("load_cases") or []:
         try:
@@ -449,7 +457,7 @@ def perf_external_compare(project: dict, cycle: dict) -> dict:
     if "error" in r:
         raise UserError(f"{case_id}: {r['error']}")
     try:
-        out = external.compare(r, cycle)
+        out = external.compare_battery(project, r, cycle) if (cycle or {}).get("kind") == "battery" else external.compare(r, cycle)
     except (KeyError, TypeError, ValueError) as exc:
         raise UserError(str(exc)) from None
     out["case"] = {"id": case_id, "name": r["case"].get("name") or ""}
