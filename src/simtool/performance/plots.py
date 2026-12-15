@@ -330,7 +330,6 @@ def case_panels(rp: dict, titles: dict | None = None, per_page: int = 4) -> list
             ax.set_title(titles.get(key, title), loc="center", fontsize=10, fontweight="bold")
             ax.set_ylabel(ylab)
             ax.set_xlabel("Time (s)")
-            ax.set_xlim(t[0], t[-1])
             if key in ("F_net_kN", "P_wheel_kW", "P_motor_kW", "P_line_kW", "I_line_A", "adh"):
                 ax.axhline(0, color=figstyle.AXES, lw=0.6, alpha=0.6)
             if ax.get_legend_handles_labels()[0]:

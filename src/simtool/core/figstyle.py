@@ -23,7 +23,7 @@ WATERMARK_MAX_W_IN, WATERMARK_MAX_H_IN, WATERMARK_ALPHA = 3.2, 1.1, 0.10
 AXES = "#262626"
 STYLE = {
     "font.family": ["IBM Plex Sans", "DejaVu Sans"], "font.sans-serif": ["IBM Plex Sans", "DejaVu Sans"], "font.size": 9,
-    "axes.titlesize": 10, "axes.titleweight": "bold", "axes.titlelocation": "left", "axes.labelsize": 9,
+    "axes.titlesize": 10, "axes.titleweight": "bold", "axes.titlelocation": "center", "axes.labelsize": 9,
     "axes.edgecolor": AXES, "axes.linewidth": 0.6, "axes.labelcolor": AXES, "axes.facecolor": "white",
     "axes.grid": True, "axes.axisbelow": True, "axes.spines.top": True, "axes.spines.right": True,
     "grid.color": AXES, "grid.alpha": 0.15, "grid.linewidth": 0.5,
@@ -31,7 +31,7 @@ STYLE = {
     "xtick.direction": "in", "ytick.direction": "in", "xtick.top": True, "ytick.right": True,
     "xtick.major.size": 4, "ytick.major.size": 4, "xtick.minor.size": 2, "ytick.minor.size": 2,
     "xtick.major.width": 0.6, "ytick.major.width": 0.6, "xtick.minor.width": 0.5, "ytick.minor.width": 0.5,
-    "lines.linewidth": 1.5, "legend.frameon": True, "legend.edgecolor": AXES, "legend.fancybox": False,
+    "lines.linewidth": 0.75, "axes.autolimit_mode": "round_numbers", "axes.xmargin": 0, "axes.ymargin": 0, "legend.frameon": True, "legend.edgecolor": AXES, "legend.fancybox": False,
     "legend.framealpha": 1, "legend.fontsize": 8.5, "figure.facecolor": "white", "savefig.facecolor": "white",
     "mathtext.fontset": "custom", "mathtext.rm": "IBM Plex Sans", "mathtext.it": "IBM Plex Sans:italic",
     "mathtext.bf": "IBM Plex Sans:bold", "svg.fonttype": "path",
@@ -62,6 +62,23 @@ def use():
         matplotlib.rcParams["font.sans-serif"] = [fam] + STYLE["font.sans-serif"]
         for k, v in (("mathtext.rm", fam), ("mathtext.it", f"{fam}:italic"), ("mathtext.bf", f"{fam}:bold")):
             matplotlib.rcParams[k] = v
+
+
+#: data lines thinner, as in MATLAB (REQ-GEN-086): new width = LINE_SCALE · width, at least LINE_MIN (pt)
+LINE_SCALE, LINE_MIN = 0.7, 0.5
+
+
+def _thin_lines(fig) -> None:
+    """Thin data lines of every plot, like MATLAB (REQ-GEN-086); grid, spines and reference lines stay as they are.
+    Done once per figure."""
+    if getattr(fig, "simtool_thin", False):
+        return
+    fig.simtool_thin = True
+    legs = list(fig.legends) + [ax.get_legend() for ax in fig.axes if ax.get_legend() is not None]
+    for ln in [x for ax in fig.axes for x in ax.get_lines()] + [x for lg in legs for x in lg.get_lines()]:
+        lw = ln.get_linewidth()
+        if lw > LINE_MIN:
+            ln.set_linewidth(max(LINE_MIN, lw * LINE_SCALE))
 
 
 _FONT_SEEN: dict = {}
@@ -236,6 +253,7 @@ def finish(fig, keep_title: bool = False, logo: bool = True):
     if logo:
         for _, axes in groups:
             watermark_axes(axes[0])
+    _thin_lines(fig)
     _company_font(fig)
     return fig
 
