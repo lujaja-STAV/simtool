@@ -48,6 +48,7 @@ const FI = {
   E_kJ: { what: "Energy the brake resistor can absorb in one braking.", unit: "kJ" },
   soc0_pct: { what: "State of charge of the battery at the start of the case.", unit: "%", typical: "usually 80–95 % at departure" },
   // cases and static requirements
+  a_max_mps2: { what: "Maximum acceleration on level track above which the traction effort is cut, as the driver or ATO limits it in service (only used when the limit by acceleration is ticked).", unit: "m/s²", typical: "0.8–1.4 m/s² for light rail vehicles and multiple units" },
   aux_P_kW: { what: "Power taken by the auxiliaries (HVAC, compressors, lighting, battery charging) of each vehicle.", unit: "kW", typical: "trams 30–80 kW, multiple units 100–300 kW with heating or air conditioning" },
   a_max_mps2: { what: "Largest acceleration allowed by the driving (comfort limit), below the capability of the vehicle.", unit: "m/s²", typical: "1.0–1.3 m/s² for trams and metros, 0.8–1.1 m/s² for regional trains" },
   decel_mps2: { what: "Service braking deceleration used by the driving.", unit: "m/s²", typical: "1.0–1.3 m/s² trams and metros, 0.6–1.0 m/s² regional trains", std: "EN 13452 (braking of urban rail); EN 14531 (stopping distances)" },

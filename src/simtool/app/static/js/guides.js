@@ -56,6 +56,7 @@ const GUIDES = {
     ],
     needs: "the vehicle layout",
     produces: "the dynamic mass and the adhesion limit per axle",
+    more: "<b>Traction against line voltage</b> · Table of line voltage (V), power factor and effort factor (p.u.). At a line voltage U the maximum power of every traction motor is multiplied by the power factor and its maximum torque by the effort factor, interpolated linearly between rows (outside the table, the nearest row). Empty = traction independent of the voltage. It applies to the effort curves and to the simulation cases (at the line voltage in traction of each case); static requirements use the nominal voltage, and the electric brake is not changed.",
   },
   "veh.modes": {
     intro: "Operating modes of the vehicle: normal, and each degraded mode with the components that fail.",
@@ -96,6 +97,7 @@ const GUIDES = {
     steps: [
       ["Effort curves", "Effort and power at the wheel and acceleration for a load case and mode, with the acceleration requirements of that load and mode marked as crosses, one plot per gradient and traction available."],
       ["Current limit and line voltages", "Set the catenary current limit of the train, the auxiliary power and a list of line voltages (e.g. 600, 750, 900): one dashed curve per voltage with the effort limited by the line current, as in the simulation, and a table of where the limit starts. The pass/fail of the requirements uses the curve without current limit."],
+      ["Detailed analysis", "The table «Effort and line current at each line voltage» is always shown: for each voltage the power and effort factors taken from the vehicle table «Traction against line voltage», where the current limit starts, the maximum power at the wheel, the maximum line current and, at each speed, the effort, the acceleration and the line current. The plot «Line current against speed» draws the current of the train. «Limit by the maximum acceleration» cuts the effort so that the acceleration on level track never exceeds the maximum acceleration (typically 0.8–1.4 m/s² for light rail and multiple units), as the driver or ATO does in service; off = full effort of the motors. The catenary current is the fixed current used for the analysis."],
     ],
     needs: "vehicle and architecture",
     produces: "the effort curves of the vehicle",

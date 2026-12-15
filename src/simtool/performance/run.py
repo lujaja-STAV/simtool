@@ -147,15 +147,16 @@ class _Tables:
         self.P0, self.kk = P0, kk
         self.I_lim = _current_limit(cap, c)
         F0 = cap.traction(v) * k
+        F0_line = cap.traction(v, c["U_traction_V"]) * k if cap.line_ok else F0      # REQ-VEH-100: at the line voltage
         self.P_src = source_power(cap, c)                         # REQ-PERF-065: what the sources give at the DC link
         self.P_src_nl = source_power(cap, c, line=False)          # REQ-PERF-067: inside a section without catenary
 
-        def limited(P_src):
+        def limited(P_src, F):
             if not math.isfinite(P_src):
-                return F0
+                return F
             P_w = max(P_src - P0, 0.0) / (1 / eta_t + kk)
-            return np.minimum(F0, P_w / np.maximum(v, 1e-3))
-        self.F_trac, self.F_trac_nl = limited(self.P_src), limited(self.P_src_nl)
+            return np.minimum(F, P_w / np.maximum(v, 1e-3))
+        self.F_trac, self.F_trac_nl = limited(self.P_src, F0_line), limited(self.P_src_nl, F0)
         E = self.electric_capacity(cap, c, v)
         self.E_cap = E
         self.B_cap = E + cap.friction_capacity(E)

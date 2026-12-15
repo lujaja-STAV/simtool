@@ -278,6 +278,8 @@ def perf_curves(project: dict, load: str, mode: str | None) -> dict:
     head = f"{cap.mode.get('name')} · {load} · μ {cap.mu_t:.2f} / {cap.mu_b:.2f}" + (f" · {n} vehicles" if n > 1 else "")
     figs = [_fig("effort", "Curves", f"Effort and power at the wheel of the {who}",
                  pplots.plot_effort({"v_kmh": cv["v_kmh"], **cv["train"]}, head, cv["limited"]))]
+    figs.append(_fig("current", "Curves", f"Line current of the {who} against speed at full traction",   # REQ-PERF-103
+                     pplots.plot_line_current(cv["v_kmh"], cv["current"], cv["I_lim_train_A"], head)))
     for i, g in enumerate(cv["acc"]):
         cond = f"gradient {g['gradient']:g} ‰" + (f", traction {g['k']:g} p.u." if g["k"] != 1 else "")
         figs.append(_fig(f"acc{i}", "Curves", f"Acceleration, {cond}" + (", with the required values" if g["points"] else ""),
@@ -290,10 +292,14 @@ def perf_curves(project: dict, load: str, mode: str | None) -> dict:
                         "n_regen": len(cap.drives_rg) * n, "n_rheo": len(cap.drives_rh) * n,
                         "friction_kN": _num(float(cap.friction_capacity(0.0)) * n / 1e3, 1),
                         "U_line_V": cap.U_line, "I_lim_vehicle_A": _num(cv["I_lim_vehicle_A"], 0),
-                        "n_pant": cap.n_pant, "I_pant_A": _num(cap.I_pant, 0)},
+                        "n_pant": cap.n_pant, "I_pant_A": _num(cap.I_pant, 0),
+                        "line_voltage_table": bool(cap.line_voltage), "a_limit": cv["a_max"] is not None,
+                        "a_max_mps2": cv["settings"]["a_max_mps2"]},
             "settings": cv["settings"], "voltages": Us, "speeds": cv["speeds"],
             "rows": [{**r, "limit_from_kmh": _num(r["limit_from_kmh"], 1), "P_wheel_max_kW": _num(r["P_wheel_max_kW"], 0),
-                      "effort_kN": [_num(x, 1) for x in r["effort_kN"]], "acc": [_num(x, 2) for x in r["acc"]]}
+                      "effort_kN": [_num(x, 1) for x in r["effort_kN"]], "acc": [_num(x, 2) for x in r["acc"]],
+                      "I_line_A": [_num(x, 0) for x in r["I_line_A"]], "I_line_max_A": _num(r["I_line_max_A"], 0),
+                      "k_power": _num(r["k_power"], 3), "k_effort": _num(r["k_effort"], 3)}
                      for r in cv["rows"]],
             "figures": figs}
 

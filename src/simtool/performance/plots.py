@@ -48,6 +48,25 @@ def plot_effort(curves: dict, title: str, limited: dict | None = None):
     return fig
 
 
+def plot_line_current(v_kmh, current: dict, I_lim: float = 0.0, title: str = ""):
+    """Line current of the train against speed at full traction, one curve per line voltage (REQ-PERF-103);
+    ``I_lim``: current limit of the train in traction (A, 0 = none) drawn as a horizontal line."""
+    fig, (ax,) = _fig(1, 3.0)
+    for j, (U, I) in enumerate(current.items()):
+        ax.plot(v_kmh, I, color=C[(0, 3, 5, 7, 4, 2)[j % 6]], label=f"{U:g} V")
+    if I_lim > 0:
+        ax.axhline(I_lim, color=C[1], ls="--", lw=0.9, label=f"Current limit {I_lim:.0f} A")
+    if title:
+        ax.set_title(title, loc="left", fontsize=10, color=INK)
+    ax.set_xlabel("Speed (km/h)")
+    ax.set_ylabel("Line current (A)")
+    ax.set_xlim(0, float(np.max(v_kmh)))
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    return fig
+
+
 def plot_motor(drive, title: str):
     fig, (ax,) = _fig(1, 3.2)
     n = np.linspace(0, drive.env["traction"].n_max * 1.02, 400)

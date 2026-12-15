@@ -81,6 +81,7 @@ class Capability:
     source_notes: tuple = ()    # why a source of the condition gives less (no model, no ESC…)
     gensets: tuple = ()         # working gensets of the condition (simtool.vehicle.genset.Genset)
     curve_kb: float | None = None   # REQ-VEH-098: Kb (m) of the formula; None = Röckl
+    line_voltage: tuple = ()        # REQ-VEH-100: ((U_V, power factor, effort factor), …); () = no reduction
 
     @property
     def P_sources(self) -> float:
@@ -109,12 +110,12 @@ class Capability:
         return self.m * G * r / 1000
 
     # ------------------------------------------------------------ efforts
-    def _sum(self, items, v, kind):
+    def _sum(self, items, v, kind, k_torque: float = 1.0, k_power: float = 1.0):
         v = np.asarray(v, float)
         F = np.zeros_like(v)
         by_inv = {}
         for d, lim in items:
-            f = np.minimum(d.force(v, kind), lim)
+            f = np.minimum(d.force(v, kind, k_torque, k_power), lim)
             by_inv.setdefault(d.inverter, []).append((d, f))
         for inv, lst in by_inv.items():
             f_inv = sum(f for _, f in lst)
@@ -125,9 +126,17 @@ class Capability:
             F = F + f_inv
         return F
 
-    def traction(self, v):
+    def line_factors(self, U: float | None) -> tuple[float, float]:
+        """(power factor, effort factor) of the traction at the line voltage U (REQ-VEH-100); (1, 1) for U None."""
+        from .linevoltage import factors
+        return factors(self.line_voltage, U)
+
+    def traction(self, v, U: float | None = None):
+        """Traction effort (N) at the speeds v (m/s). ``U``: line voltage (V) that feeds the motors; the table of the
+        vehicle reduces the envelope at that voltage (REQ-VEH-100). None = no reduction (nominal voltage)."""
         kind = "traction_boost" if self.mode.get("traction_boost") else "traction"
-        F = self._sum(self.drives_tr, v, kind)
+        kp, ke = self.line_factors(U)
+        F = self._sum(self.drives_tr, v, kind, ke, kp)
         if self.source is not None and math.isfinite(self.P_sources):     # REQ-PERF-066: F ≤ P_sources·η / v
             F = np.minimum(F, self.P_sources * self.eta_traction / np.maximum(np.asarray(v, float), 1e-3))
         return np.where(np.asarray(v, float) <= self.v_max + 1e-9, F, 0.0)
@@ -152,8 +161,8 @@ class Capability:
             cap = cap + np.minimum(Fmax, np.maximum(0.0, lim - E_el * len(mot) / n_mot))
         return cap
 
-    def acceleration(self, v, permil=0.0, k: float = 1.0):
-        return (k * self.traction(v) - self.resistance(v) - self.grade_force(permil)) / self.m_eq
+    def acceleration(self, v, permil=0.0, k: float = 1.0, U: float | None = None):
+        return (k * self.traction(v, U) - self.resistance(v) - self.grade_force(permil)) / self.m_eq
 
     def time_between(self, v1: float, v2: float, permil=0.0, k: float = 1.0, n: int = 4000):
         """Time (s) and distance (m) to accelerate from v1 to v2 (m/s); inf if never reached."""
@@ -301,6 +310,8 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         v_max = min(v_max, float(vm_mode) / KMH)
     pant = av.pantographs
     from .resistance import coefficients
+    from .linevoltage import points as lv_points
+    lv = tuple(tuple(p) for p in lv_points(veh))                   # REQ-VEH-100
     A, B, C, Kb = coefficients(veh, m)                              # REQ-VEH-098: formula chosen in the vehicle
     ts, td = towed_masses(towed_static_t, towed_dynamic_t)          # REQ-PERF-064
     n_veh = max(int(vehicles or 1), 1)
@@ -321,4 +332,5 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         U_line=float(pant[0]["params"].get("U_line_V") or 750) if pant else 750.0,
         P_chopper=sum(float(c["params"].get("P_kW") or 0) * 1e3 for c in av.choppers), v_max=v_max,
         towed_m=tm, towed_m_eq=tm_eq, source=cond, line_ok="line" in sources and bool(pant),
-        P_ess=P_ess, P_ess_in=P_ess_in, P_diesel=P_diesel, source_notes=tuple(notes), gensets=tuple(av.gensets))
+        P_ess=P_ess, P_ess_in=P_ess_in, P_diesel=P_diesel, source_notes=tuple(notes), gensets=tuple(av.gensets),
+        line_voltage=lv)

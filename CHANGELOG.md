@@ -6,6 +6,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Traction against line voltage** (REQ-VEH-100): table of power and effort factors against the line voltage in
+  Vehicle → Axles and masses; the motors pull with their maximum power and torque times the factors interpolated at the
+  voltage, in the effort curves and in the simulation cases (at the line voltage of the case); empty = no change.
+- **Detailed analysis at several line voltages** (REQ-PERF-103): the curves of Static requirements can also be limited by
+  the maximum acceleration, show the line current against speed for each voltage and list the factors, the maximum
+  line current and the effort, acceleration and current at fixed speeds.
 - **Order of the cars** (REQ-VEH-099): ↑ ↓ on each row of Cars (or Alt+↑ / Alt+↓) and «Reverse order» (articulated
   vehicles too, shared bogies kept between the same cars); axle identifiers and every reference follow (wheelsets,
   brakes, components, architecture columns, auxiliaries). The first row is drawn on the right in every drawing

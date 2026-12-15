@@ -110,7 +110,10 @@ function perfCurvesBox() {
   if (!vehLoads().includes(u.load)) u.load = vehLoads()[0];
   if (!vehModes().some((m) => m.id === u.mode)) u.mode = (vehModes()[0] || {}).id;
   const cs = perfCurvesSet(), L = S.lib.perf_curves_labels;
-  const inp = (k, help) => `<label class="field"><span>${esc(L[k])} ${helpBtn(help)}</span><input type="text" data-pc="${k}" value="${esc(cs[k] ?? "")}"${k === "voltages" ? ' placeholder="e.g. 600, 750, 900"' : ""}></label>`;
+  const inp = (k, help) => `<label class="field"><span>${esc(L[k] || k)} ${helpBtn(help)}</span><input type="text" data-pc="${k}" value="${esc(cs[k] ?? "")}"${k === "voltages" ? ' placeholder="e.g. 1050, 1350, 1500, 1800"' : ""}></label>`;
+  const aLim = !!cs.a_limit;
+  const aBox = `<label class="field"><span>${esc(L.a_limit || "Limit by the maximum acceleration")} ${helpBtn("The traction effort is cut so that the acceleration of the vehicle on level track never exceeds the maximum acceleration below, as the driver or ATO limits it in service. Off = full effort of the motors.")}</span><input type="checkbox" data-pcc="a_limit"${aLim ? " checked" : ""}></label>
+      <label class="field"><span>${esc(L.a_max_mps2 || "Maximum acceleration (m/s²)")} ${helpBtn("Acceleration above which the traction effort is cut (level track). Only used when the limit by the maximum acceleration is ticked.")}</span><input type="text" data-pc="a_max_mps2" value="${esc(cs.a_max_mps2 ?? 1.2)}"${aLim ? "" : " disabled"}></label>`;
   $("pcBox").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">Settings of the curves</span><span class="muted">efforts of the train, accelerations of one vehicle</span></div>
     <div class="form two-col pc-form">
       <label class="field"><span>Load case</span><select id="vcLoad">${vehLoads().map((l) => `<option ${l === u.load ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
@@ -119,11 +122,19 @@ function perfCurvesBox() {
       ${inp("towed_static_t", "Mass of the towed load of the whole train (wagons without traction), used for the gradient and curve forces. 0 = no towed load. Its running resistance is defined in Vehicle.")}
       ${inp("towed_dynamic_t", "Towed mass including the equivalent mass of the rotating inertia of the wheelsets, used for the acceleration. Empty = the static mass.")}
       ${inp("aux_P_kW", "Auxiliary power of each vehicle taken from the line, which reduces the power left for traction under the current limit.")}
-      ${inp("I_catenary_max_A", "Line current that the catenary can give to the whole train. The traction effort is limited so that P_wheel/η + P_aux ≤ I·U, as in the simulation. The pantograph limit of each vehicle (pantograph component) also applies. 0 = no catenary limit, only the pantograph limit.")}
-      ${inp("voltages", "One curve per line voltage, e.g. 600, 750, 900: the same current gives less power at a lower voltage. The motor envelope does not depend on the voltage in the model, so the voltage only changes the curves through the current limit. Separate the values with commas; empty = the line voltage of the pantograph.")}
+      ${inp("I_catenary_max_A", "Fixed catenary current used for the analysis: the line current that the catenary can give to the whole train. The traction effort is limited so that P_wheel/η + P_aux ≤ I·U, as in the simulation. The pantograph limit of each vehicle (pantograph component) also applies. 0 = no catenary limit, only the pantograph limit.")}
+      ${inp("voltages", "One curve per line voltage, e.g. 1050, 1350, 1500, 1800: the current limit gives less power at lower voltage and the table «Traction against line voltage» of the vehicle reduces the motor power and effort. Separate the values with commas. Empty = the line voltage of the pantograph.")}
+      ${aBox}
     </div></div><div id="vcOut"><p class="empty">Calculating…</p></div>`;
   $("vcLoad").onchange = () => { u.load = $("vcLoad").value; vehCurves(); };
   $("vcMode").onchange = () => { u.mode = $("vcMode").value; vehCurves(); };
+  $("pcBox").querySelectorAll("[data-pcc]").forEach((el) => el.addEventListener("change", () => {
+    cs[el.dataset.pcc] = el.checked;
+    const t = $("pcBox").querySelector('[data-pc="a_max_mps2"]');
+    if (t) t.disabled = !el.checked;
+    markDirty("perf");
+    vehCurves();
+  }));
   $("pcBox").querySelectorAll("[data-pc]").forEach((el) => el.addEventListener("change", () => {
     const k = el.dataset.pc;
     cs[k] = k === "voltages" ? el.value.trim() : scalar(el.value, cs[k]);
@@ -142,14 +153,20 @@ async function vehCurves() {
   const s = r.summary;
   const lim = s.I_lim_vehicle_A > 0;
   const who = s.vehicles > 1 ? `the ${s.vehicles} vehicles` : "the vehicle";
-  const table = lim ? `<div class="card"><div class="card-head"><span class="card-title">Effort limited by the line current</span><span class="muted">current limit per vehicle ${fmt(s.I_lim_vehicle_A, 0)} A</span></div>
-      <div class="card-body"><p class="hint">${s.n_pant} pantograph(s)${s.I_pant_A ? ` of ${fmt(s.I_pant_A, 0)} A` : ""}${r.settings.I_catenary_max_A > 0 ? `, catenary ${fmt(r.settings.I_catenary_max_A, 0)} A for the train` : ""}. Effort of ${who} and acceleration on level track with all the traction, at each speed.</p>
+  const notes = [];
+  if (lim) notes.push(`current limit per vehicle ${fmt(s.I_lim_vehicle_A, 0)} A (${s.n_pant} pantograph(s)${s.I_pant_A ? ` of ${fmt(s.I_pant_A, 0)} A` : ""})`);
+  if (r.settings.I_catenary_max_A > 0) notes.push(`catenary ${fmt(r.settings.I_catenary_max_A, 0)} A for the train`);
+  if (s.line_voltage_table) notes.push("table «Traction against line voltage» of the vehicle applied");
+  if (s.a_limit) notes.push(`acceleration limited to ${fmt(s.a_max_mps2, 2)} m/s²`);
+  const factors = (w) => (Math.abs(w.k_power - 1) < 1e-9 && Math.abs(w.k_effort - 1) < 1e-9) ? `<span class="muted">—</span>` : `${fmt(w.k_power, 2)} / ${fmt(w.k_effort, 2)}`;
+  const table = r.rows.length ? `<div class="card"><div class="card-head"><span class="card-title">Effort and line current at each line voltage</span></div>
+      <div class="card-body"><p class="hint">${notes.length ? esc(notes.join("; ").replace(/^./, (c) => c.toUpperCase())) + ". " : ""}Effort of ${who}, acceleration on level track with all the traction and line current of the train, at each speed.</p>
       <div class="table-wrap"><table class="table pc-table"><thead>
-        <tr><th rowspan="2">Line voltage</th><th rowspan="2" class="num">Limited from</th><th rowspan="2" class="num">Max power<br>at the wheel</th><th colspan="${r.speeds.length}" class="ctr">Effort · acceleration at</th></tr>
+        <tr><th rowspan="2">Line voltage</th><th rowspan="2" class="num">Power / effort<br>factor</th><th rowspan="2" class="num">Limited from</th><th rowspan="2" class="num">Max power<br>at the wheel</th><th rowspan="2" class="num">Max line<br>current</th><th colspan="${r.speeds.length}" class="ctr">Effort · acceleration · line current at</th></tr>
         <tr>${r.speeds.map((v) => `<th class="num">${v} km/h</th>`).join("")}</tr></thead><tbody>
-      ${r.rows.map((w) => `<tr><td>${fmt(w.U_V, 0)} V</td><td class="num">${w.limit_from_kmh == null ? `<span class="muted">not limited</span>` : fmt(w.limit_from_kmh, 0) + " km/h"}</td><td class="num">${fmt(w.P_wheel_max_kW, 0)} kW</td>
-        ${w.effort_kN.map((f, i) => `<td class="num">${fmt(f, 0)} kN<br><span class="muted">${fmt(w.acc[i], 2)} m/s²</span></td>`).join("")}</tr>`).join("")}</tbody></table></div></div></div>`
-    : `<div class="card"><div class="card-body"><p class="hint">No line current limit: set the catenary current limit, or the current of the pantograph component, to see the curves limited for each line voltage.</p></div></div>`;
+      ${r.rows.map((w) => `<tr><td>${fmt(w.U_V, 0)} V</td><td class="num">${factors(w)}</td><td class="num">${w.limit_from_kmh == null ? `<span class="muted">not limited</span>` : fmt(w.limit_from_kmh, 0) + " km/h"}</td><td class="num">${fmt(w.P_wheel_max_kW, 0)} kW</td><td class="num">${fmt(w.I_line_max_A, 0)} A</td>
+        ${w.effort_kN.map((f, i) => `<td class="num">${fmt(f, 0)} kN<br><span class="muted">${fmt(w.acc[i], 2)} m/s²</span><br><span class="muted">${fmt((w.I_line_A || [])[i], 0)} A</span></td>`).join("")}</tr>`).join("")}</tbody></table></div></div></div>`
+    : `<div class="card"><div class="card-body"><p class="hint">No line voltage to show: set the line voltages in the settings or the line voltage of the pantograph component.</p></div></div>`;
   out.innerHTML = `<div class="kpis">${kpi(fmt(s.F_start_kN, 1) + " kN", `Starting effort · ${s.n_traction} of ${s.n_motors} motors`)}
       ${kpi(fmt(s.a0, 2) + " m/s²", `Starting acceleration on level track · ${fmt(s.mass_t, 1)} t`)}
       ${kpi(fmt(s.v_max_kmh, 0) + " km/h", "Maximum speed (motors and mode)")}

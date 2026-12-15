@@ -790,7 +790,7 @@ def test_effort_curves_limited_by_line_current():
     g = curves.requirement_points(p, "AW2", "normal")
     assert g == {(0.0, 1.0): [(0.0, 1.0, "A")], (30.0, 1.0): [(50.0, 0.3, "B")]}
     r = api.perf_curves(p, "AW2", "normal")
-    assert len(r["figures"]) == 3 and r["summary"]["vehicles"] == 2
+    assert len(r["figures"]) == 4 and r["summary"]["vehicles"] == 2
     with pytest.raises(api.UserError, match="not a number"):
         api.perf_curves({**p, "performance": {**p["performance"], "curves": {"voltages": "abc"}}}, "AW2", "normal")
 

@@ -40,6 +40,14 @@ class Envelope:
     n_max: float            # rpm
     table: np.ndarray | None = None   # [[rpm, N·m]]
 
+    def scaled(self, k_torque: float = 1.0, k_power: float = 1.0) -> "Envelope":
+        """The envelope with its maximum torque times ``k_torque`` and its maximum power times ``k_power`` (same start
+        of the breakdown region and maximum speed; REQ-VEH-100, traction against the line voltage)."""
+        if k_torque == 1.0 and k_power == 1.0:
+            return self
+        tab = None if self.table is None else np.column_stack([self.table[:, 0], self.table[:, 1] * k_torque])
+        return Envelope(self.T_max * k_torque, self.P_max * k_power, self.n_bd, self.n_max, tab)
+
     def torque(self, n):
         n = np.asarray(n, float)
         if self.table is not None:
@@ -160,8 +168,9 @@ class Drive:
     def v_max(self) -> float:
         return self.env["traction"].n_max * RPM / self.ratio * self.r
 
-    def force(self, v, kind: str = "traction"):
-        T = self.env[kind].torque(self.n_of_v(v))
+    def force(self, v, kind: str = "traction", k_torque: float = 1.0, k_power: float = 1.0):
+        """Effort at the wheel; ``k_torque``/``k_power`` scale the envelope (REQ-VEH-100)."""
+        T = self.env[kind].scaled(k_torque, k_power).torque(self.n_of_v(v))
         if kind.startswith("traction"):
             return T * self.ratio * self.eta_gear / self.r
         return T * self.ratio / (self.eta_gear * self.r)

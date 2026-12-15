@@ -40,6 +40,46 @@ function vehResistanceCard(v, info) {
       ${L.length ? `<div class="rr-eq-head muted">Equivalent A + B·v + C·v² per load case (what the simulation uses)</div>${eq}` : eq}</div>`;
 }
 
+/* Traction against line voltage: points [U_V, power factor, effort factor] in project.vehicle.line_voltage */
+function vehLineVoltagePoints(v) {
+  const lv = v.line_voltage || (v.line_voltage = {});
+  return lv.points || (lv.points = []);
+}
+function vehLineVoltageCard(v) {
+  const pts = (v.line_voltage && v.line_voltage.points) || [];
+  const cell = (i, j) => `<td><input type="text" class="num" data-lv="${i}|${j}" value="${esc(pts[i][j] ?? "")}" aria-label="${["Line voltage (V)", "Power factor (p.u.)", "Effort factor (p.u.)"][j]}"></td>`;
+  return `<div class="card" id="lvCard"><div class="card-head"><span class="card-title">Traction against line voltage</span>${helpBtn("Below the nominal line voltage the propulsion gives less. At a line voltage U the maximum power of every traction motor is multiplied by the power factor and its maximum torque by the effort factor, interpolated linearly between rows (outside the table the nearest row is used). Empty table = traction independent of the voltage. It applies to the effort curves of Static requirements and to the simulation cases (at the line voltage in traction of each case); static requirements use the nominal voltage. The electric brake is not changed.")}</div>
+    <div class="card-body">${pts.length ? `<div class="table-wrap"><table class="table"><thead><tr><th class="num">Line voltage (V)</th><th class="num">Power factor (p.u.)</th><th class="num">Effort factor (p.u.)</th><th></th></tr></thead><tbody>
+      ${pts.map((p, i) => `<tr>${cell(i, 0)}${cell(i, 1)}${cell(i, 2)}<td><button type="button" class="btn small ghost danger" data-lvdel="${i}" aria-label="Delete row ${i + 1}" title="Delete row">×</button></td></tr>`).join("")}</tbody></table></div>`
+      : '<p class="empty">No rows: the traction does not depend on the line voltage.</p>'}
+      <p><button type="button" class="btn small" id="lvAdd">Add row</button></p></div></div>`;
+}
+function vehLineVoltageBind(body, v) {
+  body.querySelectorAll("[data-lv]").forEach((inp) => inp.addEventListener("change", () => {
+    const [i, j] = inp.dataset.lv.split("|").map(Number);
+    const p = vehLineVoltagePoints(v)[i];
+    if (!p) return;
+    const x = scalar(inp.value.trim().replace(",", "."), p[j]);
+    histNext("edit traction against line voltage");
+    p[j] = x === "" || x === undefined ? 0 : x;
+    markDirty("");
+  }));
+  body.querySelectorAll("[data-lvdel]").forEach((b) => b.onclick = () => {
+    histNext("delete line voltage row");
+    vehLineVoltagePoints(v).splice(Number(b.dataset.lvdel), 1);
+    markDirty("");
+    refreshKeep();
+  });
+  const add = body.querySelector("#lvAdd");
+  if (add) add.onclick = () => {
+    const pts = vehLineVoltagePoints(v), last = pts[pts.length - 1];
+    histNext("add line voltage row");
+    pts.push(last ? [last[0], last[1], last[2]] : [1500, 1, 1]);
+    markDirty("");
+    refreshKeep();
+  };
+}
+
 /* ================================================================== axles and masses */
 page("veh.masses", {
   render(el) {
@@ -87,6 +127,7 @@ page("veh.masses", {
             help: "Mass of each axle in the adhesion limit μ·m·g, for the whole project: tractive and electric brake effort of the motored axles, friction brake of each bogie, in the simulation cases, static requirements, stopping distances and sweeps. Static: the mass of the axle in the load case. Dynamic: that mass plus the dynamic (rotating) mass of the axle in the table above. Inertia, gradient and curve forces are not affected." })}
           ${bound("veh", "adhesion.traction", "Default traction μ", "")}${bound("veh", "adhesion.brake", "Default braking μ", "")}
           <p class="hint">The default μ is used by the static requirements; each simulation case has its own μ. The mass chosen above applies to all of them.</p></div></div>
+        ${vehLineVoltageCard(v)}
         <div class="card"><div class="card-head"><span class="card-title">Running resistance of the towed load</span>${helpBtn("Wagons hauled by the vehicle (towed load of the simulation cases and static requirements). Constants of the load, multiplied by its weight: R = m·g·(A + B·v + C·v²), v in km/h; the same whatever the number of wagons or the tonnes. It is added to the resistance of the vehicle above.")}</div><div class="form">
           ${bound("veh", "towed_davis.A_N_per_kN", "A", "N/kN")}${bound("veh", "towed_davis.B_N_per_kN_per_kmh", "B", "N/kN per km/h")}${bound("veh", "towed_davis.C_N_per_kN_per_kmh2", "C", "N/kN per (km/h)²")}</div></div></div>`;
       const body = $("vmBody");
@@ -100,6 +141,7 @@ page("veh.masses", {
       if (rr) rr.addEventListener("change", () => setTimeout(() => { vehResistanceDefaults(v); refreshKeep(); }));
       const basis = body.querySelector('[data-bind="veh|adhesion.mass"]');      // REQ-VEH-096: the note above follows
       if (basis) basis.addEventListener("change", () => setTimeout(refresh));
+      vehLineVoltageBind(body, v);
       body.querySelectorAll("[data-ar]").forEach((inp) => inp.addEventListener("change", () => {
         v.axles[inp.dataset.ar].rotating_mass_t = scalar(inp.value, 0) ?? 0;
         markDirty("");
