@@ -407,15 +407,11 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         progress.check()                                   # a cancelled report writes nothing (REQ-GEN-049)
         progress.step(k, len(ok), f"Report: results of {r['case']['id']} ({k + 1} of {len(ok)})")
         lab = _label(r)
-        t = find_track(project, r["case"]["track"])
         s = r["summary"]
-        rep.subsection(lab)
-        n0 = rep._fig + 1
+        rep.subsection(lab, new_page=True)                # REQ-PERF-099: each case on a new page
         rep.text([f"{r['case']['track_name']}, load {r['case']['load']}, mode {r['case']['mode']}, power source "
-                  f"{r['case'].get('power_source_label', '')}. Figures {n0} to "
-                  f"{n0 + 2} show, against time, the speed with the speed limit seen by the vehicle, the efforts at "
-                  "the wheel and the catenary power and current; the tables give the key results, the energy and "
-                  "the timetable."])
+                  f"{r['case'].get('power_source_label', '')}. The table gives the key results; the parts that follow "
+                  "give the timetable, the energy calculation and the plots of the run against time."])
         loss = s["E_line_in_kWh"] - s["E_aux_kWh"] - s["E_wheel_traction_kWh"]
         rep.table(["Result", "Value"], [
             ["Running time / total time", f"{_mmss(s['time_running_s'])} / {_mmss(s['time_total_s'])}"],
@@ -442,25 +438,39 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
                  f"and about {s['E_coast_saved_kWh']:.1f} kWh saved against all-out"]]
                if s.get("coast_to_kmh") is not None else []),                                   # REQ-PERF-091
             f"Key results of {r['case']['id']}")
-        rp = thin_for_plot(r)                      # one point per second, peaks kept (REQ-PERF-058)
-        rep.figure(plots.plot_speed_time([(lab, rp)], ""), f"{lab}: speed against time with the speed limit on {t['name']}")
-        rep.figure(plots.plot_efforts(rp, ""), f"{lab}: efforts at the wheel against time (traction, electric and "
-                                              "friction brake)")
-        rep.figure(plots.plot_line(rp, "", s.get("I_limit_A"), s.get("I_limit_regen_A")), f"{lab}: catenary power and current")
         if r.get("notes"):
             rep.text(["Notes: " + "; ".join(r["notes"]) + "."])
+        # REQ-PERF-100: Timetable, Energy calculation and Simulation plots, as in a reference report
+        rep.subsubsection("Timetable")
+        rep.table(ARRIVAL_HEAD, arrival_rows(r), f"Arrival at each stop, {r['case']['id']}", sign_col=3)
+        rep.table(SECTION_HEAD, section_rows(r), f"Running time between stops: target, actual and difference, {r['case']['id']}", sign_col=5)
+        rep.text([f"Average speed of the train (commercial speed): {s['v_commercial_kmh']:.1f} km/h."])
+        rep.subsubsection("Energy calculation")
         if s.get("energy_balance"):                # REQ-PERF-080
             from . import energy
-            rep.table(["", "Energy", "kWh", "% of the energy in"],
-                      [[a, b_, f"{c:.2f}", "—" if d is None else f"{d:.1f} %"] for a, b_, c, d in energy.rows(s["energy_balance"])],
-                      f"Energy balance of {r['case']['id']} (losses of the traction chain from the efficiencies of its components)")
+            rep.table(ENERGY_HEAD, energy_rows(s), f"Energy calculation of {r['case']['id']}: where the net energy from "
+                      "the sources goes (losses of the traction chain from the efficiencies of its components)")
             rep.figure(energy.fig_sankey(s["energy_balance"]), f"{lab}: energy flow from the sources to where it goes")
+        else:
+            rep.text(["No energy balance for this case."])
+        rep.subsubsection("Simulation plots")
+        full, titles = case_series(project, r)
+        rp = thin_for_plot(full)                   # one point per second, peaks kept (REQ-PERF-058)
+        figs = plots.case_panels(rp, titles)
+        names = ["speed, tractive effort, travel distance and adhesion coefficient used",
+                 "power at the wheel, power of one motor, motor phase current and power from the line",
+                 "line current and voltage"]
+        if "I_phase_A" not in full:
+            names = ["speed, tractive effort, travel distance and adhesion coefficient used",
+                     "power at the wheel, power of one motor, power from the line and line current", "line voltage"]
+        for k, f in enumerate(figs):
+            rep.figure(f, f"{lab}: {names[min(k, len(names) - 1)]}, against time")
+        if "I_phase_A" not in full:
+            rep.text(["The motor phase current is not plotted: the traction motor has no loss data (thermal model)."])
         for b in r.get("batteries") or []:         # REQ-VEH-044: the battery is calculated after the run
             _battery_report(rep, r, b, lab, thin_for_plot)
         if r.get("gensets"):                       # REQ-VEH-058, REQ-PERF-065
             _genset_report(rep, r, r["gensets"], lab)
-        rep.table(ARRIVAL_HEAD, arrival_rows(r), f"Arrival at each stop, {r['case']['id']}", sign_col=3)
-        rep.table(SECTION_HEAD, section_rows(r), f"Running time between stops: target, actual and difference, {r['case']['id']}", sign_col=5)
     sp = (project.get("performance") or {}).get("service_profile") or {}
     if sp.get("weights") and ok:                    # REQ-PERF-081
         from . import energy
@@ -758,7 +768,8 @@ SERIES = {"t": ("Time", "s"), "x": ("Distance", "km"), "v": ("Speed", "km/h"), "
 
 
 PLOT_STEP_S = 1.0                 # REQ-PERF-058: the PDF plots of the cases, one point per second
-PLOT_KEYS = ("v_kmh", "vlim", "F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "U_dc", "grad")
+PLOT_KEYS = ("v_kmh", "vlim", "F", "F_trac", "F_el", "F_regen", "F_rheo", "F_fric", "P_line", "I_line", "U_dc", "grad",
+             "F_net_kN", "adh", "P_wheel_kW", "P_wheel_el_kW", "P_motor_kW", "I_phase_A")      # REQ-PERF-100
 
 
 def thin_for_plot(r: dict, step: float = PLOT_STEP_S) -> dict:
@@ -957,3 +968,103 @@ def stopping_args(project: dict, cfg: dict) -> dict:
             "speeds": [float(x) for x in nums(cfg.get("speeds"))],
             "limits": [None if x in ("", "-", "—") else float(x) for x in nums(cfg.get("limits"))],
             "power_source": cfg.get("power_source") or "electric"}
+
+
+# ------------------------------------------------------------------ parts of each case in the PDF (REQ-PERF-100)
+G_ACC = 9.80665
+
+
+def _time_mean(t, y, rms: bool = False) -> float:
+    """Mean (or RMS) of y over time, weighted by the time steps."""
+    t, y = np.asarray(t, float), np.asarray(y, float)
+    o = np.argsort(t, kind="stable")
+    t, y = t[o], y[o]
+    if len(t) < 2 or t[-1] <= t[0]:
+        return float(np.sqrt(np.mean(y ** 2)) if rms else np.mean(y)) if len(y) else 0.0
+    yy = y ** 2 if rms else y
+    m = float(np.sum((yy[1:] + yy[:-1]) / 2 * np.diff(t)) / (t[-1] - t[0]))
+    return float(np.sqrt(max(m, 0.0))) if rms else m
+
+
+def case_series(project: dict, r: dict) -> tuple[dict, dict]:
+    """The run of one case with the series of the ten plots of REQ-PERF-100 added, and the titles that carry a
+    mean or RMS value. The motor phase current needs the loss data of the motor (REQ-THERM-016)."""
+    from ..vehicle import drives
+    from ..vehicle.layout import adhesion_mass
+    from ..vehicle.powertrain import Graph
+    out = dict(r)
+    v = np.asarray(r["v_kmh"], float) / 3.6
+    F_trac, F_el = np.asarray(r["F_trac"], float), np.asarray(r["F_el"], float)
+    F_fric = np.asarray(r.get("F_fric", np.zeros_like(v)), float)
+    F_net = F_trac - F_el - F_fric
+    out["F_net_kN"] = F_net / 1e3
+    out["x_km"] = np.asarray(r["x"], float) / 1e3
+    out["P_wheel_kW"] = F_net * v / 1e3
+    out["P_wheel_el_kW"] = (F_trac - F_el) * v / 1e3
+    out["P_line_kW"] = np.asarray(r["P_line"], float) / 1e3
+    out["I_line_A"] = np.asarray(r["I_line"], float)
+    out["U_line_V"] = np.asarray(r["U_dc"], float)
+    titles = {}
+    d = r.get("drive") or {}
+    try:                                                    # adhesion of the motored axles
+        veh = project.get("vehicle") or {}
+        ids = set(d.get("traction_ids") or []) | set(d.get("brake_ids") or [])
+        axles = {x.axle for x in drives(Graph.from_architecture(project.get("architecture"))) if x.id in ids}
+        m_adh = sum(adhesion_mass(veh, a, r["case"]["load"]) for a in axles)
+        if m_adh > 0:
+            out["adh"] = (F_trac - F_el) / (m_adh * G_ACC)
+    except (ValueError, KeyError, TypeError):
+        pass
+    if d:
+        from ..thermal.run import profile_from_run, RPM
+        prof = profile_from_run(r)                          # per motor, ordered by time
+        o = np.argsort(np.asarray(r["t"], float), kind="stable")
+        P_m = np.empty(len(v))
+        P_m[o] = prof["T"] * prof["n"] * RPM / 1e3
+        out["P_motor_kW"] = P_m
+        titles["P_motor_kW"] = (f"Mechanical power of one motor, {_time_mean(r['t'], np.abs(P_m)):.0f} kW "
+                                "(mean of the absolute value)")
+        try:
+            from ..thermal import run as trun
+            from ..thermal.losses import check
+            node = trun.motor_node(project, d.get("motor_id"))
+            if not check(trun.loss_data(node)[0]):
+                motor, _, par = trun.model_of(node)
+                pattern, ub = trun.operation(node, motor)
+                pts = trun._points(motor, prof["T"], prof["n"], ub, pattern, par["KSAT"])
+                I = np.empty(len(v))
+                I[o] = np.sqrt(np.maximum(pts["Is2"], 0))
+                out["I_phase_A"] = I
+                titles["I_phase_A"] = f"Motor phase current, {_time_mean(r['t'], I, rms=True):.0f} A RMS"
+        except Exception:                                   # noqa: BLE001 - no loss data or a model error: no plot
+            pass
+    titles["I_line_A"] = f"Line current, {_time_mean(r['t'], out['I_line_A'], rms=True):.0f} A RMS"
+    return out, titles
+
+
+ENERGY_HEAD = ["", "Energy (kWh)", "Share of the net energy"]
+
+
+def energy_rows(s: dict) -> list[list]:
+    """Table «Energy calculation» of a case (REQ-PERF-100): where the net energy from the sources goes, then the
+    net and gross energy per source, the energy regenerated to the line and the specific energy."""
+    b = s.get("energy_balance") or {}
+    g = lambda k: float(b.get(k) or 0.0)                    # noqa: E731
+    net_line, net_other = g("line_in") - g("line_out"), g("other_in") - g("other_out")
+    net = net_line + net_other
+    pct = lambda x: "—" if abs(net) < 1e-9 else f"{100 * x / net:.1f} %"   # noqa: E731
+    wheel = g("wheel_traction") - g("wheel_brake") - g("friction")
+    rows = [["Wheel (net: traction − braking)", wheel], ["Mechanical (friction) brake", g("friction")],
+            ["Gearboxes", g("loss_gearbox")], ["Motors", g("loss_motor")], ["Converters", g("loss_converter")],
+            ["Brake resistors", g("rheostat")], ["Auxiliaries", g("aux")],
+            ["Net energy from the line", net_line], ["Net energy from batteries and diesel", net_other],
+            ["Net energy, all sources", net], ["Gross energy from the line", g("line_in")],
+            ["Gross energy from batteries and diesel", g("other_in")], ["Gross energy, all sources", g("line_in") + g("other_in")],
+            ["Regenerated to the line", g("line_out")]]
+    if abs(g("other_in")) < 5e-4 and abs(g("other_out")) < 5e-4:     # line only: no rows of other sources
+        rows = [x for x in rows if "batteries" not in x[0] and "all sources" not in x[0]]
+    out = [[a, f"{x:.1f}", pct(x)] for a, x in rows]
+    km, m_t = float(s.get("distance_m") or 0) / 1e3, float(s.get("mass_t") or 0)
+    if km > 0 and m_t > 0:
+        out.append(["Specific energy", f"{net * 1e3 / (m_t * km):.2f} Wh/(t·km)", ""])
+    return out

@@ -1242,7 +1242,29 @@ def settings() -> dict:
     return {"theme": t, "has_logo": logo is not None, "welcome": [f.name for f in branding.welcome_images()],
             "defaults": branding.DEFAULT_COLORS,
             "default_series": branding.DEFAULT_SERIES, "user_dir": str(branding.user_dir()),
-            "user_name": branding.user_name(), "computer_user": _computer_user()}
+            "user_name": branding.user_name(), "computer_user": _computer_user(),
+            "font": _font_info()}
+
+
+def _font_info() -> dict:
+    """Company font (REQ-GEN-084): family, files and a small sample drawn with it (PNG data URL)."""
+    import base64
+    fam, files = branding.font_family(), [f.name for f in branding.font_files()]
+    sample = None
+    if fam:
+        try:
+            figstyle.use()
+            import matplotlib.pyplot as plt
+            fig = plt.figure(figsize=(4.2, 0.9))
+            fig.text(0.02, 0.62, "Table 1 — Key results 0123456789", fontsize=13, family=[fam], weight="bold", va="center")
+            fig.text(0.02, 0.22, "Speed against time · Energy from the line (kWh)", fontsize=10.5, family=[fam], va="center")
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", dpi=110, facecolor="white")
+            plt.close(fig)
+            sample = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        except Exception:  # noqa: BLE001 - no sample, the rest still shows
+            sample = None
+    return {"family": fam, "files": files, "sample": sample}
 
 
 def _computer_user() -> str:
@@ -1272,6 +1294,19 @@ def settings_welcome(action: str, data: str = "", name: str = "", order: list | 
         branding.remove_welcome_image(name)
     elif action == "order":
         branding.order_welcome_images(order or [])
+    return settings()
+
+
+def settings_font(action: str, data: str = "", name: str = "") -> dict:
+    """Company font of the reports and plots (REQ-GEN-084): add one file or remove them all."""
+    if action == "add":
+        _user(branding.add_font, data, name)
+    elif action == "remove":
+        branding.remove_fonts()
+    else:
+        raise UserError(f"Unknown font action «{action}»")
+    from ..core import figstyle
+    figstyle.use()
     return settings()
 
 

@@ -1138,6 +1138,11 @@ page("settings", {
             <button type="button" class="btn small icon" data-wmove="${i}:-1" ${i === 0 ? "disabled" : ""} aria-label="Move ${esc(n)} left">◀</button><button type="button" class="btn small icon" data-wmove="${i}:1" ${i === S.welcome.length - 1 ? "disabled" : ""} aria-label="Move ${esc(n)} right">▶</button>
             <button type="button" class="btn small danger" data-wdel="${esc(n)}" aria-label="Remove ${esc(n)}">×</button></figcaption></figure>`).join("") || '<p class="hint">No images: the welcome screen shows the 3D picture of the vehicle of the last project.</p>'}</div>
           <div class="row"><button type="button" class="btn" id="welUp">Add image…</button></div></div></div>
+        <div class="card"><div class="card-head"><span class="card-title">Font of reports and plots</span>${helpBtn("The company typeface for every PDF report (headings, text, tables) and every plot (titles, axes, legends). Upload its .ttf or .otf files (regular, bold, italic…). They stay on this computer (or in the company brand folder «branding/fonts» next to the executable), never in the repository. Make sure the licence of the font allows embedding it in PDF files. Numeric columns of the tables keep the monospace typeface.")}</div><div class="card-body">
+          ${S.font && S.font.family ? `<div class="kv"><span>Font in use</span><b>${esc(S.font.family)}</b></div>
+            ${S.font.sample ? `<img class="font-sample" src="${S.font.sample}" alt="Sample of ${esc(S.font.family)}" style="max-width:100%;border:1px solid var(--line);border-radius:6px;margin:6px 0">` : ""}
+            <p class="hint">${(S.font.files || []).map(esc).join(" · ")}</p>` : '<p class="hint">No company font: the bundled font is used.</p>'}
+          <div class="row"><button type="button" class="btn${S.font && S.font.family ? "" : " primary"}" id="fontUp">${S.font && S.font.family ? "Add font files…" : "Upload font…"}</button>${S.font && S.font.family ? '<button type="button" class="btn danger" id="fontDel">Remove</button>' : ""}</div></div></div>
         <div class="card"><div class="card-head"><span class="card-title">Company and colours</span></div><div class="form">
           <label class="field"><span>Company name ${helpBtn("Shown on the start screen, the PDF cover and the page footers of the reports.")}</span><input type="text" id="coName" value="${esc(t.company || "")}"></label>
           ${Object.entries(COLOR_LABELS).map(([k, [lab, help]]) => `<label class="field"><span>${lab} ${helpBtn(help)}</span>
@@ -1203,6 +1208,23 @@ page("settings", {
       [o[i], o[i + d]] = [o[i + d], o[i]];
       welAfter(await api("/api/settings/welcome", { action: "order", order: o }));
     });
+    const fontAfter = async (r) => { if (r) { S.font = r.font || {}; refresh(); toast(S.font.family ? `Reports and plots use ${S.font.family}` : "Reports and plots use the bundled font", "ok"); } };
+    $("fontUp").onclick = () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".ttf,.otf,font/ttf,font/otf";
+      inp.multiple = true;
+      inp.onchange = async () => {
+        let r = null;
+        for (const file of inp.files) {
+          const data = await readFile(file, true);
+          r = await busy(`Saving ${file.name}…`, () => api("/api/settings/font", { action: "add", data, name: file.name })) || r;
+        }
+        fontAfter(r);
+      };
+      inp.click();
+    };
+    if ($("fontDel")) $("fontDel").onclick = async () => fontAfter(await busy("Removing…", () => api("/api/settings/font", { action: "remove" })));
     $("logoUp").onclick = async () => {
       const inp = document.createElement("input");
       inp.type = "file";

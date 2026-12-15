@@ -86,6 +86,7 @@ JSON_ROUTES = {
     "/api/settings/user": lambda b: api.settings_user(b.get("name", "")),
     "/api/history": lambda b: api.history_timeline(b["project"]),
     "/api/settings/save": lambda b: api.settings_save(b.get("company"), b.get("colors"), b.get("series"), b.get("logo_size")),
+    "/api/settings/font": lambda b: api.settings_font(b.get("action", ""), b.get("data", ""), b.get("name", "")),
     "/api/settings/logo": lambda b: api.settings_logo(b.get("png", ""), b.get("svg")),
     "/api/settings/welcome": lambda b: api.settings_welcome(b.get("action", ""), b.get("data", ""), b.get("name", ""),
                                                             b.get("order")),

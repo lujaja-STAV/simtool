@@ -10,6 +10,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   traction battery» in Simulations › Report; «Battery temperatures» in the parameter sweeps (cell and coolant maxima) and
   the battery parameters that change them can be swept; coolant column and limits on hover in Summary; the start screen
   shows the motor winding or battery cell temperature, whichever is closer to its limit.
+- **Each case of the PDF results with the parts of a reference report** (REQ-PERF-100): Timetable (arrivals, running
+  times, average speed), Energy calculation (where the net energy goes: wheel, friction brake, gearboxes, motors,
+  converters, brake resistors, auxiliaries; net and gross energy per source, regenerated energy, Wh/(t·km); energy flow)
+  and Simulation plots: ten plots against time, four per page (speed, tractive effort, travel distance, adhesion
+  coefficient, power at the wheel, power of one motor, motor phase current, line power, current and voltage).
+- **Company font for the reports and plots** (REQ-GEN-084): Settings › Company theme › «Font of reports and plots»
+  takes the .ttf/.otf files of a font, kept on this computer; every PDF report and every plot uses it.
+- **Each case on a new page of the PDF report** (REQ-PERF-099, REQ-THERM-053): every case of «Results» and every
+  motor or battery thermal case starts at the top of a page, so it is no longer cut across pages.
 - **Thermal network of the motor defined in its model file** (REQ-THERM-051): a motor thermal model may hold a section
   `topology` that declares its nodes with mass, its air nodes, the conduction and convection links, the share of each
   loss type in each node, the result temperatures and the initial state (Appendix A.7). The model checker checks it

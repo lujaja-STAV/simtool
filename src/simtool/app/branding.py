@@ -435,3 +435,89 @@ def save_user_name(name: str) -> str:
     name = str(name or "").strip()[:80]
     (d / "user.json").write_text(json.dumps({"name": name}, ensure_ascii=False), encoding="utf-8")
     return name
+
+
+# ------------------------------------------------------------------ company font (REQ-GEN-084)
+FONT_EXT = (".ttf", ".otf")
+FONT_MAX_FILES, FONT_MAX_BYTES = 10, 10_000_000
+
+
+def _font_dir(base: Path) -> Path:
+    return base / "fonts"
+
+
+def font_files() -> list[Path]:
+    """Files of the company font: the user's (Settings) or else those of a brand folder next to the executable or
+    installed with the package. Never in the repository."""
+    for base in [settings_dir()] + [d for d in candidate_dirs() if d != settings_dir()] + [company_dir()]:
+        d = _font_dir(base)
+        if d.is_dir():
+            files = sorted(f for f in d.iterdir() if f.suffix.lower() in FONT_EXT and f.is_file())
+            if files:
+                return files
+    return []
+
+
+def font_family_of(path: Path | str) -> str:
+    """Family name of a font file; ValueError when the file is not a font matplotlib can use."""
+    from matplotlib.ft2font import FT2Font
+    try:
+        name = FT2Font(str(path)).family_name
+    except Exception as exc:  # noqa: BLE001 - any reading error means «not a font»
+        raise ValueError(f"«{Path(path).name}» is not a TrueType or OpenType font file") from exc
+    if not name:
+        raise ValueError(f"«{Path(path).name}» has no family name")
+    return name
+
+
+def font_family() -> str | None:
+    """Family of the company font, or None (the bundled font is used)."""
+    for f in font_files():
+        try:
+            return font_family_of(f)
+        except ValueError:
+            continue
+    return None
+
+
+def add_font(data: str, name: str) -> dict:
+    """Stores one uploaded font file in the user folder after checking that it is a font."""
+    import tempfile
+    raw = _decode(data)
+    nm = Path(str(name or "")).name
+    if Path(nm).suffix.lower() not in FONT_EXT:
+        raise ValueError("The font must be a .ttf or .otf file")
+    if len(raw) > FONT_MAX_BYTES:
+        raise ValueError("The font file is too large (maximum 10 MB)")
+    nm = re.sub(r"[^A-Za-z0-9._ -]", "_", nm)
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / nm
+        f.write_bytes(raw)
+        fam = font_family_of(f)
+    d = _font_dir(settings_dir())
+    d.mkdir(parents=True, exist_ok=True)
+    old = [p for p in d.iterdir() if p.suffix.lower() in FONT_EXT]
+    have = {font_family_of(p) for p in old if p.name != nm and _is_font(p)}
+    if have and fam not in have:                 # a new family replaces the old one
+        for p in old:
+            p.unlink(missing_ok=True)
+    elif len([p for p in old if p.name != nm]) >= FONT_MAX_FILES:
+        raise ValueError(f"At most {FONT_MAX_FILES} font files")
+    (d / nm).write_bytes(raw)
+    return {"family": fam, "files": [p.name for p in font_files()]}
+
+
+def _is_font(p: Path) -> bool:
+    try:
+        font_family_of(p)
+        return True
+    except ValueError:
+        return False
+
+
+def remove_fonts() -> None:
+    d = _font_dir(settings_dir())
+    if d.is_dir():
+        for p in d.iterdir():
+            if p.suffix.lower() in FONT_EXT:
+                p.unlink(missing_ok=True)

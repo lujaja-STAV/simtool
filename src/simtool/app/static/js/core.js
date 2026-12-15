@@ -1230,6 +1230,7 @@ async function loadSettings() {
   S.theme = s.theme;
   S.hasLogo = s.has_logo;
   S.welcome = s.welcome || [];
+  S.font = s.font || {};
   S.userName = s.user_name || ""; S.computerUser = s.computer_user || "";
   S.logoV = Date.now();
   let fav = document.querySelector("link[rel='icon']");          // the company logo as icon of the page

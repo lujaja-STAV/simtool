@@ -26,6 +26,10 @@ planning each version), `docs/PLATFORM.md`
   export: cover sheet with contents, styled tables), `pdfreport.py` (`PdfReport` = common template of every PDF:
   cover, contents, header and footer), `arrange.py` (architecture top to bottom by car), `figstyle.py` (`finish(fig)`
   on every figure: no repeated title, legends outside, logo watermark; series palette of the theme).
+- PDF headings: `section`, `subsection(title, new_page=True)` (a case on a new page, REQ-PERF-099) and `subsubsection`
+  (bookmarks only). Parts of each case of the results (REQ-PERF-100): `batch.case_series`, `energy_rows`,
+  `plots.case_panels`. Company font (REQ-GEN-084): `branding.font_files`/`add_font`, applied by `figstyle.use()` and
+  to every figure by `figstyle.finish()` (also in the worker processes).
 - Reports: every new PDF uses `PdfReport`, every new Excel export uses `xlsx.Book` and every PowerPoint uses
   `core/pptx.py` (`Deck`, no extra dependency); never build them by hand.
 - Project history (REQ-GEN-063): `core/history.py` writes `project.history` at each save (`api._with_history`); the

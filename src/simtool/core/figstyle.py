@@ -56,6 +56,51 @@ def use():
                     pass
         _USED = True
     matplotlib.rcParams.update(STYLE)
+    fam = company_font()
+    if fam:                                              # REQ-GEN-084: the company font first, the bundled one behind
+        matplotlib.rcParams["font.family"] = [fam] + STYLE["font.family"]
+        matplotlib.rcParams["font.sans-serif"] = [fam] + STYLE["font.sans-serif"]
+        for k, v in (("mathtext.rm", fam), ("mathtext.it", f"{fam}:italic"), ("mathtext.bf", f"{fam}:bold")):
+            matplotlib.rcParams[k] = v
+
+
+_FONT_SEEN: dict = {}
+
+
+def _company_font(fig) -> None:
+    """Every text of the figure in the company font (REQ-GEN-084), also for figures drawn before it was uploaded or
+    in another process; monospace texts keep their typeface."""
+    fam = company_font()
+    if not fam:
+        return
+    from matplotlib.text import Text
+    for t in fig.findobj(Text):
+        cur = t.get_fontfamily()
+        if "monospace" in cur or (cur and cur[0] == fam):
+            continue
+        t.set_fontfamily([fam] + STYLE["font.family"])
+
+
+def company_font() -> str | None:
+    """Registers the files of the company font uploaded in Settings (REQ-GEN-084) and returns its family, or None.
+    Files are registered once; a file that cannot be read is skipped (the bundled font is used)."""
+    from matplotlib import font_manager as fm
+    try:
+        from ..app.branding import font_files, font_family_of
+        files = font_files()
+    except Exception:  # noqa: BLE001 - no user folder: the bundled font
+        return None
+    fam = None
+    for f in files:
+        key = (str(f), f.stat().st_mtime)
+        if key not in _FONT_SEEN:
+            try:
+                fm.fontManager.addfont(str(f))
+                _FONT_SEEN[key] = font_family_of(f)
+            except Exception:  # noqa: BLE001
+                _FONT_SEEN[key] = None
+        fam = fam or _FONT_SEEN[key]
+    return fam
 
 
 def _matlab(ax):
@@ -147,6 +192,7 @@ def _legend_entries(axes):
 
 def finish(fig, keep_title: bool = False, logo: bool = True):
     """Common finish of a figure (see the module docstring). Returns the figure."""
+    _company_font(fig)
     groups = _groups(fig)
     if not groups:
         return fig
@@ -154,7 +200,7 @@ def finish(fig, keep_title: bool = False, logo: bool = True):
         for ax in axes:
             _matlab(ax)
     top = max(groups, key=lambda g: g[0][1] + g[0][3])
-    if not keep_title:
+    if not (keep_title or getattr(fig, "simtool_keep_titles", False)):     # panels with their own titles
         for ax in top[1]:
             for loc in ("left", "center", "right"):
                 ax.set_title("", loc=loc)
@@ -190,6 +236,7 @@ def finish(fig, keep_title: bool = False, logo: bool = True):
     if logo:
         for _, axes in groups:
             watermark_axes(axes[0])
+    _company_font(fig)
     return fig
 
 

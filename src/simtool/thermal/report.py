@@ -150,7 +150,7 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
         rep.text(check_limits(runs, limits)["text"] + ".")
     for r in runs:
         cid = str(r["name"]).split(" · ")[0]                    # REQ-THERM-029: short title, the rest as text
-        rep.subsection(f"Motor temperatures {cid}")
+        rep.subsection(f"Motor temperatures {cid}", new_page=True)   # REQ-THERM-053
         rep.text([f"Simulation {r['name']}. Pulse pattern {r.get('pattern') or '—'}; ambient {float(r['ambient_C']):.1f} °C; "
                   f"repetition of the load cycle: {r.get('repeat_label') or '—'}; initial state: {r.get('initial_label') or '—'}; "
                   f"mean losses of one motor {float(r['P_mean_kW']):.2f} kW."])

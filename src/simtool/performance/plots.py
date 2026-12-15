@@ -291,3 +291,50 @@ def plot_energy(rows: list, title: str = "Energy per case"):
     ax.legend(fontsize=8, loc="lower right")
     fig.tight_layout()
     return fig
+
+
+#: panels of each case of the PDF report (REQ-PERF-100): key of the series → (title, y label, scale)
+CASE_PANELS = [("v_kmh", "Vehicle speed", "Speed (km/h)"), ("F_net_kN", "Tractive effort", "Effort (kN)"),
+               ("x_km", "Travel distance", "Distance (km)"), ("adh", "Adhesion coefficient", "μ used (–)"),
+               ("P_wheel_kW", "Power at the wheel", "Power (kW)"), ("P_motor_kW", "Mechanical power of one motor", "Power (kW)"),
+               ("I_phase_A", "Motor phase current", "Current (A)"), ("P_line_kW", "Power from the line", "Power (kW)"),
+               ("I_line_A", "Line current", "Current (A)"), ("U_line_V", "Line voltage", "Voltage (V)")]
+
+
+def case_panels(rp: dict, titles: dict | None = None, per_page: int = 4) -> list:
+    """The ten plots of one case against time (REQ-PERF-100), ``per_page`` panels per figure, each with its own
+    title (``titles`` overrides a title, e.g. with the mean or RMS value). Series missing from ``rp`` (e.g. the
+    phase current of a motor without loss data) are left out."""
+    titles = titles or {}
+    ser = figstyle.series()
+    t = np.asarray(rp["t"], float)
+    order = np.argsort(t, kind="stable")
+    t = t[order]
+    panels = [p for p in CASE_PANELS if rp.get(p[0]) is not None]
+    figs = []
+    for k in range(0, len(panels), per_page):
+        chunk = panels[k:k + per_page]
+        fig, axs = _fig(len(chunk), h=2.45, w=8.6, sharex=False)
+        fig.simtool_keep_titles = True
+        for ax, (key, title, ylab) in zip(axs, chunk):
+            y = np.asarray(rp[key], float)[order]
+            if key == "v_kmh" and rp.get("vlim") is not None:
+                ax.plot(t, np.asarray(rp["vlim"], float)[order] * 3.6, color=ser[2 % len(ser)], lw=1.0, ls="--",
+                        label="Speed limit")
+                ax.plot(t, y, color=ser[0], lw=1.1, label="Speed")
+            elif key == "P_wheel_kW" and rp.get("P_wheel_el_kW") is not None:
+                ax.plot(t, np.asarray(rp["P_wheel_el_kW"], float)[order], color=ser[0], lw=1.1, label="Electric")
+                ax.plot(t, y, color=ser[3 % len(ser)], lw=0.9, label="Total")
+            else:
+                ax.plot(t, y, color=ser[0], lw=1.1)
+            ax.set_title(titles.get(key, title), loc="center", fontsize=10, fontweight="bold")
+            ax.set_ylabel(ylab)
+            ax.set_xlabel("Time (s)")
+            ax.set_xlim(t[0], t[-1])
+            if key in ("F_net_kN", "P_wheel_kW", "P_motor_kW", "P_line_kW", "I_line_A", "adh"):
+                ax.axhline(0, color=figstyle.AXES, lw=0.6, alpha=0.6)
+            if ax.get_legend_handles_labels()[0]:
+                ax.legend(loc="upper right", fontsize=8)
+        fig.tight_layout(h_pad=1.6)
+        figs.append(fig)
+    return figs

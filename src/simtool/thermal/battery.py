@@ -471,7 +471,7 @@ def pdf_section(rep, runs: list[dict], errors: list[str] | None = None) -> None:
     if errors:
         rep.text(["Battery thermal simulations not run: " + "; ".join(errors)])
     for r in runs:
-        rep.subsection(f"Battery temperatures {r['id']}")
+        rep.subsection(f"Battery temperatures {r['id']}", new_page=True)   # REQ-THERM-053
         rep.text([f"{r['battery']} ({r.get('model') or '—'}). Ambient {r['ambient_C']:.1f} °C; repetition: "
                   f"{r['repeat_label']}; initial state: {r['initial_label']}; mean losses {r['P_mean_kW']:.2f} kW; "
                   f"SOC min {r['soc_min_pct']:.1f} %." + (" Notes: " + "; ".join(r["notes"]) + "." if r["notes"] else "")])

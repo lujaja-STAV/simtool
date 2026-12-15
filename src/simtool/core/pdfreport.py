@@ -36,6 +36,7 @@ LOGO_BOX = {"small": (1.3, 0.38), "medium": (1.8, 0.52), "large": (2.4, 0.7)}
 TEXT_W = A4[0] - 2 * M     # text width of a portrait page (in)
 BODY_FS, BODY_LH, PARA_GAP = 9.0, 0.205, 0.1
 CAP_FS, CAP_LH = 8.5, 0.165
+HEAD_STEP = {1: 0.42, 2: 0.36, 3: 0.32}       # height of a heading of each level (in)
 
 
 def _fmt(v):
@@ -71,6 +72,7 @@ def _png(fig) -> bytes:
 def _render_png(data: bytes) -> bytes:
     """Worker: a pickled figure → PNG with the common finish."""
     import pickle
+    figstyle.use()                                       # fonts registered in the worker (bundled and company)
     return _png(pickle.loads(data))
 
 
@@ -136,6 +138,7 @@ class PdfReport:
                  author: str | None = None, revision: str | None = None, draft: bool = False):
         from .. import __version__
         from .project import FORMAT_VERSION
+        figstyle.use()                             # REQ-GEN-084: the company font, if one was uploaded
         self.title = title
         self.project = project or {}
         self.theme = theme or figstyle.theme()
@@ -168,9 +171,20 @@ class PdfReport:
         self._sub = 0
         self.items.append({"kind": "heading", "level": 1, "num": f"{self._sec}", "title": title})
 
-    def subsection(self, title: str):
+    def subsection(self, title: str, new_page: bool = False):
+        """A subsection heading. ``new_page``: the subsection starts at the top of a new page (e.g. each case of the
+        results or of the thermal validation, REQ-PERF-099, REQ-THERM-053); right after its section title it stays
+        on the page where the section starts."""
         self._sub += 1
-        self.items.append({"kind": "heading", "level": 2, "num": f"{self._sec}.{self._sub}", "title": title})
+        self._subsub = 0
+        self.items.append({"kind": "heading", "level": 2, "num": f"{self._sec}.{self._sub}", "title": title,
+                           "new_page": bool(new_page)})
+
+    def subsubsection(self, title: str):
+        """A third-level heading (e.g. the parts of a case, REQ-PERF-100): in the bookmarks, not in the contents."""
+        self._subsub = getattr(self, "_subsub", 0) + 1
+        self.items.append({"kind": "heading", "level": 3, "num": f"{self._sec}.{self._sub}.{self._subsub}",
+                           "title": title})
 
     def figure(self, fig, caption: str):
         """Adds a matplotlib figure (finished with the common style) on its own page. The figure is drawn in a pool
@@ -280,7 +294,7 @@ class PdfReport:
         pages, pending = [], []
 
         def heads_h(hs):
-            return sum(0.42 if x["level"] == 1 else 0.36 for x in hs)
+            return sum(HEAD_STEP[x["level"]] for x in hs)
 
         def open_page(landscape=False):
             pages.append({"blocks": [], "landscape": landscape, "used": 0.0})
@@ -290,7 +304,7 @@ class PdfReport:
             if it["kind"] == "heading":
                 pending.append(it)
                 continue
-            new_section = any(x["level"] == 1 for x in pending)
+            new_section = any(x["level"] == 1 or x.get("new_page") for x in pending)
             last = pages[-1] if pages else None
             if it["kind"] == "table":
                 land = it["landscape"]
@@ -392,7 +406,8 @@ class PdfReport:
         self._collect()
         figstyle.use()
         pages = self._pages()
-        toc = [(h, i) for i, pg in enumerate(pages) for heads, _ in pg["blocks"] for h in heads]
+        heads_all = [(h, i) for i, pg in enumerate(pages) for heads, _ in pg["blocks"] for h in heads]
+        toc = [(h, i) for h, i in heads_all if h["level"] <= 2]       # level 3 only in the bookmarks
         toc_per_page = 34
         n_toc = max(1, math.ceil(len(toc) / toc_per_page))
         first = 1 + n_toc + 1
@@ -411,7 +426,7 @@ class PdfReport:
             for i, pg in enumerate(pages):
                 self._save(pdf, self._content(pg), first + i, total)
         # bookmarks of every section and subsection, and clickable contents (REQ-GEN-034)
-        marks = [(h["level"], f"{h['num']}  {h['title']}", first + i) for h, i in toc]
+        marks = [(h["level"], f"{h['num']}  {h['title']}", first + i) for h, i in heads_all]
         return add_outline(buf.getvalue(), marks, self._links)
 
     # ------------------------------------------------------------------ pages
@@ -508,10 +523,10 @@ class PdfReport:
         y = h - HEAD_H - 0.35
         for heads, it in pg["blocks"]:
             for head in heads:
-                fs = 15 if head["level"] == 1 else 12
+                fs = {1: 15, 2: 12}.get(head["level"], 10.5)
                 fig.text(M / w, y / h, f"{head['num']}  {head['title']}", fontsize=fs, weight="bold",
                          color=self.primary if head["level"] == 1 else INK, va="top")
-                y -= 0.42 if head["level"] == 1 else 0.36
+                y -= HEAD_STEP[head["level"]]
             if it is None:
                 continue
             if it["kind"] == "figure":
@@ -621,7 +636,7 @@ _WCACHE: dict = {}
 
 def _width(s: str, fs: float, mono: bool = False, bold: bool = False, italic: bool = False) -> float:
     """Width of a text in inches with the fonts of the reports."""
-    key = (s, fs, mono, bold, italic)
+    key = (s, fs, mono, bold, italic, str(matplotlib.rcParams["font.family"]))
     if key not in _WCACHE:
         global _TP
         from matplotlib.font_manager import FontProperties
