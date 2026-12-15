@@ -521,7 +521,8 @@ def perf_sweep_params(project: dict) -> dict:
 
 
 @_themed
-def perf_sweep(project: dict, param: str, start, stop, n, ids: list | None = None, thermal: bool | None = None) -> dict:
+def perf_sweep(project: dict, param: str, start, stop, n, ids: list | None = None, thermal: bool | None = None,
+               battery: bool | None = None) -> dict:
     """A parameter sweep (REQ-PERF-074): the results of every chosen case at every value, and their figure."""
     from ..performance import sweep
     try:
@@ -531,7 +532,7 @@ def perf_sweep(project: dict, param: str, start, stop, n, ids: list | None = Non
     info = next((x for x in sweep.parameters(project) if x["id"] == param), None)
     if info is None:
         raise UserError("Choose the parameter to sweep")
-    out = _user(sweep.run, project, param, a, b, k, ids, thermal)
+    out = _user(sweep.run, project, param, a, b, k, ids, thermal, battery)
     label = info["label"].split(": ", 1)[-1]
     out["param"] = {**info, "short": label}
     if out["values"]:

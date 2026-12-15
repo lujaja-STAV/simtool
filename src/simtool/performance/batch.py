@@ -472,6 +472,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
         rep.table(["Quantity", "Value"], profile_rows(energy.profile(ok, sp), sp), "Energy of the service profile")
     # 8 ------------------------------------------------------------------ thermal validation (REQ-THERM-015)
     want_thermal = not (isinstance(content, dict) and content.get("thermal") is False)
+    want_battery = not (isinstance(content, dict) and content.get("thermal_battery") is False)   # REQ-PERF-098
     if want_thermal and ok:
         from ..thermal import defaults as tdef
         from ..thermal import report as trep
@@ -487,6 +488,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
             trep.pdf_section(rep, project, runs, trun.settings(project), tdef.load()[2], trun.limits(node))
             if errors:
                 rep.text(["Thermal simulations not run: " + "; ".join(errors)])
+    if want_battery and ok:
         # traction battery, the second family of the thermal validation (REQ-THERM-037, REQ-THERM-042)
         from ..battery.run import nodes as battery_nodes
         if any((n.get("params") or {}).get("model") for n in battery_nodes(project)):

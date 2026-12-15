@@ -13,9 +13,12 @@ MAX_VALUES = 15
 #: results of a case followed against the parameter: key → (label, unit)
 METRICS = {"time_running_s": ("Running time", "s"), "E_line_net_kWh": ("Net line energy", "kWh"),
            "I_line_max_A": ("Maximum line current", "A"), "v_max_kmh": ("Maximum speed reached", "km/h"),
-           "winding_max_C": ("Maximum winding temperature", "°C"), "rotor_avg_max_C": ("Maximum rotor temperature", "°C")}
+           "winding_max_C": ("Maximum winding temperature", "°C"), "rotor_avg_max_C": ("Maximum rotor temperature", "°C"),
+           "cell_max_C": ("Maximum cell temperature", "°C"), "coolant_max_C": ("Maximum coolant temperature", "°C")}
 #: the results that come from the thermal model of the motor (check box «Motor temperatures»)
 THERMAL = ("winding_max_C", "rotor_avg_max_C")
+#: the results that come from the thermal model of the traction battery (check box «Battery temperatures», REQ-PERF-098)
+BATTERY = ("cell_max_C", "coolant_max_C")
 
 #: fields of the cases that can be swept: key → label
 CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Braking adhesion", "vehicles": "Vehicles in multiple traction",
@@ -28,7 +31,9 @@ CASE_PARAMS = {"adhesion_traction": "Traction adhesion", "adhesion_brake": "Brak
 
 #: parameters of components that change the results of a run
 COMPONENT_KEYS = ("P_kW", "P_max_kW", "T_max_Nm", "T_brake_max_Nm", "P_brake_max_kW", "P_boost_kW", "T_boost_Nm", "ratio",
-                  "efficiency", "D_wheel_mm", "F_max_kN", "I_max_A", "R_ohm", "n_packs", "soc0_pct")
+                  "efficiency", "D_wheel_mm", "F_max_kN", "I_max_A", "R_ohm", "n_packs", "soc0_pct",
+                  # traction battery: what changes its temperatures (REQ-PERF-098)
+                  "share_pct", "T0_C", "T_amb_C", "R_cable_mohm", "P_cool_kW", "T_set_C", "G_amb_W_per_K_cell")
 
 
 def parameters(project: dict) -> list[dict]:
@@ -146,8 +151,16 @@ def _thermal_possible(project: dict) -> bool:
         return False
 
 
+def _battery_possible(project: dict) -> bool:
+    from ..battery.run import nodes
+    try:
+        return any((n.get("params") or {}).get("model") for n in nodes(project))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def run(project: dict, param: str, start: float, stop: float, n: int, ids: list | None = None,
-        thermal: bool | None = None) -> dict:
+        thermal: bool | None = None, battery: bool | None = None) -> dict:
     """Every chosen case at every value: {values, cases: [{id, name, metrics: {key: [..]}, errors: [..]}], thermal}."""
     from ..core import progress
     vals = values(start, stop, n)
@@ -157,6 +170,7 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
         raise ValueError("There are no simulation cases to sweep")
     if thermal is None:
         thermal = _thermal_possible(project)
+    battery = _battery_possible(project) if battery is None else bool(battery) and _battery_possible(project)
     out = {c.get("id"): {"id": c.get("id"), "name": c.get("name") or "", "metrics": {k: [] for k in METRICS},
                          "errors": [None] * len(vals)} for c in cases}
     sel = [c.get("id") for c in cases]
@@ -177,6 +191,17 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
                     temps[r["case"]["id"]] = {k: sm.get(k) for k in THERMAL}
             except (ValueError, KeyError, TypeError):
                 temps = {}
+        if battery:                                                 # REQ-PERF-098: the hottest battery of each case
+            try:
+                from ..thermal.battery import run_results as bat_results
+                bruns, _ = bat_results(q, [r for r in res if "error" not in r])
+                for b in bruns:
+                    t = temps.setdefault(b["id"], {})
+                    for k, x in (("cell_max_C", b["max"]["cell"]), ("coolant_max_C", b["max"]["coolant"])):
+                        if x is not None and (t.get(k) is None or x > t[k]):
+                            t[k] = x
+            except (ValueError, KeyError, TypeError):
+                pass
         for r in res:
             row = out[r["case"]["id"]]
             if "error" in r:
@@ -186,12 +211,13 @@ def run(project: dict, param: str, start: float, stop: float, n: int, ids: list 
                 continue
             s = r["summary"]
             for k in METRICS:
-                x = (temps.get(r["case"]["id"]) or {}).get(k) if k in THERMAL else s.get(k)
+                x = (temps.get(r["case"]["id"]) or {}).get(k) if k in THERMAL + BATTERY else s.get(k)
                 row["metrics"][k].append(round(float(x), 4) if isinstance(x, (int, float)) and x == x else None)
     done = min(len(next(iter(out.values()))["metrics"]["time_running_s"]), len(vals))
-    return {"values": vals[:done], "cases": list(out.values()), "thermal": bool(thermal),
+    shown = {k for k in BATTERY if any(any(v is not None for v in c["metrics"][k]) for c in out.values())}
+    return {"values": vals[:done], "cases": list(out.values()), "thermal": bool(thermal), "battery": bool(battery),
             "metrics": {k: {"label": a, "unit": u} for k, (a, u) in METRICS.items()
-                        if k not in THERMAL or thermal}, "cancelled": done < len(vals)}
+                        if (k not in THERMAL or thermal) and (k not in BATTERY or k in shown)}, "cancelled": done < len(vals)}
 
 
 def figure(sweep: dict, label: str, base: float | None = None):

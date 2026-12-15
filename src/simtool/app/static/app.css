@@ -1317,6 +1317,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
 .qb-check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .qb-check input { margin: 0; flex: none; }
 .qb-check.off { opacity: .45; cursor: not-allowed; }
+.check.off { color: var(--muted, #6B7480); cursor: not-allowed; }
 tr.subtotal td { background: #F7F8FA; font-size: 12px; }
 .mode-list { display: flex; flex-direction: column; gap: 8px; }
 .mode-row { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }

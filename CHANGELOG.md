@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **The traction battery wherever the traction motor is** (REQ-PERF-098): own check box «Thermal validation of the
+  traction battery» in Simulations › Report; «Battery temperatures» in the parameter sweeps (cell and coolant maxima) and
+  the battery parameters that change them can be swept; coolant column and limits on hover in Summary; the start screen
+  shows the motor winding or battery cell temperature, whichever is closer to its limit.
 - **Thermal network of the motor defined in its model file** (REQ-THERM-051): a motor thermal model may hold a section
   `topology` that declares its nodes with mass, its air nodes, the conduction and convection links, the share of each
   loss type in each node, the result temperatures and the initial state (Appendix A.7). The model checker checks it

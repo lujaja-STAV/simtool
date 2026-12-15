@@ -259,14 +259,32 @@ function homeFigures(id) {
     const iE = E.indexOf(Math.max(...E)), iI = I.indexOf(Math.max(...I)), lim = ok[iI].I_limit_A;
     const pct = lim ? Math.round(100 * I[iI] / lim) : null;
     /* REQ-PERF-088: the highest winding temperature, once the temperatures of all cases have been calculated */
-    const th = S.cache["thermal.run"], tc = th && th.data && !th.stale ? (th.data.cases || []).filter((c) => !c.error && c.winding_max_C != null) : [];
-    const wT = tc.map((c) => c.winding_max_C), iw = wT.indexOf(Math.max(...wT)), wl = th && th.data ? (th.data.limits || {}).winding : null;
-    const temp = tc.length ? [[fmt(wT[iw], 0), `°C highest winding (${tc[iw].id})${wl != null ? `, limit ${fmt(wl, 0)}` : ""}`, wl != null && wT[iw] > wl ? "bad" : ""]] : [];
+    const temp = homeTempFigure();
     const energy = temp.length ? [] : [[fmt(E[iE], 0), `kWh highest (${ok[iE].id})`]];      // one row of three (REQ-GEN-056): the chart keeps the energy
     return { nums: [req, ...energy, [fmt(I[iI], 0), pct != null ? `A highest, ${pct} % of the limit` : "A highest line current", pct != null && pct > 100 ? "bad" : ""], ...temp],
       chart: `<div class="hm-chart"><span>Net line energy per case</span>${homeBars(E, iE)}</div>` };
   }
   return { nums: [] };
+}
+
+/* REQ-PERF-088/098: the highest motor winding or battery cell temperature of all cases, whichever is closer to its limit */
+function homeTempFigure() {
+  const live = (k) => { const c = S.cache[k]; return c && c.data && !c.stale ? c.data : null; };
+  const m = live("thermal.run"), b = live("thermal.battery"), cand = [];
+  const mc = m ? (m.cases || []).filter((c) => !c.error && c.winding_max_C != null) : [];
+  if (mc.length) {
+    const c = mc.reduce((a, x) => x.winding_max_C > a.winding_max_C ? x : a), lim = (m.limits || {}).winding;
+    cand.push({ T: c.winding_max_C, lim, what: "winding", id: c.id });
+  }
+  const bc = b ? (b.cases || []).filter((c) => !c.error && c.cell_max_C != null) : [];
+  if (bc.length) {
+    const c = bc.reduce((a, x) => x.cell_max_C > a.cell_max_C ? x : a), lim = (c.limits || {}).cell;
+    cand.push({ T: c.cell_max_C, lim, what: "battery cell", id: c.id });
+  }
+  if (!cand.length) return [];
+  const margin = (x) => x.lim != null ? x.lim - x.T : Infinity;
+  const t = cand.reduce((a, x) => margin(x) < margin(a) ? x : a);
+  return [[fmt(t.T, 0), `°C highest ${t.what} (${t.id})${t.lim != null ? `, limit ${fmt(t.lim, 0)}` : ""}`, t.lim != null && t.T > t.lim ? "bad" : ""]];
 }
 
 function homeContinue() {

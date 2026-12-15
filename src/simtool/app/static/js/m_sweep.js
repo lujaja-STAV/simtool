@@ -1,9 +1,9 @@
 /* Parameter sweeps (REQ-PERF-074): one parameter between two values, the chosen cases run at every value, and how
-   the running time, the energy, the line current and the winding temperature change. The project is not changed. */
+   the running time, the energy, the line current and the motor and battery temperatures change. The project is not changed. */
 "use strict";
 
 function swState() {
-  return S.ui.sweep || (S.ui.sweep = { param: "mass_pct", start: 80, stop: 120, n: 5, ids: null, thermal: true });
+  return S.ui.sweep || (S.ui.sweep = { param: "mass_pct", start: 80, stop: 120, n: 5, ids: null, thermal: true, battery: true });
 }
 
 function swDefaults(p, st) {
@@ -27,7 +27,8 @@ function swNotUsed(p, c) {
 }
 
 const SW_COLS = [["time_running_s", "Running time", (v) => v == null ? "—" : clockOf(v)], ["E_line_net_kWh", "Energy (kWh)", (v) => v == null ? "—" : fmt(v, 1)],
-  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)], ["rotor_avg_max_C", "Rotor max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
+  ["I_line_max_A", "Max current (A)", (v) => v == null ? "—" : fmt(v, 0)], ["v_max_kmh", "Max speed (km/h)", (v) => v == null ? "—" : fmt(v, 1)], ["winding_max_C", "Winding max (°C)", (v) => v == null ? "—" : fmt(v, 1)], ["rotor_avg_max_C", "Rotor max (°C)", (v) => v == null ? "—" : fmt(v, 1)],
+  ["cell_max_C", "Cell max (°C)", (v) => v == null ? "—" : fmt(v, 1)], ["coolant_max_C", "Coolant max (°C)", (v) => v == null ? "—" : fmt(v, 1)]];
 function clockOf(s) { s = Math.round(s); return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
 
 function swTable(d) {
@@ -63,21 +64,22 @@ page("perf.sweep", {
         </div>
         <div class="sw-cases"><span class="muted">Cases</span>${cases.map((x) => { const no = swNotUsed(p, x); return `<label class="qb-check${no ? " off" : ""}" ${no ? `title="${esc(no)}"` : ""}><input type="checkbox" data-swcase="${esc(x.id)}" ${ids.includes(x.id) && !no ? "checked" : ""} ${no ? "disabled" : ""}> ${esc(x.id)}</label>`; }).join("") || '<span class="muted">No simulation cases yet</span>'}
           <span class="grow"></span><label class="qb-check" title="Runs the thermal model of the traction motor after every case (slower): maximum winding and rotor temperatures"><input type="checkbox" id="swTh" ${st.thermal ? "checked" : ""}> Motor temperatures</label>
+          ${S.project.architecture.nodes.some((n) => n.type === "traction_battery") ? `<label class="qb-check" title="Runs the thermal model of the traction battery after every case (slower): maximum cell temperature and, with liquid cooling, coolant temperature (REQ-PERF-098)"><input type="checkbox" id="swBat" ${st.battery !== false ? "checked" : ""}> Battery temperatures</label>` : ""}
           <button type="button" class="btn primary" id="swRun" ${cases.length ? "" : "disabled"}>Run the sweep</button></div></div>
       <div id="swOut">${c && c.data ? `${c.stale ? '<div class="banner warn">The data changed since this sweep: run it again to update it.</div>' : ""}
         <div class="card"><div class="card-head"><span class="card-title">Results against the parameter</span><span class="muted">${c.data.values.length} values × ${c.data.cases.length} case${c.data.cases.length > 1 ? "s" : ""}${c.data.cancelled ? " · cancelled: the values finished are shown" : ""}; the dashed line is the current value</span></div>
         ${c.data.figure ? `<div class="fig-grid sw-fig">${(FIG_POOL[c.data.figure.id] = c.data.figure, figHtml(c.data.figure))}</div>` : ""}</div>
         <div class="card"><div class="card-head"><span class="card-title">Values</span><span class="muted">the row of the current value is highlighted</span></div>${swTable(c.data)}</div>` : emptyState("No sweep yet", "Choose a parameter, its range and the cases, then «Run the sweep».")}</div>`;
-    const keep = () => { st.start = $("swFrom").value; st.stop = $("swTo").value; st.n = Number($("swN").value) || 5; st.thermal = $("swTh").checked;
+    const keep = () => { st.start = $("swFrom").value; st.stop = $("swTo").value; st.n = Number($("swN").value) || 5; st.thermal = $("swTh").checked; st.battery = $("swBat") ? $("swBat").checked : false;
       st.ids = [...el.querySelectorAll("[data-swcase]")].filter((x) => x.checked && !x.disabled).map((x) => x.dataset.swcase); };
     $("swParam").onchange = (ev) => { keep(); st.param = ev.target.value; swDefaults(ps.find((x) => x.id === st.param), st); refresh(); };
-    el.querySelectorAll("#swFrom, #swTo, #swN, #swTh, [data-swcase]").forEach((x) => x.onchange = keep);
+    el.querySelectorAll("#swFrom, #swTo, #swN, #swTh, #swBat, [data-swcase]").forEach((x) => x.onchange = keep);
     $("swRun").onclick = async () => {
       keep();
       if (!st.ids.length) { toast("Choose at least one case", "warn"); return; }
       const rev = S.rev;
       const r = await job(`Sweep: ${st.n} values × ${st.ids.length} case${st.ids.length > 1 ? "s" : ""}…`, "/api/perf/sweep",
-        { project: S.project, param: st.param, start: st.start, stop: st.stop, n: st.n, ids: st.ids, thermal: st.thermal }, { route: "perf.sweep" });
+        { project: S.project, param: st.param, start: st.start, stop: st.stop, n: st.n, ids: st.ids, thermal: st.thermal, battery: st.battery !== false }, { route: "perf.sweep" });
       if (!r) return;
       S.cache["perf.sweep"] = { data: r, stale: S.rev !== rev };
       if (S.route === "perf.sweep") refresh();

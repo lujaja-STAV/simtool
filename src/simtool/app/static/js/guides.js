@@ -179,6 +179,7 @@ const GUIDES = {
     intro: "Report (Simulations › Report): the PDF report of the simulations as numbered revisions, and a PowerPoint summary.",
     steps: [
       ["Reports", "Simulation report (PDF) with fixed contents; you choose the cases and whether the power architecture diagram goes in (on its own landscape page). The report also evaluates all the static requirements (pass or fail, margin). PDF bookmarks for every section. Excel with the summary and the sections of every case."],
+      ["Thermal sections", "«Thermal validation of the traction motor» and «Thermal validation of the traction battery» each add their own section: temperatures of every case against the limits, with the settings of Performance › Thermal and of each case. The battery box is available when a traction battery has a model."],
       ["Preview", "«Preview» builds the same PDF marked DRAFT and shows it here, without storing anything; from the preview, «Generate revision…» issues it."],
       ["Check before issuing", "Before a revision is generated, a check lists what would make it wrong (wrong values, cases without route or load, requirements without a value, failed or out-of-date results) and what is only worth a look (notes missing, unsaved changes), each with «Go to». Red items are best fixed first; «Issue anyway» goes on."],
       ["Revisions", "«Generate revision…» creates a new revision (--, A0, B0… then AA0): it shows its code and the changes against the previous one, asks for an optional description, and stores the PDF, the motor cycles and the full results of the same run in «<project>_revisions» next to the project file. The PDF lists every revision and the changes of each. The list of revisions opens their files; deleting the latest frees its code."],
@@ -195,6 +196,7 @@ const GUIDES = {
       ["Maximum speed of a mode", "Group «Modes»: the speed limit of one mode of the vehicle (km/h); a mode without its own limit starts from the limit of its motors. The table also gives the maximum speed reached."],
       ["Values", "From, To and the number of values (2 to 15), evenly spaced. Choose the cases to simulate; the fewer, the faster."],
       ["Motor temperatures", "If the motor has its thermal model and «Motor temperatures» is ticked, each value also gives the highest winding and rotor temperatures of each case."],
+      ["Battery temperatures", "With a traction battery, «Battery temperatures» adds the highest cell temperature (and coolant temperature with liquid cooling) of each case; the battery's share, initial and ambient temperatures, cables and cooling can be swept too."],
       ["Results", "One plot per result (running time, net line energy, maximum line current, maximum speed, winding and rotor temperatures) with one line per case; the dashed line is the current value. The table below has every number; its row of the current value is highlighted. «Copy» pastes it into Excel."],
     ],
     needs: "simulation cases that run",

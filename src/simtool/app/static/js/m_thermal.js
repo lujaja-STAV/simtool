@@ -341,11 +341,15 @@ function perfTempCells(th, id) {
   const td = (x, k, key, lim) => { if (!x || x[key] == null) return '<td class="num muted">—</td>'; const over = (x.over || []).includes(k);
     return `<td class="num${over ? " bad-text" : ""}"${over && lim != null ? ` title="Above the limit of ${lim} °C"` : ""}>${over ? "<b>" : ""}${fmt(x[key], 1)}${over ? "</b>" : ""}</td>`; };
   const m = th.motor && th.motor[id], b = th.battery && th.battery[id];
-  return (th.motor ? td(m, "winding", "winding_max_C", th.mlim.winding) + td(m, "rotor_avg", "rotor_avg_max_C", th.mlim.rotor_avg) : "") + (th.battery ? td(b, "cell", "cell_max_C") : "");
+  const bl = (b && b.limits) || {};                                   // REQ-PERF-098: the battery like the motor
+  return (th.motor ? td(m, "winding", "winding_max_C", th.mlim.winding) + td(m, "rotor_avg", "rotor_avg_max_C", th.mlim.rotor_avg) : "")
+    + (th.battery ? td(b, "cell", "cell_max_C", bl.cell) + (perfTempCoolant(th) ? td(b, "coolant", "coolant_max_C", bl.coolant) : "") : "");
 }
+const perfTempCoolant = (th) => !!th.battery && Object.values(th.battery).some((x) => x.coolant_max_C != null);
 function perfTempHeads(th) {
   return (th.motor ? '<th class="num" title="Highest winding temperature of the traction motor">Winding (°C)</th><th class="num" title="Highest mean rotor temperature">Rotor (°C)</th>' : "")
-    + (th.battery ? '<th class="num" title="Highest cell temperature of the traction battery">Cell (°C)</th>' : "");
+    + (th.battery ? '<th class="num" title="Highest cell temperature of the traction battery">Cell (°C)</th>' : "")
+    + (perfTempCoolant(th) ? '<th class="num" title="Highest coolant temperature of the traction battery">Coolant (°C)</th>' : "");
 }
 async function perfTempAll() {
   if (!thHasLossData() && !thHasBattery()) { toast("Add a traction motor or a traction battery to the power architecture to calculate temperatures", "warn"); return; }

@@ -744,6 +744,13 @@ page("perf.compare", {
   },
 });
 
+/* REQ-PERF-098: the battery section of the PDF has its own check box, like the motor; disabled (and left out) without a battery model */
+function perfPdfBatteryCheck(pdf) {
+  const bats = S.project.architecture.nodes.filter((n) => n.type === "traction_battery");
+  const why = !bats.length ? "the power architecture has no traction battery" : !bats.some((n) => (n.params || {}).model) ? "no traction battery has a model loaded" : "";
+  return `<label class="check${why ? " off" : ""}"${why ? ` title="Not available: ${esc(why)}"` : ""}><input type="checkbox" id="prPdfBat" ${!why && pdf.thermal_battery !== false ? "checked" : ""} ${why ? "disabled" : ""}> Thermal validation of the traction battery ${helpBtn("Cell and coolant temperatures, SOC and losses of every traction battery in every case (settings of Performance › Thermal and of each case, limits of the battery form).")}${why ? ` <span class="muted">(${esc(why)})</span>` : ""}</label>`;
+}
+
 page("perf.report", {
   render(el) {
     const pdf = S.ui.pdf || (S.ui.pdf = { ids: null, diagram: true, thermal: true });
@@ -753,6 +760,7 @@ page("perf.report", {
         <div class="label">Cases in the report</div><div class="chips-check">${perfActive().map((x) => `<label class="chip-check${!pdf.ids || pdf.ids.includes(x.id) ? " on" : ""}"><input type="checkbox" data-pdfi="${esc(x.id)}" ${!pdf.ids || pdf.ids.includes(x.id) ? "checked" : ""}>${esc(x.id)} · ${esc(x.name || "")}</label>`).join("")}</div>
         <label class="check"><input type="checkbox" id="prPdfDiag" ${pdf.diagram !== false ? "checked" : ""}> Power architecture diagram ${helpBtn("The diagram of the vehicle as drawn in Vehicle → Power architecture, on its own landscape page after the overview, with the full names of the components.")}</label>
         <label class="check"><input type="checkbox" id="prPdfTherm" ${pdf.thermal !== false ? "checked" : ""}> Thermal validation of the traction motor ${helpBtn("Motor temperatures of every case (settings of Performance › Thermal and of each case), when the motor has loss data.")}</label>
+        ${perfPdfBatteryCheck(pdf)}
         <p class="hint">Every report is a new revision (--, A0, B0…), stored (with the motor cycles and full results if you choose them) in the folder «&lt;project&gt;_revisions» next to the project file (in the browser, in the user folder: report_revisions).</p>
         <div class="row"><button type="button" class="btn" id="prPdfPrev" title="The same PDF marked DRAFT, opened here; nothing is stored">Preview</button><button type="button" class="btn primary" id="prPdf2">Generate revision…</button></div></div></div>
       ${perfRevisionsHtml()}`;
@@ -765,6 +773,7 @@ page("perf.report", {
       if (pdf.ids && !pdf.ids.length) { toast("Choose at least one case", true); return false; }
       pdf.diagram = $("prPdfDiag").checked;
       pdf.thermal = $("prPdfTherm").checked;
+      if (!$("prPdfBat").disabled) pdf.thermal_battery = $("prPdfBat").checked;
       return true;
     };
     $("prPdf2").onclick = () => { if (pdfOpts()) perfNewRevision(pdf); };
@@ -1045,7 +1054,7 @@ async function perfPreviewReport(pdf = S.ui.pdf || { ids: null, diagram: true, t
   if (pdf.diagram) {
     try { png = await archReportPng(); } catch (e) { toast(`The diagram could not be drawn: ${e.message}`, "warn"); }
   }
-  const b = await job("Building the draft of the report…", "/api/perf/pdf", { project: S.project, ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal }, diagram_png: png, draft: true });
+  const b = await job("Building the draft of the report…", "/api/perf/pdf", { project: S.project, ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal, thermal_battery: pdf.thermal_battery !== false }, diagram_png: png, draft: true });
   if (!b) return;
   pdfViewer(b, "Simulation report · draft", "SimulationReport_DRAFT.pdf", [["rev", "Generate revision…", "primary", () => perfNewRevision(pdf)]]);
 }
@@ -1118,7 +1127,7 @@ async function perfNewRevision(pdf) {
   if (pdf.diagram) {
     try { png = await archReportPng(); } catch (e) { toast(`The diagram could not be drawn: ${e.message}`, true); }
   }
-  const r = await job(`Writing revision ${pv.code}: report, motor cycles and results…`, "/api/perf/revision_create", { project: S.project, path: revPath(), ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal }, diagram_png: png, description: desc, files });
+  const r = await job(`Writing revision ${pv.code}: report, motor cycles and results…`, "/api/perf/revision_create", { project: S.project, path: revPath(), ids: pdf.ids, content: { diagram: pdf.diagram, thermal: pdf.thermal, thermal_battery: pdf.thermal_battery !== false }, diagram_png: png, description: desc, files });
   if (!r) return;
   S.project.performance.revisions = r.revisions;
   markDirty("");

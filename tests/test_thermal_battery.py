@@ -141,3 +141,37 @@ def test_api_routes():
     out = api.thermal_battery_profile_run(p, "t.xlsx", base64.b64encode(raw).decode(), {"repeat": "cycles", "cycles": 2})
     assert out["summary"]["cycles"] == 2 and len(out["cycle_ends"]) == 2
     assert api.thermal_export(p)[:2] == b"PK"
+
+
+def _pdf_heads(monkeypatch, p, content):
+    from simtool.core import pdfreport
+    from simtool.performance import batch
+    seen = {}
+    monkeypatch.setattr(pdfreport.PdfReport, "build", lambda self: seen.setdefault("items", self.items) and b"%PDF")
+    batch.pdf_report(p, batch.run_cases(p), content)
+    return [i["title"] for i in seen["items"] if i["kind"] == "heading" and i["level"] == 1]
+
+
+def test_report_has_its_own_check_box_for_the_battery(monkeypatch):
+    """REQ-PERF-098 (1): the battery section is chosen on its own, independent of the motor section."""
+    p = _project()
+    bat, mot = "Thermal validation of the traction battery", "Thermal validation of the traction motor"
+    heads = _pdf_heads(monkeypatch, p, None)
+    assert bat in heads and mot in heads
+    heads = _pdf_heads(monkeypatch, p, {"thermal": False})
+    assert bat in heads and mot not in heads
+    heads = _pdf_heads(monkeypatch, p, {"thermal": True, "thermal_battery": False})
+    assert bat not in heads and mot in heads
+
+
+def test_sweep_follows_the_battery_temperatures():
+    """REQ-PERF-098 (2): «Battery temperatures» in the sweeps and the battery parameters that change them."""
+    from simtool.performance import sweep
+    p = _project()
+    ids = {x["id"] for x in sweep.parameters(p)}
+    assert {"component:traction_battery:T_amb_C", "component:traction_battery:T0_C", "component:traction_battery:share_pct"} <= ids
+    out = sweep.run(p, "component:traction_battery:T0_C", 20, 30, 2, thermal=False, battery=True)
+    cell = out["cases"][0]["metrics"]["cell_max_C"]
+    assert "cell_max_C" in out["metrics"] and all(v is not None for v in cell) and cell[1] > cell[0]
+    off = sweep.run(p, "component:traction_battery:T_amb_C", 10, 30, 2, thermal=False, battery=False)
+    assert "cell_max_C" not in off["metrics"]
