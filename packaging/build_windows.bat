@@ -28,7 +28,7 @@ echo Open simtool.exe from dist\simtool, never from build\ (PyInstaller's workin
 echo simtool-mcp.exe next to it is the Claude bridge: nothing to install or open. The Claude applications start it
 echo themselves once you press "Connect to Claude" in simtool (start screen). Keep it in the same folder.
 start "" explorer /select,"%CD%\dist\simtool\simtool.exe"
-echo For the corporate theme, copy the "branding" folder next to simtool.exe
+if not exist "%CD%\dist\simtool\branding\" echo For the company theme, put a "branding" folder at the root of the repository and build again, or copy it next to simtool.exe
 pause
 exit /b 0
 
@@ -61,6 +61,14 @@ echo [5/6] Executable
 pyinstaller --noconfirm --clean packaging\simtool.spec || exit /b 1
 REM build\ is PyInstaller's working folder: its simtool.exe cannot run (no libraries next to it), so it is removed
 if exist build rmdir /s /q build
+REM Company brand folder (REQ-GEN-088): a git-ignored "branding" folder at the root of the working copy (theme, logo,
+REM font, chat.json of the team chat) goes next to simtool.exe, so the portable folder and the installer carry it.
+if exist "branding\" (
+  xcopy "branding" "dist\simtool\branding\" /E /I /Y /Q >nul || exit /b 1
+  echo Company brand folder included: branding\ copied to dist\simtool\branding
+) else (
+  echo No branding\ folder at the root of the repository: the build has no company theme, font or team chat folder
+)
 echo [6/6] Installer
 REM Windows installer (REQ-GEN-077) made with Inno Setup 6 when it is on this computer; the portable folder is kept.
 if exist dist\simtool-*-setup.exe del /q dist\simtool-*-setup.exe

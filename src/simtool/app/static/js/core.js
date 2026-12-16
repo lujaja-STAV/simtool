@@ -311,7 +311,7 @@ const MODULES = [
   { id: "sch", later: true, name: "Schematics", long: "Schematics", text: "Device and wire lists, low-voltage DC network",
     pages: [["sch.import", "Import"], ["sch.complete", "Complete the network"], ["sch.view", "Network"], ["sch.warnings", "Warnings"], ["sch.data", "Data"], ["sch.settings", "Settings"], ["sch.loads", "Sources and loads"], ["sch.results", "Results"], ["sch.links", "Vehicle links"], ["sch.model", "Network model"]] },
   { id: "battery", later: true, name: "Battery", long: "Battery balance", text: "LV network and autonomy", hold: "On hold", pages: [["battery", "Battery balance"]] },
-  { id: "settings", name: "Settings", long: "Settings", text: "Company theme and about", pages: [["settings", "Company theme"], ["about", "About"]], hidden: true },
+  { id: "settings", name: "Settings", long: "Settings", text: "Company theme and about", pages: [["settings", "Company theme"], ["settings.chat", "Team chat"], ["about", "About"]], hidden: true },
 ];
 const moduleOf = (route) => MODULES.find((m) => m.pages.some(([r]) => r === route));
 
@@ -580,7 +580,7 @@ function renderStatus() {
   const state = `<span class="save-state ${cls}" title="${esc(tip)}"><i aria-hidden="true"></i>${esc(txt)}${P && (!hasFile || S.autoErr) ? ' <button type="button" class="sb-link" data-act="save">Save…</button>' : ""}</span>`;
   sb.innerHTML = `${state}<span class="sb-file" title="${esc(S.path || S.filename || "")}">${esc(S.filename || "")}</span>
     <label class="auto" title="Saves the project to its own file a few seconds after each change (REQ-GEN-037)"><input type="checkbox" id="autoSave" ${autosaveOn() ? "checked" : ""}> Autosave</label>
-    ${P && typeof fvStatus === "function" ? fvStatus() : ""}<span class="grow"></span>${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">Instance ${esc(S.instance)}</span>` : ""}<span>Format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
+    ${P && typeof fvStatus === "function" ? fvStatus() : ""}<span class="grow"></span>${typeof chatStatusbar === "function" ? chatStatusbar() : ""}${typeof claudeStatusbar === "function" ? claudeStatusbar() : ""}${S.instance && S.instance !== "default" ? `<span title="Several simtool instances can run at the same time, one project each">Instance ${esc(S.instance)}</span>` : ""}<span>Format ${esc(S.info.format_version)}</span><span>simtool ${esc(S.info.version)}</span>`;
   $("autoSave").onchange = (ev) => setAutosave(ev.target.checked);
   if ($("fvBtn")) $("fvBtn").onclick = fvList;
 }
@@ -623,7 +623,7 @@ function renderHeader() {
     sub.hidden = true; sub.innerHTML = "";
     bar.className = "topbar is-hub";
     bar.innerHTML = `<button type="button" class="home-btn on" data-route="home" aria-label="Start screen" aria-current="page">${ICON_HOME}</button><span class="nav-title">Start screen</span>
-      <span class="grow"></span>${S.project ? file : ""}${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
+      <span class="grow"></span>${S.project ? file : ""}${typeof chatButton === "function" ? chatButton() : ""}${actions}${typeof claudeButton === "function" ? claudeButton() : ""}${S.hasLogo ? `<span class="logo-slot">${logoHtml()}</span>` : ""}`;
   } else {
     bar.className = "topbar is-module";
     const tabs = moduleTabs(m), cur = tabs.find((t) => t.pages.some(([r]) => r === S.route));
@@ -640,10 +640,11 @@ function renderHeader() {
         const on = t === cur;
         return `<button type="button" data-route="${on ? S.route : tabRoute(m, t)}" class="${on ? "on" : ""}" ${on ? 'aria-current="page"' : ""}>${esc(t.name)}${stateDot(worstState(t.pages.map(([r]) => r)))}</button>`; }).join("")}</nav>
       <span class="grow"></span>${file}
-      ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
+      ${hasGuide && !guideOpen() ? '<button type="button" class="btn ghost" data-act="guide">? Guide</button>' : ""}${typeof chatButton === "function" ? chatButton() : ""}${actions}${S.hasLogo ? `<span class="logo-slot">${logoHtml("small")}</span>` : ""}`;
     $("modSwitch").onchange = (ev) => go(ev.target.value);
   }
   if (typeof splitRender === "function") splitRender();          // the split view follows every change (REQ-GEN-066)
+  if (typeof chatPlace === "function") chatPlace();              // the chat panel sits under the bars (REQ-GEN-087)
 }
 
 /* ------------------------------------------------------------------ read-only side panels (REQ-GEN-040)
@@ -1298,6 +1299,7 @@ const SHORTCUTS = [
   ["Ctrl+Enter", "Run the calculation of this page"], ["Delete", "Delete the selected component or link (diagrams)"],
   ["R · Shift+R", "Rotate the selected component 90° (power architecture)"], ["? · Ctrl+/", "This list of shortcuts"],
   ["Ctrl+\\", "Open or close the split view (data and results side by side)"],
+  ["Ctrl+M", "Open or close the team chat (bugs, improvements, new functionality)"],
   ["Ctrl+= · Ctrl+− · Ctrl+0", "Zoom in, zoom out, actual size (also Ctrl + mouse wheel)"],
   ["Ctrl+click · Shift+click · Ctrl+A", "Select several simulation cases (or all) to change them at once"],
   ["Esc", "Close a window, the search or a help; back to one simulation case"],

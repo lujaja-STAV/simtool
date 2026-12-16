@@ -48,6 +48,7 @@ function mbItems(name) {
       ...MODULES.filter((m) => !m.hidden && moduleOpen(m)).map((m) =>
         mbItem(m.long, () => go(m.pages[0][0]), { disabled: !P, on: moduleOf(S.route) === m })),
       MB_SEP,
+      mbItem("Team chat", () => chatToggle(), { key: "Ctrl M", on: CHAT.open, hint: "bugs, improvements and new functionality, shared with the team" }),
       mbItem("Split view", () => splitToggle(), { key: "Ctrl \\", disabled: !P, on: splitPrefs().open, hint: "the vehicle, the results or the static requirements next to any page" }),
       mbItem(g && guideOpen() ? "Hide the guide" : "Show the guide", () => { setGuide(!guideOpen()); renderGuide(); renderHeader(); }, { disabled: !P || !g }),
       MB_SEP,

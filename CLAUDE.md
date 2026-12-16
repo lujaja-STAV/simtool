@@ -123,6 +123,10 @@ planning each version), `docs/PLATFORM.md`
   and `js/m_external.js` (paste handler, `project.performance.external_cycles`, not part of `_perf_key`); `iplot` series take `dots: true` for scatter.
 - Several cases at once (REQ-PERF-097): `csMulti`/`csBulkRender`/`csBulkField` in `m_perf.js`; `caseFieldOff(c, k)` says
   whether a case setting applies to a case (used by both forms); `tests/test_cases_bulk.py` checks the form with Node.
+- Team chat (REQ-GEN-087): `app/teamchat.py` (one .txt per message in a shared folder, outbox in the user folder while the
+  folder is not reachable, every look at the folder with a time limit; routes `CHAT_ROUTES` in `server.py`, outside
+  `API_LOCK`) and `js/chat.js` (button, status bar, side panel, notice, page `settings.chat`). Company default folder: a
+  `chat.json` in the brand folder, which `build_windows.bat` copies from the git-ignored `branding/` (REQ-GEN-088).
 - Undo/redo (REQ-GEN-047) is in `core.js` (`HIST`): every change goes through `markDirty()`; name a step with
   `histNext("delete Motor 2")` before it. Command palette and shortcuts (REQ-GEN-048): `js/palette.js`, `onShortcut`.
 - `src/simtool/app/`: `api.py` (pure functions, JSON), `server.py` (local HTTP routes), `window_frame.py` (title bar in the theme colour,

@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Team chat** (REQ-GEN-087): «Chat» in the top bar (Ctrl+M) opens a side panel to write bugs, improvements and new
+  functionality, each message typed and saved as a text file in a shared folder (one .txt per message, named with date,
+  time, type and user); unread count, notice of new messages, filters by type, search, project and page attached. When
+  the folder is not reachable nothing waits: messages are kept on this computer and sent by themselves later.
+  Settings → Team chat chooses the folder (Browse…, Test); a `chat.json` in the company brand folder gives it to everyone.
+- **Brand folder inside the installer** (REQ-GEN-088): `build_windows.bat` copies a git-ignored `branding\` folder at
+  the root of the working copy next to simtool.exe, so the portable folder and the setup carry the company theme, font
+  and team chat folder.
 - **Traction against line voltage** (REQ-VEH-100): table of power and effort factors against the line voltage in
   Vehicle → Axles and masses; the motors pull with their maximum power and torque times the factors interpolated at the
   voltage, in the effort curves and in the simulation cases (at the line voltage of the case); empty = no change.

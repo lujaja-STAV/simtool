@@ -446,6 +446,15 @@ const GUIDES = {
     needs: "a traction motor",
     produces: "the thermal network used by every run of this motor",
   },
+  "settings.chat": {
+    intro: "The team chat: bugs, improvements and new functionality written from simtool by everyone in the team, each message kept as a text file in a shared folder.",
+    steps: [
+      ["Folder", "A folder that everyone in the team can read and write, e.g. on the shared drive. The full network path (\\\\server\\share\\…) works on every computer; «Test» checks it at once. A «chat.json» in «branding» next to the executable gives it to everyone."],
+      ["Writing", "«Chat» in the top bar or Ctrl+M opens the panel. Choose Bug, Improvement or New functionality, write and press Enter. The project and page you are on go with the message; remove the tag if not wanted."],
+      ["Reading", "New messages are looked for by themselves; the button shows how many are new and a notice shows the newest one. Filter by type, search, or show only those of this project."],
+      ["Out of the network", "simtool never waits for the folder: the last messages read are still shown, and what you write waits on this computer and is sent by itself when the folder is back."],
+    ],
+  },
   settings: {
     intro: "The company theme: logo, name and colours. They are stored on this computer, not in the projects.",
     steps: [

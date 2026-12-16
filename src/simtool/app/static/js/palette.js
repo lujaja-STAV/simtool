@@ -25,6 +25,7 @@ function palItems() {
   add("Action", "Save", "Ctrl+S", () => saveProject());
   add("Action", "Save as…", "Ctrl+Shift+S", () => saveProject(true));
   add("Action", "Open a project…", "Ctrl+O", () => openFile());
+  add("Action", "Team chat", "bugs, improvements, new functionality · Ctrl+M", () => chatOpen());
   if (P) {
     const u = HIST.past[HIST.past.length - 1], r = HIST.future[HIST.future.length - 1];
     if (u) add("Action", "Undo", `${u.label} · Ctrl+Z`, undo, "Action:Undo");

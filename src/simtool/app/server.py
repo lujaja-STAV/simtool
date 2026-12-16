@@ -10,7 +10,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import api, assistant, claude_connect
+from . import api, assistant, claude_connect, teamchat
 from .live import LIVE, Conflict
 from .branding import load_theme
 
@@ -162,6 +162,18 @@ LIVE_ROUTES = {
     "/api/live/state": lambda b: LIVE.state(),                    # a page watching an instance (REQ-AST-020)
 }
 
+#: Team chat (REQ-GEN-087): files in a shared folder, no calculation, so outside API_LOCK (it answers while a run goes on)
+CHAT_ROUTES = {
+    "/api/chat/poll": lambda b: teamchat.poll(),
+    "/api/chat/send": lambda b: _user_err(teamchat.send, b.get("type", ""), b.get("text", ""), b.get("project", ""),
+                                          b.get("page", "")),
+    "/api/chat/seen": lambda b: teamchat.mark_seen(b.get("last", "")),
+    "/api/chat/settings": lambda b: teamchat.save_settings(b["values"]) if "values" in b else teamchat.settings(),
+    "/api/chat/test": lambda b: teamchat.test(b.get("folder", "")),
+    "/api/chat/preview": lambda b: teamchat.preview(b.get("type", "bug"), b.get("text", ""), b.get("project", ""),
+                                                    b.get("page", "")),
+}
+
 
 def _saved(out: dict) -> dict:
     """A page saved the project: the instance knows its file and that the shared project is saved (REQ-AST-018)."""
@@ -300,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self._body()
             if path in LIVE_ROUTES:
                 return self._json(LIVE_ROUTES[path](b))
+            if path in CHAT_ROUTES:
+                return self._json(CHAT_ROUTES[path](b))
             if path == "/api/instance/stop":
                 return self._stop()
             if path.startswith("/api/bridge/"):

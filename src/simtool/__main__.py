@@ -50,6 +50,16 @@ class _DesktopApi:
             kw["directory"] = folder
         return self._dialog("SAVE", **kw)
 
+    def pick_folder(self, start=""):
+        """Native folder dialog: the shared folder of the team chat (REQ-GEN-087)."""
+        import webview
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+        kw = {"directory": start} if start else {}
+        paths = webview.windows[0].create_file_dialog(kind, **kw)
+        if not paths:
+            return None
+        return str(paths if isinstance(paths, str) else paths[0])
+
     def paint_frame(self):
         """Repaints the window frame with the current theme, e.g. after a change in Settings (REQ-GEN-050)."""
         import webview
