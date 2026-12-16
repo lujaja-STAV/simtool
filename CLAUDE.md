@@ -16,8 +16,8 @@ planning each version), `docs/PLATFORM.md`
   Settings. The icon of `simtool.exe` is a generic train drawn by `packaging/make_icon.py`.
 - **Impersonal content:** the repository has no personal names or personal reasons; refer to roles («the user»,
   «the author» of the requirements) only where needed.
-- **Everything in English, absolutely everything** (REQ-GEN-007): UI, reports, exports, templates, code,
-  comments, docstrings, error messages, tests and documentation. Talk to the author in Spanish.
+- **Code and files in English** (REQ-GEN-007): code, comments, docstrings, logs, tests, project files, templates and documentation;
+  the UI, reports and plots are written in English and translated through the catalogues of REQ-GEN-089 (`i18n`). Talk to the author in Spanish.
 
 ## Code layout
 
