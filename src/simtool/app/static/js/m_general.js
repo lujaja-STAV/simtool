@@ -1153,6 +1153,61 @@ const COLOR_LABELS = {
   background: ["Background", "Background of the application window."],
 };
 
+// Language of the interface and of the reports and plots (REQ-GEN-089). The names of the languages and the samples
+// are written in each language and never translated (data-notr).
+const LANG_SAMPLES = {
+  en: { button: "Run all cases", plot: ["Vehicle speed", "Time (s)", "Speed (km/h)", "Speed limit", "Speed"] },
+  es: { button: "Ejecutar todos los casos", plot: ["Velocidad del vehículo", "Tiempo (s)", "Velocidad (km/h)", "Límite de velocidad", "Velocidad"] },
+  va: { button: "Executa tots els casos", plot: ["Velocitat del vehicle", "Temps (s)", "Velocitat (km/h)", "Límit de velocitat", "Velocitat"] },
+};
+
+function langTiles(group, chosen, off) {
+  return `<div class="lg-tiles" role="radiogroup">${Object.entries(I18N.langs).map(([k, name]) => `<button type="button" role="radio" aria-checked="${k === chosen}"
+      class="lg-tile${k === chosen ? " on" : ""}" data-lg-${group}="${k}" ${off ? "disabled" : ""}>
+      <span class="lg-code" data-notr>${k.toUpperCase()}</span>${k === "en" ? '<span class="lg-tag">default</span>' : ""}<b data-notr>${esc(name)}</b>
+      <span class="lg-smp" data-notr>${group === "ui" ? `<span class="lg-btn">${esc(LANG_SAMPLES[k].button)}</span>` : esc(LANG_SAMPLES[k].plot[0])}</span></button>`).join("")}</div>`;
+}
+
+function langPlot(k) {
+  const p = LANG_SAMPLES[k].plot, ser = (S.theme && S.theme.series) || S.defaultSeries || ["#0B3F75", "#A8AD00"];
+  return `<svg viewBox="0 0 520 190" class="lg-plot" role="img" aria-label="${esc(p[0])}" data-notr>
+    <text x="275" y="16" text-anchor="middle" font-size="12" font-weight="700">${esc(p[0])}</text>
+    ${[0, 1, 2, 3, 4].map((i) => `<line x1="50" x2="505" y1="${26 + i * 32}" y2="${26 + i * 32}" stroke="#ddd" stroke-width=".6"/>`).join("")}
+    <rect x="50" y="26" width="455" height="128" fill="none" stroke="#333" stroke-width=".8"/>
+    <path d="M50 154 L62 118 L80 118 L92 54 L130 54 L150 154 L170 154 L188 54 L215 54 L232 154 L250 154 L262 70 L330 70 L350 154 L370 154 L384 62 L470 62 L490 154" fill="none" stroke="${esc(ser[0])}" stroke-width="1.1"/>
+    <path d="M50 110 L95 110 L95 46 L320 46 L320 120 L360 120 L360 56 L505 56" fill="none" stroke="${esc(ser[1] || ser[0])}" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="275" y="182" text-anchor="middle" font-size="11">${esc(p[1])}</text>
+    <text x="16" y="90" text-anchor="middle" font-size="11" transform="rotate(-90 16 90)">${esc(p[2])}</text>
+    <rect x="360" y="118" width="140" height="30" fill="#fff" stroke="#999" stroke-width=".6"/>
+    <line x1="366" x2="386" y1="127" y2="127" stroke="${esc(ser[1] || ser[0])}" stroke-dasharray="4 3"/><text x="390" y="130" font-size="9">${esc(p[3])}</text>
+    <line x1="366" x2="386" y1="140" y2="140" stroke="${esc(ser[0])}"/><text x="390" y="143" font-size="9">${esc(p[4])}</text></svg>`;
+}
+
+page("settings.lang", { title: "Language", render(el) {
+  const same = I18N.reports === "same", rep = I18N.plots;
+  el.innerHTML = pageHead("Language", "Stored on this computer: each user chooses their own. The project files do not change and open the same in any language.") + `
+    <div class="grid-2">
+      <div class="card"><div class="card-head"><span class="card-title">Interface</span>${helpBtn("Menus, pages, forms, messages, toasts, dialogs, help cards, guides and the tour.")}</div><div class="card-body">
+        <p class="hint" style="margin-top:0">Menus, pages, forms, messages, help cards and guides.</p>
+        ${langTiles("ui", I18N.ui)}
+        <p class="hint">Changes at once, no restart. Undo history and unsaved work are kept.</p></div></div>
+      <div class="card"><div class="card-head"><span class="card-title">Reports and plots</span>${helpBtn("Every PDF report, Excel export and PowerPoint summary, and every plot: in the application, in the reports and when copied or saved as PNG or SVG. Templates that simtool reads back (track data, load profiles, motor loss data, EMC requirements) stay in English.")}</div><div class="card-body">
+        <label class="check"><input type="checkbox" id="lgSame" ${same ? "checked" : ""}> Same as the interface</label>
+        ${langTiles("rep", rep, same)}
+        <div class="lg-applies"><span>PDF reports</span><span>Excel exports</span><span>PowerPoint summary</span><span>Plots in the app</span><span>Plots copied as PNG/SVG</span></div>
+        <div class="lg-prev">${langPlot(rep)}</div></div></div>
+    </div>
+    <div class="card"><div class="card-head"><span class="card-title">What is never translated</span></div><div class="card-body">
+      <ul class="lg-keep hint">
+        <li>What you type: names of cases, routes, stations, components, modes and notes.</li>
+        <li>Units and symbols (km/h, kN, μ, AW2) and numbers: always with a decimal point.</li>
+        <li>The project file (.simtool) and the model files: their contents stay in English, so a project made in one language opens the same in the others.</li>
+      </ul></div></div>`;
+  el.querySelectorAll("[data-lg-ui]").forEach((b) => b.onclick = () => i18nSet(b.dataset.lgUi, I18N.reports));
+  el.querySelectorAll("[data-lg-rep]").forEach((b) => b.onclick = () => i18nSet(I18N.ui, b.dataset.lgRep));
+  $("lgSame").onchange = (e) => i18nSet(I18N.ui, e.target.checked ? "same" : I18N.plots);
+} });
+
 page("settings", {
   render(el) {
     const t = S.theme, c = t.colors;

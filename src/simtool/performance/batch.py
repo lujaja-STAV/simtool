@@ -7,6 +7,7 @@ from collections import OrderedDict
 
 import numpy as np
 
+from .. import i18n
 from ..vehicle.model import KMH, capability
 from ..vehicle.motor import WHEELS
 from . import plots
@@ -235,8 +236,8 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
     p = project.get("project") or {}
     lst = lambda xs: ", ".join(xs) or "—"  # noqa: E731
     rep.text([f"Project: {p.get('name') or '—'}. Vehicle: {veh.get('name') or '—'}.",
-              f"This report covers {len(ok)} simulation case{'s' if len(ok) != 1 else ''} on {len(tracks)} "
-              f"route{'s' if len(tracks) != 1 else ''} ({lst([t['name'] for t in tracks])}), with the load cases "
+              f"This report covers {len(ok)} {'simulation case' if len(ok) == 1 else 'simulation cases'} on "
+              f"{len(tracks)} {'route' if len(tracks) == 1 else 'routes'} ({lst([t['name'] for t in tracks])}), with the load cases "
               f"{lst(sorted({str(r['case']['load']) for r in ok}))} and the modes "
               f"{lst(sorted({r['case']['mode'] for r in ok}))}.",
               f"Section {k0 + 2} describes the vehicle, section {k0 + 3} its performance in every traction mode, section "
@@ -398,7 +399,7 @@ def pdf_report(project: dict, results: list, content=None, theme: dict | None = 
                 vals.append(("Yes" if v else "No") if isinstance(v, bool) else _choice(k, v) if isinstance(v, str) else v)
             body.append([CASE_FIELDS.get(k, k)] + _same_decimals(vals))
         rep.table(["Setting"] + [r["case"]["id"] for r in grp], body,
-                  "Settings of the cases " + ", ".join(r["case"]["id"] for r in grp), transposed=True)
+                  i18n.fmt("Settings of the cases {}", ", ".join(r["case"]["id"] for r in grp)), transposed=True)
 
     # 7 ------------------------------------------------------------------ results
     rep.section("Results")
@@ -668,9 +669,11 @@ def _static_section(rep, project: dict) -> None:
         pts = [(float(q.get("v_kmh") or 0.0) if q["type"] == "acc_at_speed" else 0.0, float(q["limit"]), q.get("id"))
                for q in qs]
         rep.figure(plots.plot_requirement_acceleration(v * KMH, cap.acceleration(v, g, k), pts),
-                   f"Acceleration of load {load}, mode {mode or 'default'}, gradient {g:g} ‰, traction {k:g} p.u."
-                   + (f", source {src}" if src != "electric" else "")
-                   + (f", {WHEELS[wh][0].lower()} wheels" if wh in WHEELS and wh != "half" else "") + ", with the required values marked")
+                   i18n.fmt("Acceleration of load {}, mode {}, gradient {} ‰, traction {} p.u.", str(load),
+                            mode or "default", f"{g:g}", f"{k:g}")
+                   + (i18n.fmt(", source {}", src) if src != "electric" else "")
+                   + (i18n.fmt(", {} wheels", WHEELS[wh][0].lower()) if wh in WHEELS and wh != "half" else "")
+                   + i18n.tr(", with the required values marked"))
 
 
 def vehicle_curves(cap, v_max_kmh: float | None = None) -> dict:

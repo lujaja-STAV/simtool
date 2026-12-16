@@ -4,7 +4,14 @@
 "use strict";
 
 const MB = { open: null, recent: [] };
-const MB_MENUS = [["file", "File", "f"], ["edit", "Edit", "e"], ["view", "View", "v"], ["run", "Run", "r"], ["help", "Help", "h"]];
+// [id, label, access key] per language of the interface (REQ-GEN-089 (5): no two menus with the same key).
+const MB_MENUS_BY_LANG = {
+  en: [["file", "File", "f"], ["edit", "Edit", "e"], ["view", "View", "v"], ["run", "Run", "r"], ["help", "Help", "h"]],
+  es: [["file", "Archivo", "a"], ["edit", "Editar", "e"], ["view", "Ver", "v"], ["run", "Ejecutar", "j"], ["help", "Ayuda", "y"]],
+  va: [["file", "Fitxer", "f"], ["edit", "Edita", "e"], ["view", "Visualitza", "v"], ["run", "Executa", "x"], ["help", "Ajuda", "j"]],
+};
+let MB_MENUS = MB_MENUS_BY_LANG.en;
+function mbMenus() { MB_MENUS = MB_MENUS_BY_LANG[(typeof I18N !== "undefined" && I18N.ui) || "en"] || MB_MENUS_BY_LANG.en; return MB_MENUS; }
 
 const mbItem = (label, run, opts = {}) => ({ label, run, ...opts });
 const MB_SEP = { sep: true };
@@ -106,8 +113,10 @@ function renderMenubar() {
   if (!bar || !S.info) return;
   const prod = (S.theme && S.theme.product_name) || "simtool";
   bar.innerHTML = `<span class="mb-mark" aria-hidden="true">${ICON_MARK}</span>
-    <div class="mb-menus" role="menubar" aria-label="Main menu">${MB_MENUS.map(([id, label, k]) =>
-      `<div class="mb-wrap"><button type="button" class="mb-btn" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-mb="${id}" title="${esc(label)} (Alt+${k.toUpperCase()})"><u>${esc(label[0])}</u>${esc(label.slice(1))}</button></div>`).join("")}</div>
+    <div class="mb-menus" role="menubar" aria-label="Main menu">${mbMenus().map(([id, label, k]) => {
+      const i = Math.max(0, label.toLowerCase().indexOf(k));
+      return `<div class="mb-wrap" data-notr><button type="button" class="mb-btn" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-mb="${id}" title="${esc(label)} (Alt+${k.toUpperCase()})">${esc(label.slice(0, i))}<u>${esc(label[i])}</u>${esc(label.slice(i + 1))}</button></div>`;
+    }).join("")}</div>
     <span class="grow"></span>
     <button type="button" class="mb-search" data-act="palette" ${S.project ? "" : "disabled"} title="Find a page, an object or an action (Ctrl+K)">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>

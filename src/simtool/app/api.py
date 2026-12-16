@@ -1301,6 +1301,13 @@ def settings_user(name: str = "") -> dict:
     return settings()
 
 
+def settings_language(ui: str | None = None, reports: str | None = None) -> dict:
+    """Language of the interface and of the reports and plots (REQ-GEN-089), kept on this computer."""
+    from .. import i18n
+    c = i18n.save(ui, reports)
+    return {**c, "plots": i18n.report_lang()}
+
+
 def settings_save(company=None, colors=None, series=None, logo_size=None) -> dict:
     _user(branding.save_theme, company, colors, series, logo_size)
     return settings()

@@ -25,7 +25,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 
-from . import figstyle  # noqa: E402
+from . import figstyle
+from ..i18n import tr  # noqa: E402
 from .pdfoutline import add_outline  # noqa: E402
 
 A4 = (8.27, 11.69)
@@ -69,11 +70,16 @@ def _png(fig) -> bytes:
     return buf.getvalue()
 
 
-def _render_png(data: bytes) -> bytes:
-    """Worker: a pickled figure → PNG with the common finish."""
+def _render_png(data: bytes, lang: str | None = None) -> bytes:
+    """Worker: a pickled figure → PNG with the common finish, in the language of the report that sent it (a
+    worker process does not see a language forced in the main process, REQ-GEN-089)."""
     import pickle
+    from .. import i18n
     figstyle.use()                                       # fonts registered in the worker (bundled and company)
-    return _png(pickle.loads(data))
+    if lang is None:
+        return _png(pickle.loads(data))
+    with i18n.forced(lang):
+        return _png(pickle.loads(data))
 
 
 def _pool():
@@ -139,19 +145,21 @@ class PdfReport:
         from .. import __version__
         from .project import FORMAT_VERSION
         figstyle.use()                             # REQ-GEN-084: the company font, if one was uploaded
-        self.title = title
+        from .. import i18n
+        self._lang = i18n.current()                # REQ-GEN-089: the language of this report, also in the workers
+        self.title = tr(title)                     # REQ-GEN-089: in the language of the reports
         self.project = project or {}
         self.theme = theme or figstyle.theme()
         p = self.project.get("project") or {}
         self.meta = {
-            "project": p.get("name") or "Untitled project",
+            "project": p.get("name") or tr("Untitled project"),
             "vehicle": (self.project.get("vehicle") or {}).get("name") or "",
             "author": author if author is not None else (p.get("author") or ""),
             "company": self.theme.get("company") or "",
             "date": _dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "version": __version__,
             "format": FORMAT_VERSION,
-            "description": description or p.get("description") or "",
+            "description": tr(description) or p.get("description") or "",
             "revision": revision,                  # code of the report revision (REQ-PERF-048), on the cover and every footer
         }
         self.draft = bool(draft)                   # preview (REQ-PERF-069): «DRAFT» on every page, no revision
@@ -169,7 +177,7 @@ class PdfReport:
     def section(self, title: str):
         self._sec += 1
         self._sub = 0
-        self.items.append({"kind": "heading", "level": 1, "num": f"{self._sec}", "title": title})
+        self.items.append({"kind": "heading", "level": 1, "num": f"{self._sec}", "title": tr(title)})
 
     def subsection(self, title: str, new_page: bool = False):
         """A subsection heading. ``new_page``: the subsection starts at the top of a new page (e.g. each case of the
@@ -177,20 +185,20 @@ class PdfReport:
         on the page where the section starts."""
         self._sub += 1
         self._subsub = 0
-        self.items.append({"kind": "heading", "level": 2, "num": f"{self._sec}.{self._sub}", "title": title,
+        self.items.append({"kind": "heading", "level": 2, "num": f"{self._sec}.{self._sub}", "title": tr(title),
                            "new_page": bool(new_page)})
 
     def subsubsection(self, title: str):
         """A third-level heading (e.g. the parts of a case, REQ-PERF-100): in the bookmarks, not in the contents."""
         self._subsub = getattr(self, "_subsub", 0) + 1
         self.items.append({"kind": "heading", "level": 3, "num": f"{self._sec}.{self._sub}.{self._subsub}",
-                           "title": title})
+                           "title": tr(title)})
 
     def figure(self, fig, caption: str):
         """Adds a matplotlib figure (finished with the common style) on its own page. The figure is drawn in a pool
         of processes, on several cores (REQ-PERF-058), and collected when the report is built."""
         self._fig += 1
-        item = {"kind": "figure", "caption": f"Figure {self._fig} — {caption}"}
+        item = {"kind": "figure", "caption": f"{tr('Figure')} {self._fig} — {tr(caption)}"}
         pool = _pool()
         if pool is not None:
             try:
@@ -198,7 +206,7 @@ class PdfReport:
                 item["data"] = pickle.dumps(fig)  # kept to draw it here if the pool fails (see _collect)
                 plt.close(fig)
                 self._wait_room()
-                item["future"] = pool.submit(_render_png, item["data"])
+                item["future"] = pool.submit(_render_png, item["data"], self._lang)
                 item["pool"] = pool
                 self._in_flight.append(item["future"])
                 self.items.append(item)
@@ -242,7 +250,7 @@ class PdfReport:
                 png = fut.result()                # finished before the pool broke
             if png is None:
                 fut.cancel()
-                png = _render_png(it["data"])
+                png = _render_png(it["data"], self._lang)
                 redrawn += 1
             it.pop("data", None)
             it["img"] = mpimg.imread(io.BytesIO(png), format="png")
@@ -257,7 +265,7 @@ class PdfReport:
         from matplotlib import image as mpimg
         self._fig += 1
         self.items.append({"kind": "figure", "img": mpimg.imread(io.BytesIO(png), format="png"),
-                           "caption": f"Figure {self._fig} — {caption}", "landscape": landscape, "own_page": True})
+                           "caption": f"{tr('Figure')} {self._fig} — {tr(caption)}", "landscape": landscape, "own_page": True})
 
     def table(self, columns: list[str], rows: list[list], caption: str, landscape: bool = False,
               status_col: int | list | None = None, transposed: bool = False, sign_col: int | list | None = None,
@@ -271,14 +279,14 @@ class PdfReport:
         sc = status_col if isinstance(status_col, (list, tuple, set)) else ([] if status_col is None else [status_col])
         sg = sign_col if isinstance(sign_col, (list, tuple, set)) else ([] if sign_col is None else [sign_col])
         self.items.append({"kind": "table", "columns": columns, "rows": rows, "landscape": landscape,
-                           "caption": f"Table {self._tab} — {caption}", "status_cols": set(sc),
+                           "caption": f"{tr('Table')} {self._tab} — {tr(caption)}", "status_cols": set(sc),
                            "sign_cols": set(sg), "transposed": transposed, "red": set(map(tuple, red_cells or ()))})
 
     def text(self, paragraphs: list[str] | str):
         """Body text as paragraphs; the template wraps and justifies them (REQ-GEN-032). Never break lines by hand."""
         if isinstance(paragraphs, str):
             paragraphs = [paragraphs]
-        self.items.append({"kind": "text", "paragraphs": [p for p in paragraphs if p and str(p).strip()]})
+        self.items.append({"kind": "text", "paragraphs": [tr(p) for p in paragraphs if p and str(p).strip()]})
 
     # ------------------------------------------------------------------ layout
     def _fig_h(self, img, avail_w=A4[0] - 2 * M, landscape=False):
@@ -339,7 +347,7 @@ class PdfReport:
                     if not rows:
                         break
                 for k, (pg, heads, sel, _) in enumerate(chunks):
-                    cont = f" (continued, {k + 1}/{len(chunks)})" if k else ""
+                    cont = " " + tr(f"(continued, {k + 1}/{len(chunks)})") if k else ""
                     pg["blocks"].append((heads, {**it, "layout": lay, "sel": sel, "caption": it["caption"] + cont}))
                 continue
             if it["kind"] == "figure" and it.get("own_page"):
@@ -369,8 +377,9 @@ class PdfReport:
 
     def _table_layout(self, it, avail):
         """Column widths, font size, alignment per column and wrapped cells (REQ-GEN-031)."""
-        cols = it["columns"]
-        rows = [[_fmt(v) for v in r] for r in it["rows"]]
+        cols = [tr(str(c)) for c in it["columns"]]
+        src = [[_fmt(v) for v in r] for r in it["rows"]]      # English: the status colours look at these
+        rows = [[tr(c) for c in r] for r in src]
         nc = len(cols)
         fs = 6.5 if nc > 14 else 7 if nc > 10 else 7.5
         num_col = [bool(rows) and j > 0 if it.get("transposed") else
@@ -392,6 +401,7 @@ class PdfReport:
             mins = [max([_width(w_, fs, mono=mono[j]) for r in rows for w_ in (r[j].split() or [""])] +
                         [_width(w_, fs - 0.5, bold=True) for w_ in str(cols[j]).split()] + [0.3]) + 0.14
                     for j in range(nc)]
+            nat = [max(n, m) for n, m in zip(nat, mins)]   # a heading never breaks inside a word (longer in ES/VA)
             widths = _fit_widths(nat, mins, avail, grow=[not n for n in num_col])
         align = ["center" if it.get("transposed") and j > 0 else "right" if num_col[j] else "left" for j in range(nc)]
         cells = [[_wrap_text(v, cw - 0.12, fs, mono=mono[j]) for j, (v, cw) in enumerate(zip(r, widths))] for r in rows]
@@ -399,7 +409,7 @@ class PdfReport:
         row_h = [0.24 + line_h * (max(c.count("\n") for c in r) if r else 0) for r in cells]
         heads = [_wrap_text(str(c), cw - 0.12, fs - 0.5, bold=True) for c, cw in zip(cols, widths)]
         hdr_h = max(0.42, 0.18 + line_h * (1 + max(h.count("\n") for h in heads)))
-        return {"widths": widths, "fs": fs, "rows": cells, "raw": rows, "row_h": row_h, "heads": heads,
+        return {"widths": widths, "fs": fs, "rows": cells, "raw": src, "row_h": row_h, "heads": heads,
                 "num_col": num_col, "mono": mono, "align": align, "hdr_h": hdr_h, "avail": avail}
 
     def build(self) -> bytes:
@@ -439,7 +449,7 @@ class PdfReport:
         if page is not None:
             self._chrome(fig, page, total)
         if self.draft:
-            fig.text(0.5, 0.5, "DRAFT", fontsize=120, weight="bold", color=self.primary, alpha=0.07, rotation=45,
+            fig.text(0.5, 0.5, tr("DRAFT"), fontsize=120, weight="bold", color=self.primary, alpha=0.07, rotation=45,
                      ha="center", va="center", zorder=100)
         pdf.savefig(fig)
         plt.close(fig)
@@ -452,11 +462,11 @@ class PdfReport:
         figstyle.logo_box(fig, w - M, h - HEAD_H + 0.1, 1.1, 0.3)
         fig.add_artist(plt.Line2D([M / w, 1 - M / w], [FOOT_H / h] * 2, color=LINE, lw=0.8))
         left = " · ".join(x for x in (self.meta["company"], f"simtool {self.meta['version']}",
-                                      f"Rev. {self.meta['revision']}" if self.meta.get("revision") else "",
-                                      "Draft, not a revision" if self.draft else "") if x)
+                                      f"{tr('Rev.')} {self.meta['revision']}" if self.meta.get("revision") else "",
+                                      tr("Draft, not a revision") if self.draft else "") if x)
         fig.text(M / w, 0.24 / h, left, fontsize=7, color=MUTED, va="center")
         fig.text(0.5, 0.24 / h, self.meta["date"], fontsize=7, color=MUTED, va="center", ha="center")
-        fig.text(1 - M / w, 0.24 / h, f"Page {page} of {total}", fontsize=7, color=INK2, va="center", ha="right")
+        fig.text(1 - M / w, 0.24 / h, tr(f"Page {page} of {total}"), fontsize=7, color=INK2, va="center", ha="right")
 
     def _cover(self):
         fig = self._new()
@@ -478,7 +488,7 @@ class PdfReport:
         y0 = h - 6.0
         for k, (lab, val) in enumerate(rows):
             yy = (y0 - k * 0.34) / h
-            fig.text(M / w, yy, lab, fontsize=9, color=MUTED, va="center")
+            fig.text(M / w, yy, tr(lab), fontsize=9, color=MUTED, va="center")
             fig.text((M + 2.0) / w, yy, val or "—", fontsize=10, color=INK, va="center")
             fig.add_artist(plt.Line2D([M / w, 1 - M / w], [yy - 0.17 / h] * 2, color=LINE, lw=0.6))
         if self.render is not None:                      # REQ-GEN-079: the vehicle under the table
@@ -491,9 +501,9 @@ class PdfReport:
             ax.imshow(self.render, interpolation="antialiased")
             ax.set_axis_off()
         fig.add_artist(plt.Rectangle((0, 0), 1, 0.7 / h, color=self.primary, lw=0))
-        fig.text(M / w, 0.35 / h, "simtool · Electrical modelling of railway vehicles", fontsize=8.5, color="white",
+        fig.text(M / w, 0.35 / h, tr("simtool · Electrical modelling of railway vehicles"), fontsize=8.5, color="white",
                  va="center")
-        fig.text(1 - M / w, 0.35 / h, f"Generated {self.meta['date']}", fontsize=8.5, color="white", va="center",
+        fig.text(1 - M / w, 0.35 / h, tr(f"Generated {self.meta['date']}"), fontsize=8.5, color="white", va="center",
                  ha="right")
         return fig
 
@@ -502,7 +512,7 @@ class PdfReport:
         w, h = fig.get_size_inches()
         top = h - HEAD_H - 0.45
         if first:
-            fig.text(M / w, top / h, "Contents", fontsize=17, weight="bold", color=self.primary, va="top")
+            fig.text(M / w, top / h, tr("Contents"), fontsize=17, weight="bold", color=self.primary, va="top")
         y = top - 0.65
         for head, page in entries:
             ind = 0 if head["level"] == 1 else 0.35

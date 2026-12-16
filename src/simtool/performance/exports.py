@@ -33,7 +33,7 @@ def motor_cycles(project: dict, results: list[dict], revision: str | None = None
     ok = [r for r in results if "error" not in r]
     if not ok:
         raise ValueError("No simulation result: run the cases first")
-    book = xlsx.Book("Motor cycles", project, theme, revision=revision)
+    book = xlsx.Book("Motor cycles", project, theme, revision=revision, translate=False)  # read back by simtool (REQ-GEN-089)
     rows = []
     for r in ok:
         d = r.get("drive") or {}

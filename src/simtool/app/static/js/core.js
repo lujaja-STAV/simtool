@@ -311,7 +311,7 @@ const MODULES = [
   { id: "sch", later: true, name: "Schematics", long: "Schematics", text: "Device and wire lists, low-voltage DC network",
     pages: [["sch.import", "Import"], ["sch.complete", "Complete the network"], ["sch.view", "Network"], ["sch.warnings", "Warnings"], ["sch.data", "Data"], ["sch.settings", "Settings"], ["sch.loads", "Sources and loads"], ["sch.results", "Results"], ["sch.links", "Vehicle links"], ["sch.model", "Network model"]] },
   { id: "battery", later: true, name: "Battery", long: "Battery balance", text: "LV network and autonomy", hold: "On hold", pages: [["battery", "Battery balance"]] },
-  { id: "settings", name: "Settings", long: "Settings", text: "Company theme and about", pages: [["settings", "Company theme"], ["settings.chat", "Team chat"], ["about", "About"]], hidden: true },
+  { id: "settings", name: "Settings", long: "Settings", text: "Company theme, language and about", pages: [["settings", "Company theme"], ["settings.lang", "Language"], ["settings.chat", "Team chat"], ["about", "About"]], hidden: true },
 ];
 const moduleOf = (route) => MODULES.find((m) => m.pages.some(([r]) => r === route));
 

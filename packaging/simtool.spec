@@ -17,6 +17,8 @@ datas = [
     (os.path.join(ROOT, "src", "simtool", "vehicle", "cable_types.yaml"), os.path.join("simtool", "vehicle")),
     (os.path.join(ROOT, "src", "simtool", "schematics", "network_example.yaml"), os.path.join("simtool", "schematics")),
     (os.path.join(ROOT, "src", "simtool", "strategy", "example.yaml"), os.path.join("simtool", "strategy")),
+    (os.path.join(ROOT, "src", "simtool", "i18n", "es.json"), os.path.join("simtool", "i18n")),   # REQ-GEN-089
+    (os.path.join(ROOT, "src", "simtool", "i18n", "va.json"), os.path.join("simtool", "i18n")),
 ]
 # Built-in model library (REQ-GEN-043, REQ-VEH-047): copied from the company workspace by packaging/bundle_library.py into
 # packaging/library/ (git-ignored: company data). Bundled when present; the published executable (GitHub Actions) has none.

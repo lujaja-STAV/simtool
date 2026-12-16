@@ -286,7 +286,7 @@ def run_results(project: dict, results: list[dict]) -> tuple[list[dict], list[st
 def profile_template(project: dict, theme: dict | None = None) -> bytes:
     """Excel template of an external battery power profile (REQ-THERM-039)."""
     from ..core import xlsx
-    book = xlsx.Book("Battery thermal load profile", project, theme)
+    book = xlsx.Book("Battery thermal load profile", project, theme, translate=False)  # read back by simtool (REQ-GEN-089)
     rows = [[0, 0, ""], [10, 250, ""], [40, 400, ""], [60, 0, ""], [75, -300, ""], [90, 0, ""], [150, 0, ""]]
     book.table("Profile", list(PROFILE_COLUMNS), rows,
                description="One row per time point: time (s), power of the whole battery at its terminals (kW; + "

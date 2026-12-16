@@ -109,6 +109,13 @@ planning each version), `docs/PLATFORM.md`
   (imported lists and component library in the user folder), `example.py` (invented lists of the example project).
 - `src/simtool/harmonics/`: harmonics module. Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
   Adding an element = class with `@register("type")` + `from_dict`; the solvers are not touched.
+- Languages (REQ-GEN-089): `src/simtool/i18n/` (`es.json`, `va.json` keyed by the English text; `{}` keys are
+  templates whose parts are translated again; a missing text stays English). Python: `i18n.tr(s)` and `i18n.fmt(template,
+  *args)` (long sentences with optional parts) in the language of the reports (`i18n.current()`, `forced(lang)` in
+  tests); `PdfReport`, `xlsx.Book`, `pptx.Deck` and `figstyle.finish` translate by themselves; templates that simtool
+  reads back use `Book(..., translate=False)`. UI: `js/i18n.js` translates the page as it changes (skip an element with
+  `data-notr`), `tr()`/`trPlot()` for dialogs and plots. New texts: `python -m simtool.i18n.extract es` lists what the
+  catalogue lacks; numbers keep the decimal point; Valencian follows the AVL norms.
 - Long calculations (REQ-GEN-049): loops call `core/progress.py` (`step`, `cancelled`, `check`; no-ops outside a job)
   and return what is finished when cancelled (reports raise `Cancelled`); `app/jobs.py` runs any route in the
   background (`/api/job/start|status|cancel|file`); in the UI use `job(text, path, body)` instead of `busy(…api…)`.

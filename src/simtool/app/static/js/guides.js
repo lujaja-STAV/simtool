@@ -446,6 +446,14 @@ const GUIDES = {
     needs: "a traction motor",
     produces: "the thermal network used by every run of this motor",
   },
+  "settings.lang": {
+    intro: "The language of simtool on this computer: one for the interface and one for the reports and plots.",
+    steps: [
+      ["Interface", "Menus, pages, forms, messages, help cards and guides. It changes at once; unsaved work and the undo history are kept."],
+      ["Reports and plots", "Every PDF report, Excel export, PowerPoint summary and every plot, in the application too. «Same as the interface» follows the interface."],
+      ["Never translated", "What you type (names of cases, routes, stations, components, modes, notes), units, numbers and the project files: a project opens the same in every language."],
+    ],
+  },
   "settings.chat": {
     intro: "The team chat: bugs, improvements and new functionality written from simtool by everyone in the team, each message kept as a text file in a shared folder.",
     steps: [

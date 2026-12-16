@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import i18n
+
 from .run import LIMIT_KEYS, RESULTS, check_limits
 
 
@@ -136,12 +138,12 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
     from .network import NODES
     nm, names = r0["n_mass"], r0["node_names"]
     own = ", declared in its model (A.7)" if list(names) != NODES else ""
-    rep.text([f"Thermal network of {r0['motor']} ({nm} nodes with mass and {len(names) - nm} air nodes without mass{own}) "
-              f"driven by the losses of the motor "
-              f"along each simulation: the efforts of the run shared out over the motors that pull or brake. Step "
-              f"{st['step_s']:g} s. Repetition of the load cycle and initial state per simulation as in the table "
-              f"(project default: {'cold start at the ambient' if st['initial'] == 'ambient' else 'given start temperatures'}, "
-              f"load cycle one time).",
+    start = "cold start at the ambient" if st["initial"] == "ambient" else "given start temperatures"
+    rep.text([i18n.fmt("Thermal network of {} ({} nodes with mass and {} air nodes without mass{}) driven by the losses "
+                       "of the motor along each simulation: the efforts of the run shared out over the motors that pull "
+                       "or brake.", str(r0["motor"]), nm, len(names) - nm, own)
+              + " " + i18n.fmt("Step {} s. Repetition of the load cycle and initial state per simulation as in the table "
+                               "(project default: {}, load cycle one time).", f"{st['step_s']:g}", start),
               f"Network parameters: {origin}."])
     rows, red = pdf_max_rows(runs, limits)
     rep.table(PDF_MAX_HEAD, rows, "Maximum temperatures of the traction motor per simulation"
@@ -151,9 +153,10 @@ def pdf_section(rep, project: dict, runs: list[dict], st: dict, origin: str, lim
     for r in runs:
         cid = str(r["name"]).split(" · ")[0]                    # REQ-THERM-029: short title, the rest as text
         rep.subsection(f"Motor temperatures {cid}", new_page=True)   # REQ-THERM-053
-        rep.text([f"Simulation {r['name']}. Pulse pattern {r.get('pattern') or '—'}; ambient {float(r['ambient_C']):.1f} °C; "
-                  f"repetition of the load cycle: {r.get('repeat_label') or '—'}; initial state: {r.get('initial_label') or '—'}; "
-                  f"mean losses of one motor {float(r['P_mean_kW']):.2f} kW."])
+        rep.text([i18n.fmt("Simulation {}. Pulse pattern {}; ambient {} °C; repetition of the load cycle: {}; initial "
+                           "state: {}; mean losses of one motor {} kW.", str(r["name"]), r.get("pattern") or "—",
+                           f"{float(r['ambient_C']):.1f}", r.get("repeat_label") or "—", r.get("initial_label") or "—",
+                           f"{float(r['P_mean_kW']):.2f}")])
         rep.figure(fig_temperatures(r, limits=limits), f"{r['name']}: winding, rotor, yoke and outlet air temperatures")
         rep.figure(fig_losses(r), f"{r['name']}: losses of one motor by type")
 

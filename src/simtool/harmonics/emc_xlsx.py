@@ -31,7 +31,7 @@ def export(reqs: list[dict], model_eval: list[dict] | None, meas_eval: list[dict
            project: dict | str | None = None, meas_info: str = "") -> bytes:
     if isinstance(project, str):
         project = {"project": {"name": project}}
-    book = xlsx.Book("EMC requirements and evaluation", project or {})
+    book = xlsx.Book("EMC requirements and evaluation", project or {}, translate=False)  # read back by simtool (REQ-GEN-089)
     rows = []
     for r in reqs:
         for b in r.get("bands") or [{}]:

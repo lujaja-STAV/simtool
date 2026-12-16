@@ -231,7 +231,7 @@ PROFILE_COLUMNS = ("time_s", "speed_rpm", "torque_Nm", "ambient_C")
 def profile_template(project: dict, theme: dict | None = None) -> bytes:
     """Excel template of an external load profile (REQ-THERM-019)."""
     from ..core import xlsx
-    book = xlsx.Book("Thermal load profile", project, theme)
+    book = xlsx.Book("Thermal load profile", project, theme, translate=False)  # read back by simtool (REQ-GEN-089)
     rows = [[0, 0, 0, ""], [10, 800, 1000, ""], [20, 1600, 900, ""], [40, 2400, 0, ""],
             [60, 2200, -900, ""], [75, 0, 0, ""], [105, 0, 0, ""]]
     book.table("Profile", list(PROFILE_COLUMNS), rows,

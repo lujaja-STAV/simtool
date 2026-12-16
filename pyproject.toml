@@ -24,7 +24,7 @@ version = {attr = "simtool.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-simtool = ["app/static/*", "app/static/js/*", "app/static/fonts/*", "core/fonts/*", "examples/*.yaml", "vehicle/*.yaml", "schematics/*.yaml", "strategy/*.yaml"]
+simtool = ["app/static/*", "app/static/js/*", "app/static/fonts/*", "core/fonts/*", "examples/*.yaml", "vehicle/*.yaml", "schematics/*.yaml", "strategy/*.yaml", "i18n/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

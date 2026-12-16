@@ -85,6 +85,7 @@ JSON_ROUTES = {
     "/api/line/fit": lambda b: api.line_fit(b["project"], b.get("measurement"), b.get("params") or [], b.get("bands")),
     "/api/settings": lambda b: api.settings(),
     "/api/settings/user": lambda b: api.settings_user(b.get("name", "")),
+    "/api/settings/language": lambda b: api.settings_language(b.get("ui"), b.get("reports")),
     "/api/history": lambda b: api.history_timeline(b["project"]),
     "/api/settings/save": lambda b: api.settings_save(b.get("company"), b.get("colors"), b.get("series"), b.get("logo_size")),
     "/api/settings/font": lambda b: api.settings_font(b.get("action", ""), b.get("data", ""), b.get("name", "")),
@@ -274,6 +275,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             theme, logo = load_theme()
             return self._json({**api.info(), "theme": theme, "has_logo": logo is not None})
+        if path == "/api/i18n":                                            # REQ-GEN-089
+            from .. import i18n
+            c = i18n.choice()
+            ui, plots = c["ui"], i18n.report_lang()
+            return self._json({**c, "plots": plots, "langs": i18n.LANGS, "ui_catalog": i18n.raw(ui),
+                               "plot_catalog": i18n.raw(plots)})
         if path == "/api/library":
             return self._json(api.library())
         if path == "/api/perf/track_template":

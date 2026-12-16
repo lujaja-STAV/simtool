@@ -108,14 +108,22 @@ class Book:
 
     KIND_TAB = {"summary": "accent", "detail": "8C959F", "input": "primary"}
 
-    def __init__(self, title: str, project: dict | None, theme: dict | None = None, revision: str | None = None):
+    def __init__(self, title: str, project: dict | None, theme: dict | None = None, revision: str | None = None,
+                 translate: bool = True):
+        """``translate=False`` keeps the book in English whatever the language of the reports (REQ-GEN-089): for
+        templates and files that simtool reads back by their sheet and column names."""
         import datetime as _dt
         from .. import __version__
         from .project import FORMAT_VERSION
         if theme is None:
             from . import figstyle
             theme = figstyle.theme()
-        self.title, self.project, self.theme = title, project or {}, theme
+        if translate:
+            from ..i18n import tr
+            self.tr = tr
+        else:
+            self.tr = lambda s: s  # noqa: E731
+        self.title, self.project, self.theme = self.tr(title), project or {}, theme
         self.revision = revision                   # code of the revision it belongs to (REQ-PERF-048)
         c = theme.get("colors") or {}
         self.primary, self.accent = _hex(c.get("primary", "#0B3F75")), _hex(c.get("accent", "#A8AD00"))
@@ -152,6 +160,7 @@ class Book:
 
     # ------------------------------------------------------------------ sheets
     def sheet(self, name: str, title: str | None = None, description: str = "", kind: str = "detail"):
+        name, title, description = self.tr(name), self.tr(title), self.tr(description)
         ws = self.wb.create_sheet(_sheet_name(name, set(self.wb.sheetnames)))
         self.contents.append((ws.title, description or (title or name)))
         self._tab(ws, kind)
@@ -165,6 +174,7 @@ class Book:
         """Writes a styled table; ``ws`` adds it below what a sheet already has. Returns the sheet."""
         from openpyxl.styles import Border, Side  # noqa: F401
         st = self._fills()
+        tr = self.tr
         new = ws is None
         if new:
             ws = self.sheet(name, title, description, kind)
@@ -172,13 +182,13 @@ class Book:
         if header_row == 1 and new:
             hr = 1
         else:
-            ws.cell(row=r0, column=1, value=title or name).font = Font(bold=True, size=13, color=self.primary)
+            ws.cell(row=r0, column=1, value=tr(title or name)).font = Font(bold=True, size=13, color=self.primary)
             if description:
-                ws.cell(row=r0 + 1, column=1, value=description).font = Font(italic=True, size=9, color="57606A")
+                ws.cell(row=r0 + 1, column=1, value=tr(description)).font = Font(italic=True, size=9, color="57606A")
             hr = r0 + 3 if description else r0 + 2
         n = len(headers)
         for i, h in enumerate(headers, start=1):
-            c = ws.cell(row=hr, column=i, value=h)
+            c = ws.cell(row=hr, column=i, value=tr(h))
             c.font = Font(bold=True, color="FFFFFF")
             c.fill = st["head"]
             c.border = st["border"]
@@ -199,7 +209,7 @@ class Book:
                     ws.cell(row=r, column=i, value="—" if v is NA else _cell(v))
                 continue
             if isinstance(row, Section):
-                ws.cell(row=r, column=1, value=row[0] if row else "")
+                ws.cell(row=r, column=1, value=tr(row[0]) if row else "")
                 for i in range(1, n + 1):
                     c = ws.cell(row=r, column=i)
                     c.fill = st["section"]
@@ -209,7 +219,7 @@ class Book:
                 continue
             for i in range(1, n + 1):
                 v = row[i - 1] if i - 1 < len(row) else None
-                c = ws.cell(row=r, column=i, value="—" if v is NA else _cell(v))
+                c = ws.cell(row=r, column=i, value="—" if v is NA else tr(_cell(v)))
                 c.border = st["total_border"] if isinstance(row, Total) else st["border"]
                 if v is NA:
                     c.fill = st["na"]
@@ -243,14 +253,15 @@ class Book:
         return ws
 
     def note(self, ws, text: str):
-        ws.cell(row=ws.max_row + 1, column=1, value=text).font = Font(italic=True, size=9, color="57606A")
+        ws.cell(row=ws.max_row + 1, column=1, value=self.tr(text)).font = Font(italic=True, size=9, color="57606A")
 
     # ------------------------------------------------------------------ cover
     def _cover(self):
-        ws = self.wb.create_sheet("Cover", 0)
+        tr = self.tr
+        ws = self.wb.create_sheet(tr("Cover"), 0)
         ws.sheet_view.showGridLines = False
         ws.sheet_properties.tabColor = self.primary
-        self._print(ws, "Cover")
+        self._print(ws, tr("Cover"))
         ws.page_setup.orientation = "portrait"
         ws.column_dimensions["A"].width = 3
         ws.column_dimensions["B"].width = 26
@@ -276,7 +287,7 @@ class Book:
         ws["B5"].font = Font(bold=True, size=22, color=self.primary)
         ws.row_dimensions[5].height = 34
         p = self.project.get("project") or {}
-        ws["B6"] = p.get("name") or "Untitled project"
+        ws["B6"] = p.get("name") or tr("Untitled project")
         ws["B6"].font = Font(size=13, color="161B22")
         meta = ([("Revision", self.revision)] if self.revision else []) + [("Project", p.get("name") or ""), ("Vehicle", (self.project.get("vehicle") or {}).get("name", "")),
                 ("Company", self.theme.get("company") or ""), ("Author", p.get("author") or ""),
@@ -286,13 +297,13 @@ class Book:
         line = Border(bottom=Side(style="thin", color="D9DDE3"))
         r = 8
         for k, v in meta:
-            ws.cell(row=r, column=2, value=k).font = Font(color="57606A")
+            ws.cell(row=r, column=2, value=tr(k)).font = Font(color="57606A")
             ws.cell(row=r, column=3, value=v or "—").font = Font(color="161B22")
             ws.cell(row=r, column=2).border = line
             ws.cell(row=r, column=3).border = line
             r += 1
         r += 1
-        ws.cell(row=r, column=2, value="Contents").font = Font(bold=True, size=13, color=self.primary)
+        ws.cell(row=r, column=2, value=tr("Contents")).font = Font(bold=True, size=13, color=self.primary)
         r += 1
         for name, desc in self.contents:
             c = ws.cell(row=r, column=2, value=name)
@@ -302,7 +313,7 @@ class Book:
             ws.cell(row=r, column=3).alignment = Alignment(wrap_text=True, vertical="top")
             r += 1
         r += 1
-        ws.cell(row=r, column=2, value="simtool · Electrical modelling of railway vehicles").font = Font(size=9, color="57606A")
+        ws.cell(row=r, column=2, value=tr("simtool · Electrical modelling of railway vehicles")).font = Font(size=9, color="57606A")
         self.wb.active = 0
         return ws
 

@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## [Unreleased]
 
 ### Added
+- **Language of the interface and of the reports** (REQ-GEN-089): Settings → Language chooses the interface language
+  (English by default, Español, Valencià) and, separately, the language of reports and plots (PDF, Excel, PowerPoint,
+  plots in the application and saved pictures), or «Same as the interface». The interface changes at once, without
+  restarting. Names the user types, units, numbers (decimal point) and project files are never translated.
 - **Team chat** (REQ-GEN-087): «Chat» in the top bar (Ctrl+M) opens a side panel to write bugs, improvements and new
   functionality, each message typed and saved as a text file in a shared folder (one .txt per message, named with date,
   time, type and user); unread count, notice of new messages, filters by type, search, project and page attached. When

@@ -47,7 +47,7 @@ def template(project: dict | None, theme: dict | None = None, data: dict | None 
     from ..core import xlsx
     d = data or EXAMPLE_LOSS_DATA
     m = d.get("motor") or {}
-    book = xlsx.Book("Motor loss data", project, theme)
+    book = xlsx.Book("Motor loss data", project, theme, translate=False)  # read back by simtool (REQ-GEN-089)
     book.table("Motor", ["Parameter", "Value", "Unit", "Meaning"],
                [[k, m.get(k, ""), u, txt] for k, u, txt in PARAMETERS], widths={1: 20, 2: 14, 3: 8, 4: 90},
                description="Parameters of the motor loss model (field-oriented induction motor). Replace the generic "

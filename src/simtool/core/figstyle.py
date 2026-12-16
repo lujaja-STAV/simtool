@@ -209,6 +209,8 @@ def _legend_entries(axes):
 
 def finish(fig, keep_title: bool = False, logo: bool = True):
     """Common finish of a figure (see the module docstring). Returns the figure."""
+    from ..i18n import translate_figure
+    translate_figure(fig)                              # REQ-GEN-089: in the language of the reports and plots
     _company_font(fig)
     groups = _groups(fig)
     if not groups:

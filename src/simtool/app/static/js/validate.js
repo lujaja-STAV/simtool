@@ -239,7 +239,7 @@ function fvStatus() {
   const all = fvProject();
   if (!all.length) return "";
   const bad = all.filter((x) => x.level === "bad").length;
-  const txt = bad ? `${bad} wrong value${bad > 1 ? "s" : ""}${all.length > bad ? ` · ${all.length - bad} unusual` : ""}` : `${all.length} unusual value${all.length > 1 ? "s" : ""}`;
+  const txt = bad ? `${bad} ${bad > 1 ? "wrong values" : "wrong value"}${all.length > bad ? ` · ${all.length - bad} unusual` : ""}` : `${all.length} ${all.length > 1 ? "unusual values" : "unusual value"}`;
   return `<button type="button" class="sb-check ${bad ? "bad" : "warn"}" id="fvBtn" title="Values of the project to check: click to see the list">${esc(txt)}</button>`;
 }
 

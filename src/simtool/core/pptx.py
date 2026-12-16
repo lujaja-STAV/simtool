@@ -29,7 +29,8 @@ def _hex(c: str | None, default: str) -> str:
 
 
 def _t(s) -> str:
-    return escape("" if s is None else str(s))
+    from ..i18n import tr
+    return escape("" if s is None else tr(str(s)))           # REQ-GEN-089: in the language of the reports
 
 
 def png_size(data: bytes) -> tuple[int, int]:
