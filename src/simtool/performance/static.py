@@ -10,7 +10,7 @@ from ..vehicle.motor import WHEEL_CHOICES, wheel_state
 
 #: Requirement types: fields they use, unit of the result and pass direction.
 COMMON = ["load", "mode", "power_source", "wheels", "gradient_permil", "traction_fraction", "vehicles", "towed_static_t",
-          "towed_dynamic_t"]
+          "towed_dynamic_t", "line_voltage_V"]
 #: Power source condition of a static requirement (REQ-PERF-066); empty = Electric, the behaviour before
 SOURCES = [["electric", "Electric (line only)"], ["ess", "ESS (batteries only)"], ["diesel", "Diesel (gensets only)"],
            ["hybrid", "Hybrid (all sources)"]]
@@ -38,7 +38,8 @@ FIELD_LABELS = {"load": "Load case", "mode": "Mode", "power_source": "Power sour
                 "towed_static_t": "Towed static mass (t)", "towed_dynamic_t": "Towed dynamic mass (t, empty = static)", "v_kmh": "Speed (km/h)",
                 "distance_m": "Distance (m)", "v1_kmh": "From (km/h)", "v2_kmh": "To (km/h)", "brake": "Brake",
                 "t_a_s": "Delay time t_a (s)", "t_b_s": "Build-up time t_b (s)",
-                "decel_mps2": "Service deceleration (m/s², service brake only)"}
+                "decel_mps2": "Service deceleration (m/s², service brake only)",
+                "line_voltage_V": "Line voltage (V, empty = nominal)"}
 
 
 def default_requirements() -> list[dict]:
@@ -77,6 +78,9 @@ def evaluate(project: dict, req: dict) -> dict:
         cap = capability(project, str(req.get("load", "AW0")), req.get("mode") or None,
                          vehicles=n, towed_static_t=ts, towed_dynamic_t=td, source=src,
                          wheels=wheel_state(req.get("wheels")))                    # REQ-PERF-096
+        U = line_voltage(req)
+        if U is not None and cap.line_ok:                                # REQ-PERF-105: at that line voltage
+            cap.U_eval = U
         if src in ("ess", "diesel") and cap.P_sources <= 0:          # REQ-PERF-066: say why instead of a result
             why = "; ".join(cap.source_notes) or ("no traction battery can give power" if src == "ess" else "no genset gives power")
             return {**_base(req), "error": f"Condition {dict(SOURCES)[src]}: {why}"}
@@ -114,6 +118,58 @@ def evaluate(project: dict, req: dict) -> dict:
     if src != "electric" or req.get("power_source"):
         out["P_sources_kW"] = None if not math.isfinite(cap.P_sources) else cap.P_sources / 1e3
         out["source_notes"] = list(cap.source_notes)
+    return out
+
+
+def line_voltage(req: dict) -> float | None:
+    """Line voltage of a static check (V, REQ-PERF-105); None = nominal (no reduction)."""
+    u = req.get("line_voltage_V")
+    if u in (None, ""):
+        return None
+    try:
+        u = float(u)
+    except (TypeError, ValueError):
+        raise ValueError("line voltage: give a number in V") from None
+    if not (math.isfinite(u) and u > 0):
+        raise ValueError("line voltage: it must be above 0 V")
+    return u
+
+
+def matrix_voltages(project: dict) -> list[float]:
+    """Voltages of the matrix «At every voltage» (REQ-PERF-105): the thresholds of the vehicle (repeated ones once)
+    and the extra voltages typed in ``performance.static_voltages``, sorted."""
+    from ..vehicle.linevoltage import thresholds
+    veh = project.get("vehicle") or {}
+    out = set(thresholds(veh).values())
+    extra = str((project.get("performance") or {}).get("static_voltages") or "")
+    for part in extra.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            u = float(part)
+        except ValueError:
+            raise ValueError(f"Extra voltages: «{part}» is not a number") from None
+        if u > 0:
+            out.add(u)
+    return sorted(out)
+
+
+def evaluate_matrix(project: dict, reqs: list[dict], voltages: list[float]) -> list[dict]:
+    """Every requirement at each voltage (REQ-PERF-105): [{id, cells: [{U, value, pass, error}]}]."""
+    from ..core import progress
+    out = []
+    n = max(len(reqs) * len(voltages), 1)
+    for i, r in enumerate(reqs):
+        cells = []
+        for j, U in enumerate(voltages):
+            if progress.cancelled():
+                return out
+            progress.step(i * len(voltages) + j, n, f"{r.get('id')} at {U:g} V")
+            e = evaluate(project, {**r, "line_voltage_V": U})
+            cells.append({"U": U, "value": e.get("value"), "pass": e.get("pass"), "error": e.get("error"),
+                          "margin_pct": e.get("margin_pct")})
+        out.append({"id": r.get("id"), "name": r.get("name"), "type": r.get("type"), "limit": r.get("limit"), "cells": cells})
     return out
 
 

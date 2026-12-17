@@ -82,6 +82,11 @@ class Capability:
     gensets: tuple = ()         # working gensets of the condition (simtool.vehicle.genset.Genset)
     curve_kb: float | None = None   # REQ-VEH-098: Kb (m) of the formula; None = Röckl
     line_voltage: tuple = ()        # REQ-VEH-100: ((U_V, power factor, effort factor), …); () = no reduction
+    lv_brake: tuple = ()            # REQ-VEH-101: ((U_V, fraction of the reference), …) of the electric brake to the line
+    lv_chopper: tuple = ()          # … of the brake chopper
+    lv_aux: tuple = ()              # … share of the auxiliary power still fed
+    P_ref_set: float | None = None  # reference (100 %) entered by hand (W); None = calculated (P_ref)
+    U_eval: float | None = None     # REQ-PERF-105: line voltage of a static check (None = nominal, no reduction)
 
     @property
     def P_sources(self) -> float:
@@ -131,9 +136,48 @@ class Capability:
         from .linevoltage import factors
         return factors(self.line_voltage, U)
 
+    # ------------------------------------------------------------ line voltage diagram (REQ-VEH-101)
+    @property
+    def P_ref(self) -> float:
+        """Reference (100 %) of the line voltage diagram (W): entered by hand, else the peak traction power at the
+        wheel of every traction motor (no adhesion limit, cut by the inverter ratings)."""
+        return float(self.P_ref_set) if self.P_ref_set else self.P_ref_calc()
+
+    def P_ref_calc(self) -> float:
+        """Peak traction power at the wheel of every traction motor (W), as calculated for the reference."""
+        if getattr(self, "_P_ref", None) is None:
+            ds = [(d, math.inf) for d, _ in self.drives_all]
+            vm = max([d.v_max for d, _ in ds] or [1.0])
+            v = np.linspace(0.05, vm, 1500)
+            self._P_ref = float(np.max(self._sum(ds, v, "traction") * v)) if ds else 0.0
+        return self._P_ref
+
+    @staticmethod
+    def _frac(curve: tuple, U) -> float | None:
+        from .linevoltage import at
+        return at(curve, U) if curve else None
+
+    def brake_line_max(self, U) -> float:
+        """Electric brake power that can go back to the line at the voltage U, at the DC link (W; inf = no limit)."""
+        f = self._frac(self.lv_brake, U)
+        return math.inf if f is None else f * self.P_ref * self.eta_brake
+
+    def chopper_max(self, U) -> float:
+        """Power the brake chopper can take at the voltage U (W): its rating, cut by the chopper curve."""
+        f = self._frac(self.lv_chopper, U)
+        return self.P_chopper if f is None else min(self.P_chopper, f * self.P_ref)
+
+    def aux_factor(self, U) -> float:
+        """Share of the auxiliary power still fed at the voltage U (1 without an auxiliary curve)."""
+        f = self._frac(self.lv_aux, U)
+        return 1.0 if f is None else f
+
     def traction(self, v, U: float | None = None):
         """Traction effort (N) at the speeds v (m/s). ``U``: line voltage (V) that feeds the motors; the table of the
-        vehicle reduces the envelope at that voltage (REQ-VEH-100). None = no reduction (nominal voltage)."""
+        vehicle reduces the envelope at that voltage (REQ-VEH-100). None = no reduction (nominal voltage), or the
+        voltage of a static check (``U_eval``, REQ-PERF-105)."""
+        if U is None:
+            U = self.U_eval
         kind = "traction_boost" if self.mode.get("traction_boost") else "traction"
         kp, ke = self.line_factors(U)
         F = self._sum(self.drives_tr, v, kind, ke, kp)
@@ -147,7 +191,12 @@ class Capability:
             items = self.drives_all
         else:
             items = self.drives_rh if rheostatic_only else list({id(d): (d, l) for d, l in self.drives_rg + self.drives_rh}.values())
-        return self._sum(items, v, kind)
+        E = self._sum(items, v, kind)
+        if self.U_eval is not None and not healthy and (self.lv_brake or self.lv_chopper):   # REQ-PERF-105
+            P = (0.0 if rheostatic_only else self.brake_line_max(self.U_eval)) + self.chopper_max(self.U_eval) / max(self.eta_brake, 1e-6)
+            if math.isfinite(P):
+                E = np.minimum(E, P / np.maximum(np.asarray(v, float), 1e-3))
+        return E
 
     def friction_capacity(self, E_el=0.0):
         """Friction brake effort available (N) when the motors already brake with E_el.
@@ -310,8 +359,9 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         v_max = min(v_max, float(vm_mode) / KMH)
     pant = av.pantographs
     from .resistance import coefficients
-    from .linevoltage import points as lv_points
+    from .linevoltage import fractions as lv_fractions, points as lv_points, reference_W
     lv = tuple(tuple(p) for p in lv_points(veh))                   # REQ-VEH-100
+    lvf = lv_fractions(veh)                                         # REQ-VEH-101
     A, B, C, Kb = coefficients(veh, m)                              # REQ-VEH-098: formula chosen in the vehicle
     ts, td = towed_masses(towed_static_t, towed_dynamic_t)          # REQ-PERF-064
     n_veh = max(int(vehicles or 1), 1)
@@ -333,4 +383,4 @@ def capability(project: dict, load: str, mode_id: str | None = None,
         P_chopper=sum(float(c["params"].get("P_kW") or 0) * 1e3 for c in av.choppers), v_max=v_max,
         towed_m=tm, towed_m_eq=tm_eq, source=cond, line_ok="line" in sources and bool(pant),
         P_ess=P_ess, P_ess_in=P_ess_in, P_diesel=P_diesel, source_notes=tuple(notes), gensets=tuple(av.gensets),
-        line_voltage=lv)
+        line_voltage=lv, lv_brake=lvf["brake"], lv_chopper=lvf["chopper"], lv_aux=lvf["aux"], P_ref_set=reference_W(veh))

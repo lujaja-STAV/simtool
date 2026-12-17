@@ -34,6 +34,7 @@ const FI = {
   U_nom_V: { what: "Nominal voltage of the component.", unit: "V", typical: "750 V DC link: about 500–900 V in permanent operation", std: "EN 50163" },
   U_traction_V: { what: "Line voltage at the pantograph used for traction in this case.", unit: "V", typical: "the nominal voltage, or the lowest permanent voltage to check a weak line", std: "EN 50163 (e.g. 750 V DC: 500–900 V permanent)" },
   U_regen_V: { what: "Line voltage up to which the vehicle returns energy to the line when braking.", unit: "V", typical: "up to the highest permanent voltage (e.g. 900 V on a 750 V DC line)", std: "EN 50163; EN 50388 (coordination of power supply and rolling stock)" },
+  line_voltage_V: { what: "Line voltage of a static check; empty = nominal, no reduction. Traction and electric brake follow Vehicle → Line voltage at this voltage.", unit: "V", typical: "the thresholds of the supply system, e.g. 500, 750, 900, 1000 V on a 750 V DC line", std: "EN 50163" },
   U_rheostatic_V: { what: "Line voltage used when braking on the brake resistors.", unit: "V", std: "EN 50163" },
   I_catenary_max_A: { what: "Largest current the train may take from the line in traction (0 = no limit). It does not limit the regenerative braking: only the pantograph limit does.", unit: "A", typical: "set by the infrastructure manager for each line", std: "EN 50388 (maximum train current)" },
   I_pantograph_max_A: { what: "Largest current through one pantograph or collector (0 = no limit).", unit: "A", std: "EN 50367 (pantograph and overhead line interaction)" },

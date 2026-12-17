@@ -295,7 +295,7 @@ const PAGES = {};   // route → {title, render(el), layout}
 /* Modules of the start screen; inside a module its pages are tabs in the top bar (REQ-GEN-014). */
 const MODULES = [
   { id: "vehicle", name: "Vehicle", long: "Vehicle and power architecture", text: "Layout, axle masses, motors, brakes, modes",
-    pages: [["veh.layout", "Layout"], ["arch", "Power architecture"], ["veh.masses", "Axles and masses"], ["veh.modes", "Modes"], ["veh.energy", "Energy management"]] },
+    pages: [["veh.layout", "Layout"], ["arch", "Power architecture"], ["veh.masses", "Axles and masses"], ["veh.modes", "Modes"], ["veh.energy", "Energy management"], ["veh.linevoltage", "Line voltage"]] },
   { id: "perf", name: "Performance", long: "Performance and route simulation", text: "Routes, batch of cases, energy, temperatures, PDF report",
     /* [route, label, hidden, tab]: pages with the same tab are its sub-tabs (REQ-GEN-083, REQ-PERF-087); Thermal is a tab (REQ-PERF-088) */
     pages: [["perf.static", "Requirements", false, "Static requirements"], ["perf.curves", "Effort curves", false, "Static requirements"],

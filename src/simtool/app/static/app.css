@@ -2210,3 +2210,40 @@ html[data-theme="dark"] .cd-msg.mine { background: #E4E9F2; }
 .lg-applies span { font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 2px 9px; background: var(--bg, #f6f7f9); }
 .lg-keep { margin: 0; padding-left: 18px; }
 .lg-keep li { margin: 3px 0; }
+
+/* Vehicle → Line voltage (REQ-VEH-101) */
+.lv-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.lv-side .card, .lv-main .card { margin-bottom: 16px; }
+.lv-th { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px; margin: 6px 0; }
+.lv-th select { width: 100%; }
+.lv-ref { font-size: 26px; font-weight: 600; }
+.lv-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.lv-check input { width: auto; margin: 0; }
+.lv-start { display: grid; gap: 6px; }
+.lv-start textarea { width: 100%; font-family: "IBM Plex Mono", monospace; }
+.lv-legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 2px 0 6px; }
+.lv-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lv-legend i { width: 22px; height: 0; display: inline-block; }
+.lv-chart { display: block; max-width: 100%; height: auto; font: 12px "IBM Plex Sans", sans-serif; }
+.lv-chart .lv-ax { fill: #5B6472; } .lv-chart .lv-title { fill: #161B22; font-weight: 600; }
+.lv-chart .lv-tip { fill: #161B22; } .lv-chart .mono { font-family: "IBM Plex Mono", monospace; }
+.lv-checks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.lv-tabs { margin-bottom: 10px; }
+.lv-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.lv-tabs i, .lv-badge i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.lv-pts input { width: 110px; }
+.lv-add { gap: 10px; align-items: center; }
+.lv-badges { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 10px; font-size: 12px; }
+.lv-badge { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ps-lv { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ps-lv input { width: 90px; }
+.brake-split { display: flex; height: 24px; border-radius: 6px; overflow: hidden; font-size: 12px; color: #fff; font-weight: 600; margin: 6px 0; }
+.brake-split div { display: flex; align-items: center; padding-left: 8px; white-space: nowrap; overflow: hidden; }
+.ps-matrix td.num .tag { font-family: "IBM Plex Mono", monospace; }
+@media (max-width: 1100px) { .lv-grid { grid-template-columns: 1fr; } }
+.tag.info { background: #E8EEF6; color: var(--primary); }
+.ps-lvf { grid-column: 1 / -1; }
+.lv-th.lv-sys { grid-template-columns: 1fr; gap: 4px; }
+.lv-check label { margin: 0; }
+.brake-split-box { padding: 8px 18px 14px; }
+.ps-form .ps-lv input { width: 90px; flex: none; } .ps-form .ps-lv .btn { width: auto; }

@@ -142,8 +142,9 @@ class _Tables:
         self.v = np.arange(0.0, vmax + self.dv, self.dv)
         v = self.v
         eta_t = cap.eta_traction
-        P0 = c["aux_P_kW"] * 1e3
-        kk = c["aux_k"] if c["aux_mode"] == "variable" else 0.0
+        ka = cap.aux_factor(c["U_traction_V"]) if cap.line_ok else 1.0   # REQ-PERF-104: auxiliaries at the line voltage
+        P0 = c["aux_P_kW"] * 1e3 * ka
+        kk = (c["aux_k"] if c["aux_mode"] == "variable" else 0.0) * ka
         self.P0, self.kk = P0, kk
         self.I_lim = _current_limit(cap, c)
         F0 = cap.traction(v) * k
@@ -171,11 +172,13 @@ class _Tables:
         vv = np.maximum(v, 1e-3)
         if c["braking"] == "rheostatic":
             E = cap.electric_brake(v, rheostatic_only=True)
+            # REQ-PERF-104: the chopper curve applies while the line is receptive; here the chopper keeps its rating
             return np.minimum(E, cap.P_chopper / (vv * eta_b)) if cap.P_chopper > 0 else E * 0
         E = cap.electric_brake(v)
         r = min(max(c["regen_fraction"], 0.0), 1.0)
-        line_max = regen_sink(cap, c, c["aux_P_kW"] * 1e3, line)
-        P_dc_max = line_max + cap.P_chopper if cap.P_chopper > 0 else line_max
+        line_max = regen_sink(cap, c, aux_power(cap, c), line)
+        P_ch = cap.chopper_max(c["U_regen_V"]) if line else cap.P_chopper                # REQ-PERF-104
+        P_dc_max = line_max + P_ch if cap.P_chopper > 0 else line_max
         if r < 1 and cap.P_chopper <= 0:                  # nowhere to send the rheostatic share
             P_dc_max = min(P_dc_max, line_max)
         return np.minimum(E, P_dc_max / (vv * eta_b))
@@ -187,6 +190,11 @@ class _Tables:
             return float(arr[-1])
         f = i - j
         return float(arr[j] * (1 - f) + arr[j + 1] * f)
+
+
+def aux_power(cap: Capability, c: dict) -> float:
+    """Constant auxiliary power of one vehicle (W) at the line voltage in traction of the case (REQ-PERF-104)."""
+    return c["aux_P_kW"] * 1e3 * (cap.aux_factor(c["U_traction_V"]) if cap.line_ok else 1.0)
 
 
 def source_power(cap: Capability, c: dict, line: bool = True) -> float:
@@ -203,7 +211,9 @@ def regen_sink(cap: Capability, c: dict, P_aux, line: bool = True) -> float:
     current limit × voltage in regeneration plus the auxiliaries) and the batteries; never the diesel. ``line=False``:
     inside a section without catenary."""
     I_lim = _current_limit(cap, c, regen=True)       # REQ-PERF-092: only the pantographs limit the regeneration
-    P_line = ((I_lim * c["U_regen_V"] + P_aux) if I_lim > 0 else math.inf) if cap.line_ok and line else 0.0
+    P_line = 0.0
+    if cap.line_ok and line:                         # REQ-PERF-104: and the brake curve of the line voltage diagram
+        P_line = min(I_lim * c["U_regen_V"] if I_lim > 0 else math.inf, cap.brake_line_max(c["U_regen_V"])) + P_aux
     return P_line + cap.P_ess_in
 
 

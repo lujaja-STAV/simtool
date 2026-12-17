@@ -598,6 +598,8 @@ def _conditions(req: dict, meta: dict) -> str:
         out.append(f"source {dict(SOURCES).get(src, src)}")
     if "gradient_permil" in f:
         out.append(f"gradient {req.get('gradient_permil') or 0:g} ‰")
+    if "line_voltage_V" in f and req.get("line_voltage_V") not in (None, ""):                         # REQ-PERF-105
+        out.append(f"line {req['line_voltage_V']} V")
     if "traction_fraction" in f and float(req.get("traction_fraction") if req.get("traction_fraction") not in (None, "") else 1.0) != 1.0:
         out.append(f"traction {float(req['traction_fraction']):g} p.u.")
     if "vehicles" in f and str(req.get("vehicles") or 1) not in ("1", "1.0"):

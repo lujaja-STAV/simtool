@@ -15,8 +15,9 @@ const mmss = (x) => { if (x == null) return "—"; const r = Math.round(x), h = 
 /* ================================================================== static requirements */
 page("perf.static", {
   render(el) {
-    el.innerHTML = pageHead("Static requirements", "Validation without a route: accelerations, times, balancing speeds and electric brake, in any mode",
-      `<button type="button" class="btn" id="psAdd">Add requirement</button><button type="button" class="btn" id="psExport">Export Excel</button>
+    el.innerHTML = pageHead("Static requirements", "Validation without a route: accelerations, times, balancing speeds and electric brake, in any mode and at any line voltage",
+      `<div class="seg" role="group" aria-label="View"><button type="button" class="${S.ui.psMatrix ? "" : "on"}" data-psview="one">One voltage each</button><button type="button" class="${S.ui.psMatrix ? "on" : ""}" data-psview="all">At every voltage</button></div>
+       <button type="button" class="btn" id="psAdd">Add requirement</button><button type="button" class="btn" id="psExport">Export Excel</button>
        <button type="button" class="btn primary" id="psEval">Evaluate</button>`) + `<div class="card"><div class="table-wrap"><table class="table edit" id="psTable"></table></div></div>
       <p class="hint">Click a requirement to edit it; the «?» next to each field explains it. Adhesion and the running resistance of towed loads: Vehicle → Axles and masses.</p>`;
     $("psAdd").onclick = () => {
@@ -29,8 +30,11 @@ page("perf.static", {
       perfStaticTable();
       perfStaticEval();
     };
-    $("psEval").onclick = () => perfStaticEval(true);
+    $("psEval").onclick = () => S.ui.psMatrix ? perfStaticMatrixEval(true) : perfStaticEval(true);
     $("psExport").onclick = perfExcel;
+    el.querySelectorAll("[data-psview]").forEach((b) => b.onclick = () => { S.ui.psMatrix = b.dataset.psview === "all"; refresh(); });
+    lvEnsure(() => { if (S.route === "perf.static") S.ui.psMatrix ? perfStaticMatrix() : perfStaticTable(); });   // REQ-PERF-105
+    if (S.ui.psMatrix) { perfStaticMatrix(); perfStaticMatrixEval(); return; }
     perfStaticTable();
     perfStaticEval();
   },
@@ -196,6 +200,7 @@ const PS_HELP = {
   t_b_s: "Build-up time t_b of EN 14531-1: from the start of the build-up to the full effort. The equivalent response time is t_a + t_b/2.",
   decel_mps2: "Service brake only: deceleration the service brake is set to (m/s²).",
   wheels: "Wheel diameter of every wheelset used in this check: new, half worn (the usual design value) or fully worn. The motor data are those of the new wheel: with worn wheels the torque is limited so that the maximum effort at the wheel stays that of the new wheel, and the motors reach their maximum speed at a lower vehicle speed.",
+  line_voltage_V: "Line voltage of the check (V). Empty = nominal: no reduction. At another voltage the traction follows the traction curve of Vehicle → Line voltage, and the electric brake of the brake checks the curves of the brake to the line and of the chopper. The buttons give the voltages of the vehicle.",
   power_source: "Sources that feed the train in this check: Electric (line only), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link.",
 };
 
@@ -237,11 +242,17 @@ function perfStaticTable() {
     if (key === "power_source") return `<label class="field">${lab}<select data-ps="${i}|power_source">${opt(PS_SOURCES, r.power_source || "electric")}</select></label>`;
     if (key === "wheels") return `<label class="field">${lab}<select data-ps="${i}|wheels">${opt(PS_WHEELS, r.wheels || "half")}</select></label>`;
     if (key === "brake") return `<label class="field">${lab}<select data-ps="${i}|brake">${opt(S.lib.perf_brakes, r.brake || "emergency")}</select></label>`;
+    if (key === "line_voltage_V") {                                    // REQ-PERF-105: voltages of the vehicle as buttons
+      const th = lvThresholds(), U = r.line_voltage_V;
+      const btns = lvNamedVoltages(th).map(([n, u]) => `<button type="button" class="btn small ${Number(U) === u ? "primary" : ""}" data-pslv="${i}|${u}">${esc(n)} ${fmt(u, 0)}</button>`).join("");
+      return `<div class="field ps-lvf">${lab}<div class="ps-lv"><input type="text" data-ps="${i}|line_voltage_V" value="${esc(U ?? "")}" placeholder="${esc(tr("nominal"))}" aria-label="${esc(L[key] || key)}"> V ${btns}</div>
+        ${U !== "" && U !== undefined && U !== null ? `<div class="hint">${fmtT("At {} V", fmt(Number(U), 0))}: ${lvBadges(U, LV_CURVES) || esc(tr("no line voltage diagram in the vehicle"))}</div>` : ""}</div>`;
+    }
     return `<label class="field">${lab}<input type="text" data-ps="${i}|${key}" value="${esc(r[key] ?? "")}"></label>`;
   };
   const editor = (r, i) => {
     const t = T[r.type] || { unit: "", op: "", fields: [] };
-    return `<tr class="ps-edit"><td colspan="8"><div class="ps-form">
+    return `<tr class="ps-edit"><td colspan="9"><div class="ps-form">
       <label class="field ps-id"><span>Id</span><input type="text" data-ps="${i}|id" value="${esc(r.id)}"></label>
       <label class="field ps-name"><span>Requirement</span><input type="text" data-ps="${i}|name" value="${esc(r.name)}"></label>
       <label class="field ps-type"><span>Type</span><select data-ps="${i}|type">${opt(Object.entries(T).map(([k, x]) => [k, x.label]), r.type)}</select></label>
@@ -252,8 +263,8 @@ function perfStaticTable() {
     </div></td></tr>`;
   };
   const ICON_EDIT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
-  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Conditions</th><th>Criterion</th><th class="num">Value</th><th class="num">Margin</th><th>Result</th><th></th></tr></thead><tbody>` +
-    (reqs.length ? "" : `<tr><td colspan="8"><p class="empty">No static requirements yet. <button type="button" class="btn small primary" data-psadd>Add requirement</button></p></td></tr>`) +
+  $("psTable").innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Conditions</th><th>Line voltage</th><th>Criterion</th><th class="num">Value</th><th class="num">Margin</th><th>Result</th><th></th></tr></thead><tbody>` +
+    (reqs.length ? "" : `<tr><td colspan="9"><p class="empty">No static requirements yet. <button type="button" class="btn small primary" data-psadd>Add requirement</button></p></td></tr>`) +
     reqs.map((r, i) => {
       const t = T[r.type] || { unit: "", op: "", fields: [], label: r.type };
       const e = byId[r.id], open = S.ui.psOpen === i;
@@ -262,6 +273,7 @@ function perfStaticTable() {
         <td class="mono nowrap">${esc(r.id)}</td>
         <td class="ps-req"><b>${esc(r.name)}${noteMark(r.notes)}</b><span class="muted">${esc(t.label)}</span></td>
         <td class="ps-cond">${esc(psConditions(r, t))}</td>
+        <td class="nowrap">${t.fields.includes("line_voltage_V") ? lvTag(r.line_voltage_V) : ""}</td>
         <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} ${esc(r.limit)} ${esc(t.unit)}</td>
         <td class="num">${e && !e.error ? fmt(e.value, t.unit === "s" || t.unit === "m" ? 1 : 2) + " " + esc(t.unit) : "—"}</td>
         <td class="num">${e && e.margin_pct != null ? (e.margin_pct > 0 ? "+" : "") + fmt(e.margin_pct, 1) + " %" : "—"}</td>
@@ -280,12 +292,21 @@ function perfStaticTable() {
   tbl.querySelectorAll("[data-ps]").forEach((inp) => inp.addEventListener("change", () => {
     const [i, k] = inp.dataset.ps.split("|");
     const r = reqs[Number(i)];
-    r[k] = ["id", "name", "type", "load", "mode", "power_source", "wheels", "notes", "brake"].includes(k) ? inp.value : scalar(inp.value, r[k]);
+    r[k] = k === "line_voltage_V" && inp.value.trim() === "" ? "" : ["id", "name", "type", "load", "mode", "power_source", "wheels", "notes", "brake"].includes(k) ? inp.value : scalar(inp.value, r[k]);
     if (k === "notes") { if (!r.notes.trim()) delete r.notes; histNext(`change ${r.id} · notes`); markDirty("notes"); perfStaticTable(); return; }   // REQ-PERF-070: results stay valid
     if (k === "type") for (const f of T[r.type].fields) if (r[f] === undefined) r[f] = f === "traction_fraction" || f === "vehicles" ? 1 : f === "towed_dynamic_t" ? "" : f === "load" ? vehLoads()[0] : f === "mode" ? (vehModes()[0] || {}).id : f === "power_source" ? "electric" : f === "wheels" ? "half" : f === "brake" ? "emergency" : f === "t_a_s" ? 0.5 : f === "t_b_s" ? 1.5 : f === "decel_mps2" ? 1.0 : f === "v_kmh" ? 80 : 0;
     histNext(`change ${r.id} · ${L[k] || { limit: "required value", id: "id", name: "name", type: "type" }[k] || k}`);
     markDirty("perf");
-    if (k === "type" || k === "id" || k === "name") perfStaticTable();
+    if (k === "type" || k === "id" || k === "name" || k === "line_voltage_V") perfStaticTable();
+    perfStaticEval();
+  }));
+  tbl.querySelectorAll("[data-pslv]").forEach((b) => b.addEventListener("click", () => {     // REQ-PERF-105
+    const [i, u] = b.dataset.pslv.split("|");
+    const r = reqs[Number(i)];
+    histNext(`change ${r.id} · line voltage`);
+    r.line_voltage_V = r.line_voltage_V !== "" && Number(r.line_voltage_V) === Number(u) ? "" : Number(u);
+    markDirty("perf");
+    perfStaticTable();
     perfStaticEval();
   }));
   tbl.querySelectorAll("[data-psdel]").forEach((b) => b.addEventListener("click", () => {
@@ -298,6 +319,68 @@ function perfStaticTable() {
     perfStaticEval();
   }));
   if (keep) { const f = tbl.querySelector(`[data-ps="${keep}"]`); if (f) f.focus(); }
+}
+
+/* Line voltages of the vehicle with their names (Umin1 = Umin2 when they are the same) and the tag of a requirement */
+function lvNamedVoltages(th) {
+  const by = {};
+  for (const k of LV_TH) if (Number.isFinite(th[k])) (by[th[k]] = by[th[k]] || []).push(k);
+  return Object.entries(by).map(([u, ks]) => [ks.join(" = "), Number(u)]).sort((a, b) => a[1] - b[1]);
+}
+function lvTag(U) {
+  const th = lvThresholds();
+  if (U === "" || U === undefined || U === null) return `<span class="tag" title="${esc(tr("Empty: no reduction by the line voltage"))}">${esc(tr("nominal"))}</span>`;
+  const n = lvNamedVoltages(th).find(([, u]) => u === Number(U));
+  return `<span class="tag info">${n ? esc(n[0]) + " " : ""}${fmt(Number(U), 0)} V</span>`;
+}
+
+/* At every voltage (REQ-PERF-105): every requirement evaluated at each voltage of the vehicle */
+function perfStaticMatrix() {
+  const T = S.lib.perf_requirement_types;
+  const P = S.project.performance;
+  const m = S.cache["perf.static.matrix"] && S.cache["perf.static.matrix"].data;
+  const reqs = P.requirements || [];
+  const th = lvThresholds();
+  const names = Object.fromEntries(lvNamedVoltages(th).map(([n, u]) => [u, n]));
+  const Us = (m && m.voltages) || [];
+  const byId = Object.fromEntries(((m && m.matrix) || []).map((x) => [x.id, x]));
+  const tbl = $("psTable");
+  if (!tbl) return;
+  tbl.classList.add("ps-matrix");
+  tbl.innerHTML = `<thead><tr><th>Id</th><th>Requirement</th><th>Criterion</th>${Us.map((u) => `<th class="num">${names[u] ? esc(names[u]) + " " : ""}${fmt(u, 0)} V</th>`).join("")}</tr></thead><tbody>` +
+    (reqs.length ? reqs.map((r) => {
+      const t = T[r.type] || { unit: "", op: "", label: r.type };
+      const row = byId[r.id];
+      const nd = t.unit === "s" || t.unit === "m" ? 1 : 2;
+      return `<tr><td class="mono nowrap">${esc(r.id)}</td><td class="ps-req"><b>${esc(r.name)}</b><span class="muted">${esc(psConditions(r, t))}</span></td>
+        <td class="nowrap">${t.op === ">=" ? "≥" : "≤"} ${esc(r.limit)} ${esc(t.unit)}</td>
+        ${Us.map((u, j) => { const c = row && row.cells[j]; return `<td class="num">${!c ? "—" : c.error ? `<span class="tag bad" title="${esc(c.error)}">Error</span>` : `<span class="tag ${c.pass ? "ok" : "bad"}" title="${c.margin_pct != null ? (c.margin_pct > 0 ? "+" : "") + fmt(c.margin_pct, 1) + " %" : ""}">${fmt(c.value, nd)}</span>`}</td>`; }).join("")}</tr>`;
+    }).join("") : `<tr><td colspan="3"><p class="empty">No static requirements yet.</p></td></tr>`) + "</tbody>";
+  let foot = $("psMatrixFoot");
+  if (!foot) { tbl.closest(".card").insertAdjacentHTML("beforeend", '<div class="card-foot" id="psMatrixFoot"></div>'); foot = $("psMatrixFoot"); }
+  foot.innerHTML = `<label class="field ps-lvextra"><span>Extra voltages (V) ${helpBtn("Voltages added to those of Vehicle → Line voltage, separated by commas, e.g. 600, 650.")}</span><input type="text" id="psExtraU" value="${esc(P.static_voltages || "")}" placeholder="600, 650"></label>
+    <p class="hint">${esc(tr("Each requirement evaluated at every voltage of Vehicle → Line voltage and the extra ones. Traction and electric brake follow the diagram at each voltage; the voltage set in each requirement is not used here."))}${lvHasCurves() ? "" : ` <span class="tag warn">${esc(tr("The vehicle has no line voltage diagram: every voltage gives the same result."))}</span>`}</p>`;
+  $("psExtraU").onchange = (ev) => { histNext("extra voltages of the static requirements"); P.static_voltages = ev.target.value.trim(); markDirty("perf"); perfStaticMatrixEval(); };
+}
+
+async function perfStaticMatrixEval(loud = false) {
+  try {
+    const rev = S.rev;
+    const r = await job("Evaluating the static requirements at every voltage…", "/api/perf/static", { project: S.project, matrix: true }, { quiet: loud !== true });
+    if (r) S.cache["perf.static.matrix"] = { data: r, stale: S.rev !== rev || !!r.cancelled };
+  } catch (e) { toast(e.message, true); }
+  if ($("psTable") && S.ui.psMatrix) perfStaticMatrix();
+}
+
+/* Where the braking energy went (REQ-PERF-104): line, chopper and friction brake, one bar */
+function perfBrakeSplitHtml(c) {
+  const parts = [["Line", c.E_regenerated_kWh, "brake"], ["Chopper", c.E_rheostatic_kWh, "chopper"], ["Friction", c.E_friction_kWh, null]];
+  const tot = parts.reduce((a, [, x]) => a + (Number(x) || 0), 0);
+  if (!(tot > 0.01)) return "";
+  const col = lvColors();
+  return `<div class="brake-split-box"><div class="muted">${esc(tr("Where the braking energy went"))}</div><div class="brake-split" role="img" aria-label="${esc(tr("Where the braking energy went"))}">${parts.filter(([, x]) => x > 0).map(([n, x, k]) => {
+    const pc = 100 * x / tot;
+    return `<div style="width:${pc}%;background:${k ? col[k] : "#8A94A6"}" title="${esc(tr(n))} ${fmt(x, 1)} kWh">${pc >= 6 ? `${esc(tr(n))} ${fmt(pc, 0)} %` : ""}</div>`; }).join("")}</div></div>`;
 }
 
 async function perfStaticEval(loud = false, silent = false) {
@@ -461,7 +544,7 @@ page("perf.cases", {
       $("csDetail").innerHTML = `<div class="card"><div class="card-head"><span class="card-title">${esc(sel.id)} · ${esc(sel.name || "")}</span><span class="muted">All settings of the case</span></div>
         <div class="cs-ident"><label class="field"><span>Id</span><input type="text" data-cs="${S.ui.csSel}|id" value="${esc(sel.id)}"></label><label class="field cs-ident-name"><span>Name</span><input type="text" data-cs="${S.ui.csSel}|name" value="${esc(sel.name || "")}"></label>
           <label class="field cs-ident-notes"><span>Notes ${helpBtn("Why this case exists, where its data come from (document, customer, date…). Shown on hover in the table and listed in the PDF report and the Excel export.")}</span><textarea data-cs="${S.ui.csSel}|notes" rows="2" class="ui" placeholder="e.g. Worst case asked by the customer, meeting of 3 Dec">${esc(sel.notes || "")}</textarea></label></div>
-        <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset${g === "Thermal" ? ' id="csThermal"' : ""}><legend>${esc(g)}</legend>${ks.filter((k) => !DRIVING_ONLY[k] || DRIVING_ONLY[k] === (sel.driving ?? S.lib.case_default.driving)).map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}</label>`).join("")}${g === "Thermal" ? thCaseFields(sel.id) : ""}${g === "Driving" ? coastBandSketch(sel) : ""}</fieldset>`).join("")}</div>
+        <div class="case-groups">${CASE_GROUPS.map(([g, ks]) => `<fieldset${g === "Thermal" ? ' id="csThermal"' : ""}><legend>${esc(g)}</legend>${ks.filter((k) => !DRIVING_ONLY[k] || DRIVING_ONLY[k] === (sel.driving ?? S.lib.case_default.driving)).map((k) => `<label class="field"><span>${esc(F[k])}</span>${caseInput(sel, S.ui.csSel, k)}${LV_CASE_KINDS[k] ? lvBadges(sel[k] ?? S.lib.case_default[k], LV_CASE_KINDS[k]) : ""}</label>`).join("")}${g === "Thermal" ? thCaseFields(sel.id) : ""}${g === "Driving" ? coastBandSketch(sel) : ""}</fieldset>`).join("")}</div>
         <div class="card-foot muted">Scheduled: the vehicle follows the timetable (Excel column scheduled_time_from_start_s: arrival at each stop from the start of the route, dwells included); a delay is recovered by the next sections, by coasting or with reduced effort to use any margin. Current limit = min(catenary limit, pantographs × pantograph limit). Power source: Hybrid combines the line, the diesel and the batteries with the energy strategy; Electric, ESS and Diesel use only that source, which also limits the tractive effort.</div></div>`;
     }
     if (sel && !multi.length && $("csThermal")) thCaseBind($("csThermal"), sel.id);      // REQ-PERF-089
@@ -942,7 +1025,7 @@ function perfCaseHtml(r) {
       ${fact("Power source", esc((c.power_source_label || "Hybrid").replace(/ \(.*\)$/, "")))}${fact("Energy from the sources", fmt(c.E_sources_in_kWh, 1) + " kWh")}
       ${c.P_sources_kW != null ? fact("Power of the sources", fmt(c.P_sources_kW, 0) + " kW") : ""}
       ${(d.no_catenary_km || []).length ? fact("Without catenary", d.no_catenary_km.map(([a, b]) => `${fmt(a, 2)}–${fmt(b, 2)} km`).join(", ")) : ""}</div>
-      ${perfSupplementHtml(c)}${perfCoastHtml(c)}
+      ${perfSupplementHtml(c)}${perfCoastHtml(c)}${perfBrakeSplitHtml(c)}
       ${(d.notes || []).length ? `<ul class="bad-list">${d.notes.map((x) => `<li class="bad-text">⚠ ${esc(x)}</li>`).join("")}</ul>` : ""}</div>
     ${typeof perfPlaybackHtml === "function" ? perfPlaybackHtml(r) : ""}
     <div class="card"><div class="card-head"><span class="card-title">Plot</span><span class="muted">Choose the quantity on each axis</span></div>

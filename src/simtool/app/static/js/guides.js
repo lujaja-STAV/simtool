@@ -56,7 +56,19 @@ const GUIDES = {
     ],
     needs: "the vehicle layout",
     produces: "the dynamic mass and the adhesion limit per axle",
-    more: "<b>Traction against line voltage</b> · Table of line voltage (V), power factor and effort factor (p.u.). At a line voltage U the maximum power of every traction motor is multiplied by the power factor and its maximum torque by the effort factor, interpolated linearly between rows (outside the table, the nearest row). Empty = traction independent of the voltage. It applies to the effort curves and to the simulation cases (at the line voltage in traction of each case); static requirements use the nominal voltage, and the electric brake is not changed.",
+    more: "<b>Line voltage</b> · The traction against the line voltage is now set in Vehicle → Line voltage.",
+  },
+  "veh.linevoltage": {
+    intro: "What the vehicle may take from and give back to the line at each line voltage (REQ-VEH-101), as in the usual supplier diagram: traction, electric brake to the line, brake chopper and auxiliaries, in % of the peak traction power.",
+    steps: [
+      ["Line voltages", "Choose the supply system (EN 50163): it fills Umin2, Umin1, Un, Umax1 and Umax2. Change them if the specification asks for other values."],
+      ["Reference", "100 % is the peak traction power at the wheel of the vehicle, calculated from the motor curves; «Enter it by hand» gives another value."],
+      ["Curves", "«Typical diagram for these voltages» fills the four curves; then adjust the points of each curve (tabs under the diagram) or paste two columns from Excel. Two points at one voltage make a step; outside the points the value of the end is kept. An empty curve limits nothing."],
+      ["Read it", "Hover the diagram to read the % and kW of every curve at a voltage; the tags under it summarise where traction or brake are reduced."],
+    ],
+    needs: "the motors of the power architecture",
+    produces: "the limits used by the simulation cases at their line voltages and by the static requirements at any voltage",
+    more: "Simulation cases: at the line voltage in traction the traction power is limited to the traction curve and the auxiliaries follow their curve; at the line voltage in regenerative braking the line takes at most the brake curve and the rest goes to the chopper (up to its curve), then to the friction brake; in rheostatic braking (line not receptive) the chopper keeps its rating. The case form shows the % next to each voltage. Static requirements: field «Line voltage» of each requirement, or the view «At every voltage».",
   },
   "veh.modes": {
     intro: "Operating modes of the vehicle: normal, and each degraded mode with the components that fail.",
@@ -87,6 +99,7 @@ const GUIDES = {
     steps: [
       ["Stopping distances", "Type «Stopping distance» (EN 14531-1): emergency brake (friction only) or service brake (electric + friction, at the service deceleration), with the delay and build-up times of the brake. The card «Stopping distances by mode» gives the table of every mode of the vehicle at each speed, with limits in red; it goes into the PDF report."],["Add a requirement", "«Add requirement» opens its editor: choose the type, the required value, the load and the mode. Each line of the table shows the requirement, its conditions, the value reached, the margin and pass or fail; click a line to edit it."],
       ["Power source", "«Power source condition»: the sources that feed the train in the check — Electric (line only, the default), ESS (traction batteries only), Diesel (gensets only) or Hybrid (all). In ESS and Diesel the effort is limited by the power of those sources at the DC link (F ≤ P·η/v), e.g. the maximum acceleration in ESS only; the kW used is shown next to the result."],
+      ["Line voltage", "«Line voltage» of each requirement (empty = nominal, no reduction): traction and electric brake follow Vehicle → Line voltage at that voltage; the buttons give Umin1, Un, Umax1… of the vehicle. «At every voltage» shows every requirement at each voltage of the vehicle (plus extra ones) as a pass/fail matrix."],
       ["Traction and vehicles", "Traction (p.u.) is the share of the motors that pull (0–1). Vehicles is the number of vehicles coupled in multiple traction: effort, mass and the whole running resistance are n times, so the accelerations are those of one vehicle. Towed static / dynamic mass (t): wagons without traction hauled by all the vehicles; the static mass acts on gradients and curves, the dynamic mass (static plus rotating inertia, empty = static) on the acceleration; 0 = no towed load."],
     ],
     needs: "vehicle and architecture",

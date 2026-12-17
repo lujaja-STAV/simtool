@@ -194,6 +194,39 @@ def _b64(s: str) -> bytes:
 
 
 # =================================================================== vehicle
+def vehicle_line_voltage(project: dict) -> dict:
+    """Data of Vehicle → Line voltage (REQ-VEH-101): calculated reference (100 %), thresholds, EN 50163 systems, typical
+    diagram for the thresholds and any error of the curves."""
+    from ..vehicle import linevoltage as lv
+    veh = project.get("vehicle") or {}
+    out = {"systems": {k: dict(zip(lv.THRESHOLDS, v)) for k, v in lv.SYSTEMS.items()}, "curves": list(lv.CURVES),
+           "labels": lv.CURVE_LABELS, "errors": []}
+    U_pant = None
+    try:
+        lv_hand = (veh.get("line_voltage") or {}).get("reference_kW") if isinstance(veh.get("line_voltage"), dict) else None
+        bare = {**project, "vehicle": {**veh, "line_voltage": {"reference_kW": lv_hand}}}   # even with a wrong curve
+        cap = capability(bare, str((veh.get("load_cases") or ["AW0"])[0]), None)
+        P_ref = cap.P_ref
+        v = np.linspace(0.05, max(cap.v_max, 1.0), 1500)
+        P_brake = float(np.max(cap.electric_brake(v, healthy=True) * v))           # peak electric brake at the wheel
+        P_chop = min(cap.P_chopper, P_brake * cap.eta_brake)
+        out.update(P_calc_kW=round(cap.P_ref_calc() / 1e3, 1), n_motors=len(cap.drives_all), U_pantograph=cap.U_line,
+                   brake_pct=round(100 * P_brake / P_ref) if P_ref else 100,
+                   chopper_pct=round(100 * P_chop / P_ref) if P_ref else 100)
+        U_pant = cap.U_line
+    except (ValueError, KeyError, TypeError) as exc:
+        out.update(P_calc_kW=None, n_motors=0)
+        out["errors"].append(str(exc))
+    out["U"] = lv.thresholds(veh, U_pant)
+    out["typical"] = lv.typical(out["U"], out.get("brake_pct") or 100, out.get("chopper_pct") or 100)
+    for k in lv.CURVES:
+        try:
+            lv.curve(veh, k)
+        except ValueError as exc:
+            out["errors"].append(str(exc))
+    return out
+
+
 def vehicle_info(project: dict, load: str | None = None, mode: str | None = None) -> dict:
     """Layout drawing data, masses, motors, failure choices and any architecture error."""
     veh = project["vehicle"]
@@ -323,9 +356,17 @@ def perf_stopping(project: dict, cfg: dict | None = None) -> dict:
     return out
 
 
-def perf_static(project: dict) -> dict:
+def perf_static(project: dict, matrix: bool = False) -> dict:
     from ..core import progress
     reqs = project["performance"].get("requirements") or []
+    if matrix:                                           # REQ-PERF-105: every requirement at every voltage
+        from ..performance.static import evaluate_matrix, matrix_voltages
+        Us = matrix_voltages(project)
+        mx = evaluate_matrix(project, reqs, Us)
+        for m in mx:
+            for c in m["cells"]:
+                c["value"] = _num(c.get("value"), 3)
+        return {"matrix": mx, "voltages": Us, **({"cancelled": True} if progress.cancelled() else {})}
     res = []
     for i, r in enumerate(reqs):                         # REQ-GEN-049: progress, cancel keeps the ones evaluated
         if progress.cancelled():
@@ -706,15 +747,25 @@ def perf_export(project: dict) -> bytes:
     book = xlsx.Book("Performance results", project, branding.load_theme()[0])
     st = perf_static(project)
     note = {q.get("id"): str(q.get("notes") or "").strip() for q in project["performance"]["requirements"]}   # REQ-PERF-070
-    book.table("Static requirements", ["Id", "Requirement", "Type", "Mode", "Power source", "Value", "Unit", "Criterion",
-                                       "Limit", "Margin (%)", "Result", "Notes"],
+    qby = {q.get("id"): q for q in project["performance"]["requirements"]}
+    book.table("Static requirements", ["Id", "Requirement", "Type", "Mode", "Power source", "Line voltage (V)", "Value", "Unit",
+                                       "Criterion", "Limit", "Margin (%)", "Result", "Notes"],
                [[r["id"], r["name"], REQUIREMENT_TYPES.get(r["type"], {}).get("label", r["type"]),
-                 next((q.get("mode") for q in project["performance"]["requirements"] if q.get("id") == r["id"]), ""),
-                 r.get("power_source_label", ""), r.get("value"), r.get("unit"), r.get("op"), r["limit"], r.get("margin_pct"),
+                 (qby.get(r["id"]) or {}).get("mode", ""),
+                 r.get("power_source_label", ""), (qby.get(r["id"]) or {}).get("line_voltage_V") or "nominal", r.get("value"), r.get("unit"), r.get("op"), r["limit"], r.get("margin_pct"),
                  r.get("error") or ("Pass" if r.get("pass") else "Fail"), note.get(r["id"], "")] for r in st["results"]],
                description="Static requirements of the vehicle (acceleration, braking, gradient start…) with their result "
                            "and the power source condition of each one (REQ-PERF-066).",
-               kind="summary", widths={2: 44, 3: 34, 4: 22, 12: 50}, status_col=11)
+               kind="summary", widths={2: 44, 3: 34, 4: 22, 13: 50}, status_col=12)
+    if (project.get("vehicle") or {}).get("line_voltage", {}).get("curves") and project["performance"]["requirements"]:
+        from ..performance.static import evaluate_matrix, matrix_voltages       # REQ-PERF-105: at every voltage
+        Us = matrix_voltages(project)
+        mx = evaluate_matrix(project, project["performance"]["requirements"], Us)
+        book.table("Requirements by voltage", ["Id", "Requirement", "Criterion"] + [f"{u:g} V" for u in Us],
+                   [[m["id"], m["name"], f"{'≥' if REQUIREMENT_TYPES.get(m['type'], {}).get('op') == '>=' else '≤'} {m['limit']}"]
+                    + [(_num(c["value"], 3) if not c.get("error") else "Error") for c in m["cells"]] for m in mx],
+                   description="Every static requirement evaluated at each line voltage of the vehicle (REQ-PERF-105).",
+                   kind="summary", widths={2: 44})
     res = _all_cases(project)
     if res:
         book.table("Simulation cases", [lab for _, lab in batch.SUMMARY_COLUMNS],

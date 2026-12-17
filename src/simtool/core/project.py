@@ -20,7 +20,7 @@ import copy
 
 from .. import __version__
 
-FORMAT_VERSION = 13
+FORMAT_VERSION = 14
 #: identifier of a project file (REQ-GEN-044), the first key of the file
 PROJECT_FORMAT = "simtool-project"
 SECTIONS = ("project", "vehicle", "architecture", "performance", "thermal", "harmonics", "emc", "auxiliaries", "battery",
@@ -386,8 +386,33 @@ def _migrate_12(d: dict, notes: list) -> dict:
     return out
 
 
+def _migrate_13(d: dict, notes: list) -> dict:
+    """Format 13 → 14: the table «Traction against line voltage» (REQ-VEH-100, [[U, power factor, effort factor]])
+    becomes the traction curve of the line voltage diagram (REQ-VEH-101, [[U, %, effort factor]]); same results."""
+    out = copy.deepcopy(d)
+    veh = out.get("vehicle")
+    lv = veh.get("line_voltage") if isinstance(veh, dict) else None
+    if isinstance(lv, dict) and "points" in lv:
+        pts = lv.pop("points") or []
+        tr = []
+        for p in pts:
+            if isinstance(p, (list, tuple)) and len(p) >= 2:
+                try:
+                    q = [p[0], round(float(p[1]) * 100, 6)]
+                except (TypeError, ValueError):
+                    q = [p[0], p[1]]
+                if len(p) > 2 and p[2] not in (None, ""):
+                    q.append(p[2])
+                tr.append(q)
+        lv.setdefault("curves", {})["traction"] = tr
+        if tr:
+            notes.append("The table «Traction against line voltage» is now the traction curve of Vehicle → Line voltage "
+                         "(power factor shown in % of the peak traction power); the results do not change.")
+    return out
+
+
 MIGRATIONS = {1: _migrate_1, 2: _migrate_2, 3: _migrate_3, 4: _migrate_4, 5: _migrate_5, 6: _migrate_6, 7: _migrate_7,
-              8: _migrate_8, 9: _migrate_9, 10: _migrate_10, 11: _migrate_11, 12: _migrate_12}
+              8: _migrate_8, 9: _migrate_9, 10: _migrate_10, 11: _migrate_11, 12: _migrate_12, 13: _migrate_13}
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:

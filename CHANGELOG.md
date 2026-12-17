@@ -9,6 +9,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - The first version is numbered **0.0.0** (was 0.1.0 during development).
 
 ### Added
+- **Line voltage diagram** (REQ-VEH-101, REQ-PERF-104, REQ-PERF-105): new tab Vehicle → Line voltage with the EN 50163
+  thresholds (Umin2…Umax2), the reference (peak traction power at the wheel, calculated or by hand) and four curves in %
+  against the line voltage: traction, electric brake to the line, brake chopper and auxiliaries; live diagram with hover,
+  checks, typical diagram and paste from Excel. Simulation cases follow it at their line voltages (what the line cannot
+  take goes to the chopper, then to the friction brake; the case form shows the %; Case analysis shows where the braking
+  energy went). Static requirements have a line voltage each and a view «At every voltage» (also a sheet of the Excel).
+  The table «Traction against line voltage» becomes the traction curve (project format 14).
 - **Each local build kept as a version** (REQ-GEN-090): `build_windows.bat` also makes `dist\simtool-<version>\` (source code of the
   commit, program folder, setup and VERSION.txt) and its `.zip`, ready to be
   moved by hand to the version-control folder.

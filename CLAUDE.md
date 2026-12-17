@@ -64,6 +64,10 @@ planning each version), `docs/PLATFORM.md`
   load case and power source condition, REQ-PERF-065/066), `genset.py` (diesel gensets: notch table, power at the DC
   link, fuel, REQ-VEH-055…058). `quickbuild.py` (typical architecture drawn from the layout, REQ-VEH-063), `reorder.py` (order of the cars: move or reverse, every reference rewritten, REQ-VEH-099; the first row is drawn on the right in every drawing: `trainSvg`, `trainThumb`, `buildTrain` mirrored, `arrange`, `colX` of Auxiliaries), `modes.py` (what
   remains in each mode and typical single-failure modes, REQ-VEH-068/069).
+- Line voltage diagram (REQ-VEH-101, REQ-PERF-104/105): `vehicle/linevoltage.py` (`curve`, `at` = step and end rules,
+  `thresholds`/`SYSTEMS` of EN 50163, `typical`), `Capability.P_ref`, `brake_line_max`, `chopper_max`, `aux_factor`,
+  `U_eval` (static checks); `run.aux_power`/`regen_sink`; `static.evaluate_matrix`; UI `js/m_linevoltage.js` (page,
+  `lvAt`, `lvBadges` used by the case form and the static requirements).
 - `src/simtool/performance/`: static requirements, track Excel (one sheet per route), `run.py` (simulation of one
   case by sections), `batch.py` (all cases, PDF and summary).
   Stopping distances (REQ-PERF-076/077): `static.stopping`/`stopping_table`. Energy-efficient driving (REQ-PERF-078):

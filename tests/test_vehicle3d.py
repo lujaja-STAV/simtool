@@ -86,7 +86,7 @@ def test_format_12_project_opens_without_type_and_with_company_colours():
     old = yaml.safe_load((DATA / "project_format12.yaml").read_text(encoding="utf-8"))
     assert old["format_version"] == 12 and "type" not in old["vehicle"]
     new, _notes = migrate(old)
-    assert new["format_version"] == FORMAT_VERSION == 13
+    assert new["format_version"] == FORMAT_VERSION
     assert new["vehicle"]["type"] is None and new["vehicle"]["livery"] == {}
     assert new["vehicle"]["layout"] == old["vehicle"]["layout"]
     opened = api.open_project((DATA / "project_format12.yaml").read_text(encoding="utf-8"))["project"]

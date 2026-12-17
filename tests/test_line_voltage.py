@@ -157,3 +157,104 @@ def test_simulation_slower_with_reduced_power(simple):
     # at the nominal voltage the table changes nothing
     t_nom = simulate(capability(power_project(simple, TABLE), "AW0"), flat(1200, 80), {**FAST, "U_traction_V": 750})
     assert t_nom["summary"]["time_running_s"] == pytest.approx(t_none, rel=1e-6)
+
+
+# ------------------------------------------------------------------ f) line voltage diagram (REQ-VEH-101, PERF-104/105)
+def diagram_project(simple, **curves_):
+    p = power_project(simple)
+    p["vehicle"]["line_voltage"] = {"system": "DC 750 V", "U": {}, "curves": curves_}
+    return p
+
+
+def test_curve_validation_and_steps():
+    veh = {"line_voltage": {"curves": {"traction": [[750, 100], [500, 0], [500, 25], [1000, 100], [1000, 0], ["", ""]]}}}
+    pts = lv.curve(veh, "traction")
+    assert [p[0] for p in pts] == [500, 500, 750, 1000, 1000]
+    assert lv.at(pts, 500) == 25 and lv.at(pts, 1000) == 100            # at a step the higher value applies
+    assert lv.at(pts, 625) == pytest.approx(62.5)
+    assert lv.at(pts, 400) == 0 and lv.at(pts, 1100) == 0                # outside: the nearest end
+    assert lv.at([], 600) is None and lv.at(pts, None) is None
+    for c, msg in (([[600, 500]], "between 0 and 400"), ([[0, 10]], "above 0 V"), ([["a", 1]], "numbers"),
+                   ([[600]], "voltage and the %"), ([[600, 1], [600, 2], [600, 3]], "more than two")):
+        with pytest.raises(ValueError, match=msg):
+            lv.curve({"line_voltage": {"curves": {"brake": c}}}, "brake")
+    # the traction curve gives the factors of REQ-VEH-100
+    assert lv.points(veh)[1] == [500, 0.25, 1.0]
+
+
+def test_thresholds_and_typical():
+    assert lv.thresholds({"line_voltage": {"system": "DC 1500 V"}}) == \
+        {"Umin2": 1000, "Umin1": 1000, "Un": 1500, "Umax1": 1800, "Umax2": 1950}
+    assert lv.thresholds({}, 600)["Umax2"] == 800                       # nearest system to the pantograph voltage
+    assert lv.thresholds({"line_voltage": {"U": {"Umax1": 880}}}, 750)["Umax1"] == 880
+    t = lv.typical(lv.thresholds({}, 750))
+    assert lv.at(t["traction"], 750) == 100 and lv.at(t["traction"], 500) == 25 and lv.at(t["traction"], 1001) == 0
+    assert lv.at(t["brake"], 950) == 0 and lv.at(t["chopper"], 950) == 100 and lv.at(t["aux"], 499) == 0
+
+
+def test_migration_13_to_14_keeps_the_table():
+    from pathlib import Path
+
+    import yaml
+
+    from simtool.core.project import FORMAT_VERSION, migrate
+    old = yaml.safe_load((Path(__file__).parent / "data" / "project_format13.yaml").read_text(encoding="utf-8"))
+    new, notes = migrate(old)
+    assert new["format_version"] == FORMAT_VERSION >= 14
+    assert "points" not in new["vehicle"]["line_voltage"]
+    assert new["vehicle"]["line_voltage"]["curves"]["traction"] == [[600, 50.0, 0.9], [750, 100.0, 1.0]]
+    assert lv.points(new["vehicle"]) == [[600, 0.5, 0.9], [750, 1.0, 1.0]] and notes
+
+
+def test_capability_reference_and_limits(simple):
+    p = diagram_project(simple, brake=[[700, 50], [800, 100]], chopper=[[700, 0], [800, 40]], aux=[[600, 50], [700, 100]])
+    cap = capability(p, "AW0")
+    assert cap.P_ref == pytest.approx(500e3, rel=1e-3)                   # two motors of 250 kW
+    assert cap.brake_line_max(750) == pytest.approx(0.75 * 500e3 * cap.eta_brake, rel=1e-3)
+    assert cap.chopper_max(750) == pytest.approx(0.2 * 500e3, rel=1e-3)
+    assert cap.aux_factor(650) == pytest.approx(0.75) and cap.aux_factor(None) == 1.0
+    p["vehicle"]["line_voltage"]["reference_kW"] = 1000
+    assert capability(p, "AW0").P_ref == 1e6
+    base = capability(power_project(simple), "AW0")
+    assert base.brake_line_max(750) == float("inf") and base.chopper_max(750) == base.P_chopper
+
+
+def test_simulation_brake_goes_to_the_chopper_when_the_line_cannot_take_it(simple):
+    case = {**FAST, "U_regen_V": 900, "braking": "regenerative", "regen_fraction": 1.0}
+    free = simulate(capability(power_project(simple), "AW0"), flat(1500, 80), case)["summary"]
+    p = diagram_project(simple, brake=[[800, 100], [900, 10]])
+    cut = simulate(capability(p, "AW0"), flat(1500, 80), case)["summary"]
+    assert cut["E_regenerated_kWh"] < 0.5 * free["E_regenerated_kWh"]
+    assert cut["E_rheostatic_kWh"] > free["E_rheostatic_kWh"] + 0.1
+
+
+def test_simulation_auxiliaries_follow_their_curve(simple):
+    case = {**FAST, "aux_P_kW": 50, "U_traction_V": 600}
+    full = simulate(capability(power_project(simple), "AW0"), flat(1200, 80), case)["summary"]
+    half = simulate(capability(diagram_project(simple, aux=[[600, 50], [750, 100]]), "AW0"), flat(1200, 80), case)["summary"]
+    assert half["E_aux_kWh"] == pytest.approx(0.5 * full["E_aux_kWh"], rel=1e-3)
+
+
+def test_static_requirement_at_a_line_voltage_and_matrix(simple):
+    from simtool.performance.static import evaluate, matrix_voltages
+    p = diagram_project(simple, traction=[[500, 25], [750, 100]], brake=[[500, 10], [750, 100]], chopper=[[500, 0]])
+    acc = {"id": "A", "type": "acc_at_speed", "limit": 0.1, "load": "AW0", "mode": "normal", "v_kmh": 60}
+    nom, low = evaluate(p, acc), evaluate(p, {**acc, "line_voltage_V": 500})
+    assert low["value"] == pytest.approx(0.25 * nom["value"], rel=1e-3)
+    br = {"id": "B", "type": "brake_decel", "limit": 0.1, "load": "AW0", "mode": "normal", "v_kmh": 60}
+    assert evaluate(p, {**br, "line_voltage_V": 500})["value"] < evaluate(p, br)["value"]
+    assert "line voltage" in evaluate(p, {**acc, "line_voltage_V": "x"})["error"]
+    p["performance"]["static_voltages"] = "600, 650"
+    assert matrix_voltages(p) == [500, 600, 650, 750, 900, 1000]
+    p["performance"]["requirements"] = [acc]
+    r = api.perf_static(p, matrix=True)
+    assert r["voltages"] == [500, 600, 650, 750, 900, 1000]
+    cells = r["matrix"][0]["cells"]
+    assert cells[0]["value"] == pytest.approx(low["value"], abs=1e-3) and cells[3]["value"] == pytest.approx(nom["value"], abs=1e-3)
+
+
+def test_vehicle_line_voltage_api(simple):
+    r = api.vehicle_line_voltage(diagram_project(simple, traction=[[600, 999]]))
+    assert r["P_calc_kW"] == pytest.approx(500, rel=1e-3) and r["U"]["Un"] == 750
+    assert "DC 750 V" in r["systems"] and r["typical"]["traction"]
+    assert any("between 0 and 400" in e for e in r["errors"])
