@@ -27,7 +27,7 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 
 ## History
 
-- Entries before 2026-11-30 use internal development build numbers (0.1–0.6); no version had been released. Everything done or planned so far belongs to the first release, 0.1.0; numbered versions start after it.
+- Entries before 2026-11-30 use internal development build numbers (0.1–0.6); no version had been released. Everything done or planned so far belongs to the first release, 0.0.0; numbered versions start after it.
 - 2026-11-12: split out of `docs/REQUIREMENTS.md`.
 - 2026-11-12: status updated after version 0.3.0.
 - 2026-11-12: top-to-bottom architecture diagram with car columns, auto-arrange and component icons (ARCH-014…017).
@@ -38,4 +38,4 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 - 2026-11-16: bug: new projects drawn left to right instead of top to bottom (ARCH-020).
 - 2026-11-17: vehicle-definition requirements moved to the Vehicle file (REQ-ARCH-003…013 now point to REQ-VEH-001…011).
 - 2026-11-17: diagram editor requirements moved to the Vehicle file (REQ-ARCH-001, 002, 014…020 now point to REQ-VEH-013…021).
-- 2026-11-30: statuses: no version had been released yet (0.1–0.6 were development build numbers). Everything done so far and everything planned or open is in 0.1.0, the first release; numbered versions start after it.
+- 2026-11-30: statuses: no version had been released yet (0.1–0.6 were development build numbers). Everything done so far and everything planned or open is in 0.0.0, the first release; numbered versions start after it.

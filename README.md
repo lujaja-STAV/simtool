@@ -3,7 +3,7 @@
 Platform for electrical modelling of railway vehicles: one model of the vehicle and of the network, defined once,
 and analysis modules that work on it.
 
-**Version 0.1.0 (in development, not released yet).** One vehicle from the power architecture (layout, car letters, axle masses, motors, brakes,
+**Version 0.0.0 (in development, not released yet).** One vehicle from the power architecture (layout, car letters, axle masses, motors, brakes,
 modes, power cables), performance simulation of many cases in batch with interactive results and a full simulation
 report, **thermal validation of the traction motor** along every simulation, auxiliary balance per converter for
 every mode and case with its PDF report, harmonics with the project vehicle, EMC requirement sets, the Line Harmonics

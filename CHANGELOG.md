@@ -5,7 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ## [Unreleased]
 
+### Changed
+- The first version is numbered **0.0.0** (was 0.1.0 during development).
+
 ### Added
+- **Each local build kept as a version** (REQ-GEN-090): `build_windows.bat` also makes `dist\simtool-<version>\` (source code of the
+  commit, program folder, setup and VERSION.txt) and its `.zip`, and copies both to the version-control folder written in a
+  git-ignored `release_folder.txt` (or `SIMTOOL_RELEASE_DIR`); a version already there is never overwritten.
 - **Language of the interface and of the reports** (REQ-GEN-089): Settings → Language chooses the interface language
   (English by default, Español, Valencià) and, separately, the language of reports and plots (PDF, Excel, PowerPoint,
   plots in the application and saved pictures), or «Same as the interface». The interface changes at once, without
@@ -431,7 +437,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 ## Development before the first release
 
 Notes kept from development builds made before any version was released. The numbers were internal
-build numbers, not released versions; the first released version will be 0.1.0.
+build numbers, not released versions; the first released version is 0.0.0.
 
 ### Development build 0.5.0 (2026-11-23)
 
