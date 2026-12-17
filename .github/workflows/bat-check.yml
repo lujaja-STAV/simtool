@@ -1,0 +1,25 @@
+name: bat-check
+on: { push: { branches: ["ci/version-check"] } }
+jobs:
+  b:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: build twice
+        shell: cmd
+        run: |
+          set SIMTOOL_NO_LIBRARY=1
+          mkdir "C:\vc (server)"
+          echo "C:\vc (server)\"> release_folder.txt
+          call packaging\build_windows.bat --inner
+          echo RC=%ERRORLEVEL%
+          dir /s /b "C:\vc (server)" | findstr /v /i "_internal" 
+          type "C:\vc (server)\simtool-0.1.0\VERSION.txt"
+          dir "C:\vc (server)\simtool-0.1.0\source"
+          echo extra> scratch.txt
+          call packaging\build_windows.bat --inner
+          echo RC2=%ERRORLEVEL%
+          type dist\simtool-0.1.0\VERSION.txt
+          tar -tf dist\simtool-0.1.0.zip | findstr /v "_internal" | findstr /v "source/"

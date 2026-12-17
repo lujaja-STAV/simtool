@@ -33,3 +33,5 @@ desktop.ini
 packaging/splash.png
 # Output of packaging/build_windows.bat
 /build.log
+# Path of the company version-control folder used by packaging/build_windows.bat (REQ-GEN-090), never in Git
+/release_folder.txt
