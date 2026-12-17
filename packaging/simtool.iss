@@ -1,11 +1,11 @@
 ; Inno Setup 6 script of the Windows installer (REQ-GEN-077): packs dist\simtool (built by packaging\simtool.spec)
 ; into dist\simtool-<version>-setup.exe. Installs for the current user only, without administrator rights.
 ; Usage, from the root of the repository:
-;   ISCC.exe /DAppVersion=0.0.0 packaging\simtool.iss
+;   ISCC.exe /DAppVersion=0.0.1 packaging\simtool.iss
 ; packaging\build_windows.bat and the release workflow pass the version of src/simtool/__init__.py.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.0"
+  #define AppVersion "0.0.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\simtool"

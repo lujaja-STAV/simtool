@@ -23,13 +23,14 @@ The requirements of the author are in [`REQUIREMENTS.md`](REQUIREMENTS.md) and `
 
 ## Roadmap
 
-No version has been released yet. The first release, **0.0.0**, covers **Vehicle, Performance and Thermal**
+The first release, **0.0.0** (2026-12-17), covers **Vehicle, Performance and Thermal**
 (REQ-GEN-042); Auxiliaries, Battery, Schematics and Harmonics & EMC are inhibited in it (visible as «coming in later
 versions», usable only with «Show modules in development» in Settings) and their open requirements go to later
 versions.
 
 | Version | Contents |
 |---|---|
+| 0.0.1 | In progress. **Done:** model library picker grouped by supplier (REQ-VEH-102). |
 | 0.0.0 | First release. **Done:** vehicle from the power architecture (layout, car letters, axle masses, motors, brakes, auxiliary converters, modes, power cables); performance (static requirements, routes from Excel, batch of simulation cases, interactive results, PDF and Excel reports); thermal validation of the traction motor coupled with the simulations; auxiliary balance (single-line diagram, load table, modes × cases, Excel and PDF); harmonics and EMC (DC network, vehicles from the architecture, requirement sets, FFT of measurements, Line Harmonics Report, high-fidelity motor converters); Schematics (device and wire lists, network view, corrections, cable types, warnings, revisions, pins proposed, PDF report); Claude assistant (local MCP bridge, «Connect to Claude»); start screen, company theme, guidance inside the app, common PDF and Excel templates, save in the project's own file and autosave, several instances, Windows executable. **Still to do:** every requirement marked «Planned 0.0.0» in `requirements/` (among them: battery balance; transformer and AC networks; L(I) and L(f) of the filters; the summation rule of EN 50728; part of a route, per-case thermal settings, temperature limits, motor cycles, report revisions and full results export in Performance; the open Schematics items) |
 
 Not scheduled yet (requirements still to be defined or not written): thermal models of the converters, chopper,

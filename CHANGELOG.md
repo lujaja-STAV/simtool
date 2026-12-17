@@ -3,10 +3,7 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Changed
-- The first version is numbered **0.0.0** (was 0.1.0 during development).
+## [Unreleased] - 0.0.1 (in progress)
 
 ### Added
 - **Model library picker grouped by supplier** (REQ-VEH-102): in the traction battery and traction motor forms, «From
@@ -14,6 +11,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   supplier, natural order and the key figures of each model (battery: voltage, energy, peak C-rate or capacity; motor:
   pole pairs, traction voltage, pulse patterns). The supplier is the optional key `supplier` of the model file or the
   sub-folder of the library that holds it.
+
+## [0.0.0] - 2026-12-17
+
+### Changed
+- The first version is numbered **0.0.0** (was 0.1.0 during development).
+
+### Added
 - **Line voltage diagram** (REQ-VEH-101, REQ-PERF-104, REQ-PERF-105): new tab Vehicle → Line voltage with the EN 50163
   thresholds (Umin2…Umax2), the reference (peak traction power at the wheel, calculated or by hand) and four curves in %
   against the line voltage: traction, electric brake to the line, brake chopper and auxiliaries; live diagram with hover,
