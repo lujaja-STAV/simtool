@@ -126,26 +126,25 @@ def _file() -> Path:
     return settings_dir() / "language.json"
 
 
-_SEEN: dict = {"mtime": None, "value": None}
+_SEEN: dict = {"key": None, "value": None}   # file read last: (path, mtime, size) → its choice
 
 
 def choice() -> dict:
     """``{"ui": lang, "reports": lang or "same"}`` as kept on this computer (English when nothing was chosen)."""
     f = _file()
     try:
-        mt = f.stat().st_mtime_ns
+        st = f.stat()
     except OSError:
-        mt = None
-    if mt is None:
         return {"ui": DEFAULT, "reports": "same"}
-    if _SEEN["mtime"] != mt:
+    key = (str(f), st.st_mtime_ns, st.st_size)
+    if _SEEN["key"] != key:
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             d = {}
         ui = d.get("ui") if d.get("ui") in LANGS else DEFAULT
         rep = d.get("reports") if d.get("reports") in (*LANGS, "same") else "same"
-        _SEEN.update(mtime=mt, value={"ui": ui, "reports": rep})
+        _SEEN.update(key=key, value={"ui": ui, "reports": rep})
     return dict(_SEEN["value"])
 
 
@@ -158,7 +157,11 @@ def save(ui: str | None = None, reports: str | None = None) -> dict:
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(c), encoding="utf-8")
-    return choice()
+    # kept as written: on Windows two saves in the same tick of the clock leave the same time stamp, and the file
+    # would not be read again (REQ-GEN-089)
+    st = f.stat()
+    _SEEN.update(key=(str(f), st.st_mtime_ns, st.st_size), value=dict(c))
+    return dict(c)
 
 
 def ui_lang() -> str:

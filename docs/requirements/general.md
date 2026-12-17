@@ -198,6 +198,7 @@ Conventions: see [`../REQUIREMENTS.md`](../REQUIREMENTS.md).
 - 2026-12-16: REQ-GEN-088 (the local Windows build copies the company `branding\` folder into the portable folder and the installer), asked by the author; done.
 - 2026-12-16: REQ-GEN-089 (language of the interface and, separately, of the reports and plots: English by default, Español, Valencià; chosen in Settings → Language), asked by the author after an approved mock-up; REQ-GEN-007 narrowed to code and files.
 - 2026-12-16: REQ-GEN-089 done (catalogues `es`/`va` of about 5,900 texts; PDF, Excel, PowerPoint and plots in the language of the reports; templates read back by simtool stay in English).
+- 2026-12-17: REQ-GEN-089 fix: a new language choice saved in the same tick of the Windows clock as the previous one was ignored (the reports stayed in the old language); the saved choice now counts at once.
 - 2026-12-17: REQ-GEN-090 (each local build kept as a version: `dist\simtool-<version>\` with source code, program, setup and VERSION.txt, its .zip), asked by the author; done.
 - 2026-12-17: the first version is numbered 0.0.0 instead of 0.1.0 (author's choice); every «0.1.0» of the requirements now reads «0.0.0».
 - 2026-12-17: REQ-GEN-090: the build no longer copies the version to the version-control folder (`release_folder.txt`, `SIMTOOL_RELEASE_DIR` removed); the author moves it by hand.

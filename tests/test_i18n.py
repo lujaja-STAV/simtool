@@ -131,3 +131,23 @@ def test_dotted_texts_are_split_before_loose_templates():
     assert c("Line (regenerated) · 10.9 kWh") == "Línea (regenerada) · 10.9 kWh"
     assert c("Route 1 · Hybrid · 52.2 t") == "Route 1 · Híbrido · 52.2 t"
     assert c("Page 2 of 5") == "Página 2 de 5"
+
+
+def test_a_new_choice_is_seen_even_with_the_same_time_stamp(user_dir, monkeypatch):
+    """Windows keeps the time stamp of a file written twice in the same tick: the second choice must still count."""
+    import os
+    from pathlib import Path
+    write = Path.write_text
+
+    def same_tick(self, *a, **k):                        # the clock does not move between two saves
+        stamp = self.stat().st_mtime_ns if self.exists() else None
+        n = write(self, *a, **k)
+        if stamp is not None:
+            os.utime(self, ns=(stamp, stamp))
+        return n
+
+    i18n.save(ui="es", reports="va")
+    assert tr("Speed") == "Velocitat"
+    monkeypatch.setattr(Path, "write_text", same_tick)
+    i18n.save(reports="en")
+    assert tr("Speed") == "Speed"
