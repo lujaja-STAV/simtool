@@ -157,7 +157,7 @@ Optional, default 0 (REQ-THERM-033/034): `X_CU1_1 X_CU1_2 X_CU2_1 X_CU2_2 X_FE_1
 `ZP RS_150 RR_150 TC_CU LH LSIG_R PSIH_REF PSIH_WP IM_LIN IM_SAT MEXP_IM F_REF P_FEC P_FEE MEXP_FE ALPHA_FE
 P_FRIC0 N_REF MEXP_FR P_ADD PSI_MIN_PU I_WP U_TRAC F_ASYNC`, optional `U_BRAKE` (REQ-THERM-031), and the harmonic curves: one frequency grid and, per
 pulse pattern, a traction and a braking curve (W). Per simulation: pulse pattern and u_brake.
-The model file may give, next to `name`, an optional top-level `supplier` (text) that groups the library (REQ-VEH-102).
+The model file may give, next to its name, an optional top-level key «supplier» (text) that groups the library (REQ-VEH-102).
 
 
 ### A.7 Network defined in the model file (optional section `topology`, REQ-THERM-051/052)

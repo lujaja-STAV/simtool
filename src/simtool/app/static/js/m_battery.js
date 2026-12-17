@@ -25,9 +25,6 @@ const BAT_HELP = {
 
 function batModel(n) { return (n.params || {}).model || null; }
 
-/* REQ-VEH-061: a library list shows the model loaded in the component (the first entry of that name), «—» otherwise. */
-function libChosen(lib, i, name) { return !!name && !lib[i].error && lib.findIndex((x) => !x.error && x.name === name) === i; }
-
 function batField(t, n, key) {
   const p = t.params.find((x) => x.key === key);
   const v = n.params[key] ?? "";
@@ -36,17 +33,19 @@ function batField(t, n, key) {
     <input type="text" data-arch-param="${key}" value="${esc(v)}" ${["G_cool_W_per_K_cell", "C_coolant_kJ_per_K", "T_cell_max_C"].includes(key) ? 'placeholder="from the model"' : key === "T_coolant_max_C" ? 'placeholder="no limit"' : ""}></label>`;
 }
 
+/* Supplier of the model of a component (REQ-VEH-102): its key, else that of the library entry of the same name. */
+function batSupplier(m, lib) { return m.supplier || ((lib[lpChosen(lib, m.name)] || {}).supplier) || ""; }
+
 function batFormHtml(n, t) {
   const m = batModel(n), P = n.params, lib = (S.cache["bat.library"] || {}).data || [];
   const states = m ? ["BOL", ...Object.keys(m.states || {})] : ["BOL"];
   const modelBox = `<fieldset><legend>Model ${helpBtn("The model file (.simbat: cell or pack, format simtool-battery-1; .yaml files of earlier versions are accepted) is copied into this component, so the project opens on any computer without the file. It is checked completely before anything changes; a file with any problem changes nothing.")}</legend>
-    ${m ? `<div class="kv-list"><div class="kv"><span>Name</span><b>${esc(m.name)}</b></div><div class="kv"><span>Kind</span><b>${esc(m.kind)}</b></div>
+    ${m ? `<div class="kv-list"><div class="kv"><span>Name</span><b data-notr>${esc(m.name)}</b></div>${batSupplier(m, lib) ? `<div class="kv"><span>Supplier</span><b data-notr>${esc(batSupplier(m, lib))}</b></div>` : ""}<div class="kv"><span>Kind</span><b>${esc(m.kind)}</b></div>
         <div class="kv"><span>Ageing states</span><b>${esc(states.join(", "))}</b></div><div id="batSize"></div></div>`
       : '<p class="hint bad">No model loaded: the Performance cases will report it.</p>'}
     <div class="row"><button type="button" class="btn small primary" data-bat="load">Load .simbat model</button>
       ${m ? '<button type="button" class="btn small" data-bat="export">Export…</button><button type="button" class="btn small danger" data-bat="remove">Remove</button>' : ""}</div>
-    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-bat="lib"><option value="">—</option>${lib.map((x, i) =>
-      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && m.name) ? "selected" : ""}>${esc(x.name)}${x.kind ? ` (${esc(x.kind)})` : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}</fieldset>`;
+    ${lib.length ? libPickHtml("battery", lib, m && m.name) : ""}</fieldset>`;   /* REQ-VEH-102 */
   const fields = (sec) => t.params.filter((p) => p.section === sec).map((p) => p.key).filter((k) => {
     if (sec === "Battery") return !["ns", "np", "state"].includes(k) || (m && m.kind === "cell" && k !== "state");
     if (sec === "Cooling") return k === "cooling" || (BAT_COOLING_FIELDS[P.cooling || "none"] || []).includes(k);
@@ -111,12 +110,10 @@ function batBind(box, n, t, d, types) {
   if (ex) ex.onclick = async () => { const b = await busy("Writing the model…", () => api("/api/battery/export", { model: batModel(n) })); if (b) download(b, ftName((batModel(n).name || "battery").replace(/[^A-Za-z0-9_.-]+/g, "_"), "battery")); };
   const rm = box.querySelector('[data-bat="remove"]');
   if (rm) rm.onclick = () => { if (!confirm(`Remove the model from ${n.name}? The library of this computer keeps it.`)) return; n.params.model = null; n.params.state = "BOL"; done("Model removed"); };
-  const sel = box.querySelector('select[data-bat="lib"]');
-  if (sel) sel.onchange = async () => {
-    if (!sel.value) return;
-    const r = await busy("Reading the model…", () => api("/api/battery/library_get", { name: sel.value, params: n.params }));
+  libPickBind(box, "battery", (S.cache["bat.library"] || {}).data || [], (batModel(n) || {}).name, async (name) => {   // REQ-VEH-102
+    const r = await busy("Reading the model…", () => api("/api/battery/library_get", { name, params: n.params }));
     if (r) take(r);
-  };
+  });
   batRefresh(n, d, types);
 }
 

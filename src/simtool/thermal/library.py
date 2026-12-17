@@ -60,25 +60,30 @@ def to_yaml(model: dict, only: list[str] | None = None) -> str:
     """The file of a model. ``only``: the network keys to write (those the original file gave: nothing is invented)."""
     m = {**model["motor"], "harmonic": model["harmonic"]}
     net = model["network"] if only is None else {k: v for k, v in model["network"].items() if k in only}
-    doc = {"format": modelfile.FORMAT, "name": model["name"], "network": net, "motor": m}
+    doc = {"format": modelfile.FORMAT, "name": model["name"]}
+    if model.get("supplier"):                          # REQ-VEH-102
+        doc["supplier"] = model["supplier"]
+    doc["network"] = net
     if model.get("topology"):                          # REQ-THERM-051: the network of the motor (A.7)
-        doc = {"format": doc["format"], "name": doc["name"], "network": net, "topology": model["topology"], "motor": m}
+        doc["topology"] = model["topology"]
+    doc["motor"] = m
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
 
 
 def _entries() -> list[dict]:
     """Every model file: those of the user folder, then the built-in ones (REQ-VEH-047) whose name is not taken."""
     out, names = [], set()
-    own = files_in(lib_dir(), "motor")                 # .simmot and the .yaml of earlier versions (REQ-GEN-044)
+    own = files_in(lib_dir(), "motor", recursive=True)  # .simmot and the .yaml of earlier versions (REQ-GEN-044);
+    #                                                     sub-folders give the supplier (REQ-VEH-102)
     for builtin_, files in ((False, own), (True, builtin.files(FAMILY))):
         for f in files:
             try:
                 m = modelfile.parse(f.read_bytes(), f.name)
                 given = m.pop("network_given")
-                e = {"file": f, "builtin": builtin_, "name": m["name"], "model": m,
+                e = {"file": f, "builtin": builtin_, "name": m["name"], "model": m, "supplier": supplier(m, f),
                      "defaulted": [k for k, v in dflt.NETWORK.items() if k not in given and v != 0.0]}
             except (OSError, ValueError) as exc:
-                e = {"file": f, "builtin": builtin_, "name": f.stem, "error": str(exc)}
+                e = {"file": f, "builtin": builtin_, "name": f.stem, "error": str(exc), "supplier": supplier({}, f)}
             if builtin_ and "error" not in e and e["name"] in names:
                 continue
             names.add(e["name"])
@@ -109,10 +114,24 @@ def save(model: dict, replace: bool = False, network_given: list[str] | None = N
     return target
 
 
+def supplier(m: dict, f: Path) -> str:
+    """REQ-VEH-102: the key ``supplier`` of the file, else the first sub-folder of the library that holds it."""
+    return (m.get("supplier") or "").strip() or builtin.folder_supplier(f, lib_dir(), builtin.family_dir(FAMILY))
+
+
+def figures(m: dict) -> dict:
+    """Key figures of a model for the library picker (REQ-VEH-102): pole pairs, traction voltage, pulse patterns."""
+    mot = m["motor"]
+    return {"ZP": mot.get("ZP"), "U_TRAC_V": mot.get("U_TRAC"), "patterns": len(m["harmonic"])}
+
+
 def models() -> list[dict]:
-    """The models of the library: name, file, pulse patterns, built-in or not, or the error that stops reading one."""
-    return [({"name": e["name"], "file": e["file"].name, "builtin": e["builtin"], "error": e["error"]} if "error" in e else
-             {"name": e["name"], "file": e["file"].name, "builtin": e["builtin"], "patterns": list(e["model"]["harmonic"])})
+    """The models of the library: name, file, supplier, pulse patterns and key figures, built-in or not, or the error
+    that stops reading one."""
+    return [({"name": e["name"], "file": e["file"].name, "builtin": e["builtin"], "supplier": e["supplier"], "error": e["error"]}
+             if "error" in e else
+             {"name": e["name"], "file": e["file"].name, "builtin": e["builtin"], "supplier": e["supplier"],
+              "patterns": list(e["model"]["harmonic"]), "figures": figures(e["model"])})
             for e in _entries()]
 
 
@@ -145,6 +164,8 @@ def loss_data(model: dict) -> dict:
     """What is stored in the motor component when the model is given to it."""
     out = {"motor": copy.deepcopy(model["motor"]), "harmonic": copy.deepcopy(model["harmonic"]),
            "network": copy.deepcopy(model["network"]), "source": model["name"], "model": model["name"]}
+    if model.get("supplier"):
+        out["supplier"] = model["supplier"]
     if model.get("topology"):
         out["topology"] = copy.deepcopy(model["topology"])
     return out
@@ -154,6 +175,8 @@ def from_component(data: dict, network: dict, name: str) -> dict:
     """A model from the data of a motor component (to export it and give it to colleagues)."""
     out = {"name": data.get("model") or name, "network": network, "motor": copy.deepcopy(data["motor"]),
            "harmonic": copy.deepcopy(data["harmonic"])}
+    if data.get("supplier"):
+        out["supplier"] = data["supplier"]
     if data.get("topology"):
         out["topology"] = copy.deepcopy(data["topology"])
     return out

@@ -44,3 +44,17 @@ def files(family: str) -> list[Path]:
     if not d:
         return []
     return files_in(d, kind, recursive=True) if kind else sorted(d.rglob("*.yaml"))
+
+
+def folder_supplier(f: Path, *roots: Path | None) -> str:
+    """REQ-VEH-102: the supplier of a model file from its place in a library: the first sub-folder, under the first
+    root that holds the file, of the folders it is in («» when the file is straight in the root)."""
+    for r in roots:
+        if r is None:
+            continue
+        try:
+            parts = Path(f).resolve().relative_to(Path(r).resolve()).parts
+        except ValueError:
+            continue
+        return parts[0] if len(parts) > 1 else ""
+    return ""

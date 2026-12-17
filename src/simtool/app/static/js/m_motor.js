@@ -4,17 +4,19 @@
 
 function motData(n) { const d = (n.params || {}).loss_data; return d && d.motor ? d : null; }
 
+/* Supplier of the model of a component (REQ-VEH-102): its key, else that of the library entry of the same name. */
+function motSupplier(m, lib) { return m.supplier || ((lib[lpChosen(lib, m.model || m.source)] || {}).supplier) || ""; }
+
 function motFormHtml(n) {
   const m = motData(n), lib = (S.cache["mot.library"] || {}).data || [];
   return `<fieldset><legend>Model ${helpBtn("The motor model file (thermal network, motor data and harmonic loss curves; the format of Thermal → Appendix A) is copied into this component, so the project opens on any computer without the file. It is checked completely before anything changes; a file with any problem changes nothing. Models stay in the library of this computer and the built-in one of the application.")}</legend>
-    ${m ? `<div class="kv-list"><div class="kv"><span>Name</span><b>${esc(m.model || m.source || "(no name)")}</b></div>
+    ${m ? `<div class="kv-list"><div class="kv"><span>Name</span><b data-notr>${esc(m.model || m.source || "(no name)")}</b></div>${motSupplier(m, lib) ? `<div class="kv"><span>Supplier</span><b data-notr>${esc(motSupplier(m, lib))}</b></div>` : ""}
         <div class="kv"><span>Pulse patterns</span><b>${esc(Object.keys(m.harmonic || {}).join(", ") || "—")}</b></div>
         <div class="kv"><span>Pole pairs</span><b>${esc(String((m.motor || {}).ZP ?? "—"))}</b></div></div>`
       : '<p class="hint bad">No model loaded: the thermal validation uses the generic data until one is loaded.</p>'}
     <div class="row"><button type="button" class="btn small primary" data-mot="load">Load .simmot model</button>
       ${m ? '<button type="button" class="btn small" data-mot="export">Export…</button><button type="button" class="btn small danger" data-mot="remove">Remove</button>' : ""}</div>
-    ${lib.length ? `<label class="field"><span>From the library of this computer</span><select data-mot="lib"><option value="">—</option>${lib.map((x, i) =>
-      `<option value="${esc(x.name)}" ${x.error ? "disabled" : ""} ${libChosen(lib, i, m && (m.model || m.source)) ? "selected" : ""}>${esc(x.name)}${x.builtin ? " · built-in" : ""}${x.error ? " — unreadable" : ""}</option>`).join("")}</select></label>` : ""}
+    ${lib.length ? libPickHtml("motor", lib, m && (m.model || m.source)) : ""}
     <div id="motCheck"></div></fieldset>`;
 }
 
@@ -111,12 +113,11 @@ function motBind(box, n, t, d, types) {
     n.params.loss_data = {}; n.params.thermal_network = {};
     done("Model removed");
   };
-  const sel = box.querySelector('select[data-mot="lib"]');
-  if (sel) sel.onchange = async () => {
-    if (!sel.value) return;
-    const r = await busy("Reading the model…", () => api("/api/thermal/library_get", { name: sel.value }));
+  const md = motData(n) || {};
+  libPickBind(box, "motor", (S.cache["mot.library"] || {}).data || [], md.model || md.source, async (name) => {   // REQ-VEH-102
+    const r = await busy("Reading the model…", () => api("/api/thermal/library_get", { name }));
     if (r) take(r);
-  };
+  });
   motRefresh(n);
 }
 

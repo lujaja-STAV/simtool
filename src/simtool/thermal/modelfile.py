@@ -24,7 +24,7 @@ from ..core import strictyaml
 from . import defaults as dflt
 from . import topology as topo_mod
 
-_TOP = ("format", "name", "network", "topology", "motor")
+_TOP = ("format", "name", "supplier", "network", "topology", "motor")
 FORMAT = "simtool-motor-1"
 _FRACTIONS = ("PHI", "KB", "K_HR", "K_FT", "K_FI", "K_RX")          # shares: 0…1
 _POSITIVE_MOTOR = ("ZP", "RS_150", "RR_150", "LH", "LSIG_R", "PSIH_REF", "PSIH_WP", "F_REF", "N_REF", "I_WP", "U_TRAC")
@@ -81,6 +81,9 @@ def check(d, filename: str = "model.yaml") -> tuple[list[str], dict | None]:
     if name is not None and (not isinstance(name, (str, int, float)) or isinstance(name, bool) or not str(name).strip()):
         E.append(f"name = «{name}»: a text is expected")
         name = None
+    supplier = d.get("supplier")                       # optional, groups the library (REQ-VEH-102)
+    if supplier is not None and (not isinstance(supplier, str) or not supplier.strip()):
+        E.append(f"supplier = «{supplier}»: a text that is not empty is expected (or leave the key out)")
     if not isinstance(d.get("motor"), dict):
         E.append("motor: the section is missing (it holds the motor data A.6 and the harmonic curves)")
     net_in = d.get("network")
@@ -134,6 +137,8 @@ def check(d, filename: str = "model.yaml") -> tuple[list[str], dict | None]:
            "motor": motor, "harmonic": harmonic, "network_given": given}
     if topology is not None:
         out["topology"] = copy.deepcopy(topology)
+    if supplier is not None:
+        out["supplier"] = supplier.strip()
     return [], out
 
 

@@ -37,12 +37,40 @@ FAMILY = "battery_models"
 
 def _files(with_builtin: bool = True) -> list[Path]:
     """The model files: those of the user folder, then the built-in ones of the executable (REQ-VEH-047)."""
-    own = files_in(lib_dir(), "battery")               # .simbat and the .yaml of earlier versions (REQ-GEN-044)
+    own = files_in(lib_dir(), "battery", recursive=True)   # .simbat and the .yaml of earlier versions (REQ-GEN-044);
+    #                                                        sub-folders give the supplier (REQ-VEH-102)
     return own + (builtin.files(FAMILY) if with_builtin else [])
 
 
 def _is_builtin(f: Path) -> bool:
-    return f.parent != lib_dir()
+    return not _under(f, lib_dir())
+
+
+def _under(f: Path, d: Path) -> bool:
+    try:
+        Path(f).resolve().relative_to(Path(d).resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def supplier(m: dict, f: Path) -> str:
+    """REQ-VEH-102: the key ``supplier`` of the file, else the first sub-folder of the library that holds it."""
+    return (m.get("supplier") or "").strip() or builtin.folder_supplier(f, lib_dir(), builtin.family_dir(FAMILY))
+
+
+def figures(m: dict) -> dict:
+    """Key figures of a model for the library picker (REQ-VEH-102): pack = nominal voltage, energy, 30 s peak C-rate;
+    cell = nominal voltage and capacity."""
+    c = m["cell"]
+    if m["kind"] == "pack":
+        p = m["pack"]
+        out = {"U_nom_V": p["ns"] * c["nominal_V"], "capacity_Ah": p["np"] * c["capacity_Ah"],
+               "E_kWh": p["ns"] * p["np"] * c["capacity_Ah"] * c["nominal_V"] / 1000.0}
+        if p.get("c_peak_30s"):
+            out["c_peak_30s"] = p["c_peak_30s"]
+        return out
+    return {"U_nom_V": c["nominal_V"], "capacity_Ah": c["capacity_Ah"]}
 
 
 def models() -> list[dict]:
@@ -55,9 +83,11 @@ def models() -> list[dict]:
             if b and m["name"] in names:                    # a model of the user with the same name wins
                 continue
             names.add(m["name"])
-            out.append({"name": m["name"], "file": f.name, "builtin": b, "kind": m["kind"], "states": states_of(m)})
+            out.append({"name": m["name"], "file": f.name, "builtin": b, "kind": m["kind"], "states": states_of(m),
+                        "supplier": supplier(m, f), "figures": figures(m)})
         except (OSError, ValueError) as exc:
-            out.append({"name": f.stem, "file": f.name, "builtin": b, "error": str(exc)})
+            out.append({"name": f.stem, "file": f.name, "builtin": b, "error": str(exc),
+                        "supplier": builtin.folder_supplier(f, lib_dir(), builtin.family_dir(FAMILY))})
     return out
 
 

@@ -746,7 +746,7 @@ function editClose() {
   hideHelp();
 }
 
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && EDIT.box && !$("helpPop")?.offsetParent) { ev.stopPropagation(); editClose(); } }, true);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && EDIT.box && !$("helpPop")?.offsetParent && !document.querySelector(".lp-panel")) { ev.stopPropagation(); editClose(); } }, true);
 
 /* ------------------------------------------------------------------ bound forms
    <input data-bind="veh|davis.A_kN">: the prefix picks the root object and the rest is the path. */

@@ -132,10 +132,12 @@ def check(m) -> list[str]:
         if k in m:
             E.append(f"{k}: not allowed in a cell file (it is entered in the application)")
     sec({k: v for k, v in m.items() if not (not pack and k in ("pack", "cooling"))}, "file",
-        {"format", "kind", "name", "cell", "states"} | ({"pack", "cooling"} if pack else set()),
+        {"format", "kind", "name", "supplier", "cell", "states"} | ({"pack", "cooling"} if pack else set()),
         ("name", "cell") + (("pack",) if pack else ()))
     if "name" in m and (not isinstance(m["name"], str) or not m["name"].strip()):
         E.append(f"name = «{m['name']}»: a text that is not empty is expected")
+    if "supplier" in m and (not isinstance(m["supplier"], str) or not m["supplier"].strip()):     # REQ-VEH-102
+        E.append(f"supplier = «{m['supplier']}»: a text that is not empty is expected (or leave the key out)")
     c = sec(m.get("cell", {}), "cell", _CELL_KEYS, _CELL_NEED if "cell" in m else ())
     for k in ("capacity_Ah", "nominal_V", "mass_kg"):
         if k in c:
