@@ -157,6 +157,7 @@ Optional, default 0 (REQ-THERM-033/034): `X_CU1_1 X_CU1_2 X_CU2_1 X_CU2_2 X_FE_1
 `ZP RS_150 RR_150 TC_CU LH LSIG_R PSIH_REF PSIH_WP IM_LIN IM_SAT MEXP_IM F_REF P_FEC P_FEE MEXP_FE ALPHA_FE
 P_FRIC0 N_REF MEXP_FR P_ADD PSI_MIN_PU I_WP U_TRAC F_ASYNC`, optional `U_BRAKE` (REQ-THERM-031), and the harmonic curves: one frequency grid and, per
 pulse pattern, a traction and a braking curve (W). Per simulation: pulse pattern and u_brake.
+The model file may give, next to `name`, an optional top-level `supplier` (text) that groups the library (REQ-VEH-102).
 
 
 ### A.7 Network defined in the model file (optional section `topology`, REQ-THERM-051/052)
@@ -237,3 +238,4 @@ initial temperature; every node is connected, through links, to AE (else the net
 - 2026-12-15: THERM-051 (thermal network defined in the motor model file, Appendix A.7) and THERM-052 (share of the harmonic losses in the rotor per pulse pattern and stator frequency), from the author's request to rethink the architecture of the motor thermal model after the fit to reference simulations of one motor with two pulse patterns. Implemented the same day: model, model checker, results, report, Excel, initial state and advanced settings follow the nodes of the model; the base network written as a topology gives the same results.
 - 2026-12-15: REQ-THERM-037: the traction battery is offered wherever the traction motor is in Performance (own check box in the PDF report, sweeps, Summary, start screen): REQ-PERF-098.
 - 2026-12-15: THERM-053 (each thermal case of the PDF report starts on a new page), asked by the author; done.
+- 2026-12-17: optional `supplier` key of the motor model file (A.6) for the library picker of REQ-VEH-102.
