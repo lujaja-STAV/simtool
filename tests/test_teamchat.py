@@ -164,11 +164,9 @@ def test_local_build_carries_the_brand_folder():
 
 def test_local_build_keeps_a_version_folder_and_zip():
     """REQ-GEN-090: after the setup, the build makes dist\\simtool-<version>\\ (source of the commit, program, setup,
-    VERSION.txt) and its .zip, and copies them to the version-control folder without overwriting a version."""
+    VERSION.txt) and its .zip; moving them to the version-control folder is done by hand."""
     bat = (ROOT / "packaging" / "build_windows.bat").read_text(encoding="utf-8")
     assert bat.index("[6/7] Installer") < bat.index(":version") < bat.index("[7/7] Version folder")
     assert "goto :version" in bat and "exit /b 0\r\n)\r\n\"%ISCC%\"" not in bat   # no Inno Setup: still packed
     assert 'git archive --format=zip' in bat and '"%TAR%" -a -c -f "%REL%.zip" "%REL%"' in bat
-    assert 'set "DEST=%SIMTOOL_RELEASE_DIR%"' in bat and 'set /p DEST=<"release_folder.txt"' in bat
-    assert bat.index('goto :version_exists') < bat.index('xcopy "%RELDIR%" "%DEST%\\%REL%\\"')   # never overwritten
-    assert "/release_folder.txt" in (ROOT / ".gitignore").read_text(encoding="utf-8")   # the server path stays local
+    assert "SIMTOOL_RELEASE_DIR" not in bat and "release_folder.txt" not in bat and "DEST" not in bat   # no copy

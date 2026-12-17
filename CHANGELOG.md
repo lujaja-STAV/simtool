@@ -10,8 +10,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 
 ### Added
 - **Each local build kept as a version** (REQ-GEN-090): `build_windows.bat` also makes `dist\simtool-<version>\` (source code of the
-  commit, program folder, setup and VERSION.txt) and its `.zip`, and copies both to the version-control folder written in a
-  git-ignored `release_folder.txt` (or `SIMTOOL_RELEASE_DIR`); a version already there is never overwritten.
+  commit, program folder, setup and VERSION.txt) and its `.zip`, ready to be
+  moved by hand to the version-control folder.
 - **Language of the interface and of the reports** (REQ-GEN-089): Settings → Language chooses the interface language
   (English by default, Español, Valencià) and, separately, the language of reports and plots (PDF, Excel, PowerPoint,
   plots in the application and saved pictures), or «Same as the interface». The interface changes at once, without

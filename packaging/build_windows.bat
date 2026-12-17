@@ -1,9 +1,8 @@
 @echo off
 REM Builds the executable in dist\simtool\simtool.exe and, with Inno Setup 6, the installer
 REM dist\simtool-<version>-setup.exe (REQ-GEN-077), then keeps the build as a version (REQ-GEN-090): the folder
-REM dist\simtool-<version>\ (source code of the commit, program folder, setup, VERSION.txt) and dist\simtool-<version>.zip,
-REM both copied to the version-control folder given by SIMTOOL_RELEASE_DIR or by the first line of a git-ignored
-REM release_folder.txt at the root of the repository (a version already there is never overwritten).
+REM dist\simtool-<version>\ (source code of the commit, program folder, setup, VERSION.txt) and dist\simtool-<version>.zip
+REM (copying them to the version-control folder is done by hand).
 REM It can be double-clicked or run from any folder: the window stays open at the end and the whole output is kept in build.log at the root of the repository (REQ-GEN-071).
 REM Set SIMTOOL_NO_SPLASH=1 to build without the loading screen, SIMTOOL_NO_LIBRARY=1 without the built-in library.
 REM The tests are not run by default (GitHub runs them on every push); "build_windows.bat --tests" runs them first.
@@ -132,30 +131,5 @@ pushd dist
 popd
 echo Version folder: %CD%\%RELDIR%
 echo Zip:            %CD%\dist\%REL%.zip
-REM Version-control folder of the company (never in the repository): SIMTOOL_RELEASE_DIR, else release_folder.txt.
-set "DEST=%SIMTOOL_RELEASE_DIR%"
-if not defined DEST if exist "release_folder.txt" set /p DEST=<"release_folder.txt"
-if not defined DEST (
-  echo No version-control folder set: nothing copied. Write its path in release_folder.txt at the root of the
-  echo repository ^(or set SIMTOOL_RELEASE_DIR^) to copy each version there.
-  exit /b 0
-)
-set "DEST=%DEST:"=%"
-if "%DEST:~-1%"=="\" set "DEST=%DEST:~0,-1%"
-REM No parenthesised blocks from here on: a path with ")" in it would break them.
-if not exist "%DEST%\" goto :version_unreachable
-if exist "%DEST%\%REL%.zip" goto :version_exists
-if exist "%DEST%\%REL%\" goto :version_exists
-xcopy "%RELDIR%" "%DEST%\%REL%\" /E /I /Y /Q >nul || goto :version_copy_failed
-copy /y "dist\%REL%.zip" "%DEST%\" >nul || goto :version_copy_failed
-echo Copied to the version-control folder: %DEST%\%REL%\ and %DEST%\%REL%.zip
-exit /b 0
-:version_exists
-echo NOT copied: version %VER% is already in "%DEST%" and is never overwritten. Raise the version or remove it by hand.
-exit /b 0
-:version_unreachable
-echo NOT copied: the version-control folder "%DEST%" cannot be reached. Copy the folder and the .zip by hand.
-exit /b 0
-:version_copy_failed
-echo NOT copied completely: copying to "%DEST%" failed. Check that folder and copy the version by hand.
+REM Copying the version to the company version-control folder is done by hand (REQ-GEN-090).
 exit /b 0
