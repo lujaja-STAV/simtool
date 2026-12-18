@@ -12,7 +12,9 @@ MATLAB .mat: every numeric vector of the file is offered, also the columns of ma
 (``name.field``) and cells; the user picks the time vector (or gives the sampling frequency) and the channel. Only
 the chosen variables are read. Every MATLAB format is read (REQ-EMC-012): v4, v6 and v7 with scipy, v7.3 (HDF5) and
 other HDF5 files with h5py, listing only shapes and scalars and reading only the chosen datasets. MATLAB objects
-(timeseries, table, string…) cannot be read outside MATLAB: they are skipped and named.
+(timeseries, table, string…) cannot be read outside MATLAB: they are skipped and named. Also (REQ-EMC-013): structure
+arrays and 1×1×N arrays of Simulink in every version, text files of ``save -ascii`` (read as a CSV without header,
+separated by spaces) and MATLAB figures (.fig: the X and Y data of each plotted line).
 
 Each channel is split into windows of duration T (by default the integration time of the requirement, or 0.5 s),
 with overlap; in each window:
@@ -40,6 +42,7 @@ import numpy as np
 from .emc import evaluate_spectrum
 
 WINDOWS = {"hann": (np.hanning, 1.5), "rect": (np.ones, 1.0)}
+_ASCII_NUMBERS = re.compile(rb"^[\s0-9eE+\-.,NnAaIiFf]+$")      # a .mat written by save -ascii
 TIME_NAMES = ("t", "time", "tiempo", "zeit", "t_s", "time_s")
 _NUMERIC = {"double", "single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "logical"}
 _TEXT = {"char"}
@@ -148,7 +151,8 @@ def _fail(f: dict, reason: str) -> ValueError:
 
 
 def _kind(f: dict) -> str:
-    """'mat', 'mat73' (HDF5) or 'csv'; a file named .mat never goes to the CSV reader (REQ-EMC-010 b)."""
+    """'mat', 'mat73' (HDF5), 'fig' or 'csv'; a binary .mat file never goes to the CSV reader (REQ-EMC-010 b); a .mat
+    written by ``save -ascii`` holds only numbers as text and is read as a CSV without header (REQ-EMC-013 b)."""
     if f["size"] == 0:
         raise _fail(f, "the file is empty")
     with _open(f) as fh:
@@ -156,8 +160,12 @@ def _kind(f: dict) -> str:
     if head[:4] == b"\x89HDF" or head[512:516] == b"\x89HDF" or b"MATLAB 7.3" in head[:128] \
             or f["name"].lower().endswith((".h5", ".hdf5")):
         return "mat73"
-    if f["name"].lower().endswith(".mat") or head[:6] == b"MATLAB":
+    if f["name"].lower().endswith(".fig"):
+        return "fig"
+    if head[:6] == b"MATLAB":
         return "mat"
+    if f["name"].lower().endswith(".mat"):
+        return "csv" if _ASCII_NUMBERS.match(head[:512]) else "mat"
     if not head.strip():
         raise _fail(f, "the file has only blank lines")
     return "csv"
@@ -208,11 +216,16 @@ def _csv_layout(f: dict) -> dict:
         if sample[0].count(d) > 0 and len(counts) == 1 and counts.pop() > 0:
             delim = d
             break
+    if delim is None:                    # spaces, as written by MATLAB save -ascii (REQ-EMC-013 b)
+        counts = {len(ln.split()) for ln in sample[1:] or sample}
+        if len(sample[0].split()) > 1 and len(counts) == 1 and counts.pop() > 1:
+            delim = " "
     if delim is None:
         raise _fail(f, f"{len(rows)} lines read but no column separator found: a time column and at least one "
-                       f"channel are needed, separated by «;», «,» or tab")
+                       f"channel are needed, separated by «;», «,», tab or spaces")
+    sep = None if delim == " " else delim
     comma = delim != "," and any(re.search(r"\d,\d", ln) for ln in sample)
-    first = [c.strip().strip('"') for c in sample[0].split(delim)]
+    first = [c.strip().strip('"') for c in sample[0].split(sep)]
     try:
         _num(first[0], comma)
         header = False
@@ -227,7 +240,7 @@ def _csv_layout(f: dict) -> dict:
         raise _fail(f, "the file has a header line but no data")
     for k, ln in enumerate(data_rows[:5]):
         try:
-            _num(ln.split(delim)[0], comma)
+            _num(ln.split(sep)[0], comma)
         except ValueError:
             raise _fail(f, f"line {k + 1 + header} is not numeric: «{ln[:60]}»") from None
     # rows: exact when the whole file was read, else estimated from the line breaks
@@ -263,7 +276,8 @@ def _csv_columns(f: dict, idx: list[int]) -> np.ndarray:
                 continue
             yield ln.replace(",", ".") if comma else ln
     try:
-        arr = np.loadtxt(gen(), delimiter=lay["delim"], usecols=idx, ndmin=2, dtype=float)
+        arr = np.loadtxt(gen(), delimiter=None if lay["delim"] == " " else lay["delim"], usecols=idx, ndmin=2,
+                         dtype=float)
     except ValueError as exc:
         raise _fail(f, f"the data are not numeric ({exc})") from None
     finally:
@@ -301,14 +315,22 @@ def _walk(name, v, vecs: dict, scal: dict, depth: int = 0) -> None:
         if v.size == 1:
             for fld in v.dtype.names:
                 _walk(f"{name}.{fld}", v[fld].flat[0] if v[fld].size == 1 else v[fld], vecs, scal, depth + 1)
+        else:                                                         # structure array (REQ-EMC-013 a)
+            for i, el in enumerate(v.ravel(order="F")):
+                for fld in v.dtype.names:
+                    _walk(f"{name}({i + 1}).{fld}", el[fld], vecs, scal, depth + 1)
         return
     if isinstance(v, np.ndarray) and v.dtype == object:              # cell array
-        for i, x in enumerate(v.flat):
+        for i, x in enumerate(v.ravel(order="F")):
             _walk(f"{name}{{{i + 1}}}", x, vecs, scal, depth + 1)
         return
     if not isinstance(v, np.ndarray) or not (np.issubdtype(v.dtype, np.number) or v.dtype == bool):
         return
     a = np.real(v).astype(float)
+    if a.ndim > 2:                       # e.g. 1×1×N values of Simulink: one non-singleton dimension (REQ-EMC-013 a)
+        a = np.squeeze(a)
+        if a.ndim > 2:
+            return
     if a.size == 1:
         scal[name] = float(a.flat[0])
     elif a.ndim == 2 and min(a.shape) == 1 and a.size >= 3:
@@ -343,7 +365,7 @@ def _mat_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
     order, to_load, skipped = [], [], []
     for name, shape, cls in who:
         n = int(np.prod(shape)) if len(shape) else 1
-        if cls in _NUMERIC and n >= 3 and len(shape) == 2 and min(shape) == 1:
+        if cls in _NUMERIC and n >= 3 and len([d for d in shape if d > 1]) == 1:   # also 1×1×N
             order.append(("vec", name, n))
         elif cls in _NUMERIC and n >= 3 and len(shape) == 2:
             rows, cols = (shape[0], shape[1]) if shape[0] >= shape[1] else (shape[1], shape[0])
@@ -479,7 +501,7 @@ def _h5_walk(h, obj, name: str, matlab: bool, out: dict, depth: int = 0) -> None
     n = int(np.prod(shape)) if shape else 1
     if n == 1:
         out["scalars"][name] = float(_h5_real(obj[()]).ravel()[0])
-    elif n >= 3 and (len(shape) == 1 or (len(shape) == 2 and min(shape) == 1)):
+    elif n >= 3 and len([d for d in shape if d > 1]) == 1:          # vector, also 1×1×N (REQ-EMC-013 a)
         out["vectors"][name] = n
         out["where"][name] = (obj.name, None)
     elif n >= 3 and len(shape) == 2:
@@ -536,6 +558,72 @@ def _h5_vector(f: dict, name: str) -> np.ndarray:
     return v
 
 
+# ======================================================================== MATLAB figures (.fig), REQ-EMC-013 c
+def _fig_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
+    """X and Y data of every plotted line of a .fig file (a MAT file with the figure tree ``hgS_070000``)."""
+    if f["layout"]:
+        return f["layout"]["vectors"], f["layout"]["scalars"]
+    from scipy.io import loadmat
+    try:
+        with _open(f) as fh:
+            d = loadmat(fh, squeeze_me=True, struct_as_record=False)
+    except NotImplementedError:
+        raise _fail(f, "this figure was saved as MATLAB v7.3; open it in MATLAB and save it with savefig "
+                       "(default format)") from None
+    except Exception as exc:  # noqa: BLE001
+        raise _fail(f, f"the .fig file could not be read ({exc})") from None
+    root = d.get("hgS_070000")
+    if root is None:
+        raise _fail(f, "the figure has no plot data that can be read outside MATLAB; in MATLAB: h = findobj(gcf, "
+                       "'Type', 'line'); t = h(1).XData; x = h(1).YData; save('data.mat', 't', 'x')")
+    data: dict[str, np.ndarray] = {}
+    count = {"axes": 0}
+
+    def kids(node):
+        c = getattr(node, "children", None)
+        if c is None or (isinstance(c, np.ndarray) and c.size == 0):
+            return []
+        return list(np.atleast_1d(c))
+
+    def visit(node, ax: str, depth: int = 0):
+        if depth > 12:
+            return
+        typ = str(getattr(node, "type", "") or "")
+        props = getattr(node, "properties", None)
+        if typ == "axes":
+            count["axes"] += 1
+            ax = f"axes {count['axes']}"
+            count[ax] = 0
+        x = getattr(props, "XData", None) if props is not None else None
+        y = getattr(props, "YData", None) if props is not None else None
+        if x is not None and y is not None:
+            x, y = np.asarray(x, dtype=float).ravel(), np.asarray(y, dtype=float).ravel()
+            if x.size >= 3 and x.size == y.size:
+                count[ax] = count.get(ax, 0) + 1
+                label = getattr(props, "DisplayName", "")
+                label = label if isinstance(label, str) and label.strip() else f"line {count[ax]}"
+                base = f"{ax} · {label.strip()}"
+                while f"{base} · X" in data:
+                    base += "'"
+                data[f"{base} · X"], data[f"{base} · Y"] = x, y
+        for k in kids(node):
+            visit(k, ax, depth + 1)
+
+    for r in np.atleast_1d(root):
+        visit(r, "figure")
+    if not data:
+        raise _fail(f, "the figure has no plotted line with at least 3 points")
+    f["layout"] = {"vectors": {k: int(v.size) for k, v in data.items()}, "scalars": {}, "skipped": [], "data": data}
+    return f["layout"]["vectors"], {}
+
+
+def _fig_vector(f: dict, name: str) -> np.ndarray:
+    _fig_list(f)
+    if name not in f["layout"]["data"]:
+        raise _fail(f, f"there is no line data «{name}»")
+    return f["layout"]["data"][name]
+
+
 # ======================================================================== variables, signals
 def _listing(f: dict) -> tuple[str, dict[str, int], dict[str, float]]:
     kind = _kind(f)
@@ -545,6 +633,9 @@ def _listing(f: dict) -> tuple[str, dict[str, int], dict[str, float]]:
     if kind == "mat73":
         vecs, scal = _h5_list(f)
         return kind, vecs, scal
+    if kind == "fig":
+        vecs, scal = _fig_list(f)
+        return kind, vecs, scal
     lay = _csv_layout(f)
     return kind, {n: lay["rows"] for n in lay["names"]}, {}
 
@@ -552,6 +643,8 @@ def _listing(f: dict) -> tuple[str, dict[str, int], dict[str, float]]:
 def _vector(f: dict, kind: str, name: str) -> np.ndarray:
     if kind == "mat73":
         return _h5_vector(f, name)
+    if kind == "fig":
+        return _fig_vector(f, name)
     return _mat_vector(f, name) if kind == "mat" else _csv_vector(f, name)
 
 
@@ -590,7 +683,7 @@ def columns(m: dict) -> dict:
     return {"variables": [{"name": n, "length": int(vecs[n])} for n in names],
             "scalars": [{"name": k, "value": v} for k, v in scal.items()], "time": time, "channel": chan, "fs": fs,
             "file": {"name": f["name"], "size": f["size"], "kind": "csv" if kind == "csv" else "mat",
-                     "format": "v7.3 (HDF5)" if kind == "mat73" else None, "variables": len(names)},
+                     "format": {"mat73": "v7.3 (HDF5)", "fig": "figure (.fig)"}.get(kind), "variables": len(names)},
             "skipped": list((f["layout"] or {}).get("skipped") or []), "skipped_hint": OBJECT_HINT}
 
 

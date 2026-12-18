@@ -286,11 +286,11 @@ const GUIDES = {
   "harm.meas": {
     intro: "Measurements: open a time signal of the pantograph current and get its spectrum by FFT.",
     steps: [
-      ["Open the file", "CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat in any version, v7.3 (HDF5) included. Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read."],
+      ["Open the file", "CSV (separator ; , tab or spaces, decimal comma allowed), MATLAB .mat in any version, v7.3 (HDF5) included, also files of save -ascii, or a MATLAB figure .fig (the X and Y data of each plotted line). Every vector, matrix column, structure field and element of a structure array (Simulink «Structure with time») is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read."],
       ["Time and channel", "Choose the time vector, or «Sampling frequency» if the file has none, and the channel to analyse."],
       ["Line Harmonics Report", "The measurement loaded here can be overlaid on the computed line current."],
     ],
-    needs: "a CSV or .mat file with the signal",
+    needs: "a CSV, .mat or .fig file with the signal",
     produces: "spectra to compare with the limits",
   },
   "harm.results": {

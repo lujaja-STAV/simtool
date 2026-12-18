@@ -15,6 +15,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   with no conversion in MATLAB (also .h5/.hdf5 files). The same variables as for v7 are offered (vectors, matrix columns,
   structure fields, structure arrays, cells; logical, integer and complex values) and only the chosen ones are read.
   MATLAB objects (timeseries, table…) are named in a warning with how to convert them.
+- **More MATLAB files for measurements** (REQ-EMC-013): structure arrays and the 1×1×N values of Simulink (scope
+  «Structure with time») in every .mat version, text files written by `save -ascii` (spaces as separator, also named
+  .mat) and MATLAB figures (.fig: the X and Y data of each plotted line).
 
 ## [0.0.0] - 2026-12-17
 

@@ -513,8 +513,8 @@ page("harm.meas", {
     const c = S.cache["harm.meas"];
     const r = c && c.data;
     const vars = m.vars || [];
-    el.innerHTML = pageHead("Measurements: FFT and evaluation", "CSV or MATLAB .mat file: choose the time vector and the channel",
-      `<button type="button" class="btn" id="msExample">Example measurement</button><button type="button" class="btn" id="msOpen">Open CSV or .mat…</button>`) + `
+    el.innerHTML = pageHead("Measurements: FFT and evaluation", "CSV, MATLAB .mat (any version, also v7.3) or .fig file: choose the time vector and the channel",
+      `<button type="button" class="btn" id="msExample">Example measurement</button><button type="button" class="btn" id="msOpen">Open CSV, .mat or .fig…</button>`) + `
       <div class="grid-side"><div class="card"><div class="card-body form">
         <div class="kv"><span>File</span><b>${esc(m.name || "—")}</b></div>${m.handle ? `<div class="kv"><span>Size</span><b>${fmtBytes(m.size)} · ${vars.length} variables</b></div>` : ""}
         <label class="field"><span>Time vector ${helpBtn("The variable with the time in seconds. If the file has none, choose «Sampling frequency» and give it.")}</span><select id="msTime">${vars.map((v) => `<option value="${esc(v.name)}" ${v.name === m.time ? "selected" : ""}>${esc(v.name)} · ${v.length}</option>`).join("")}<option value="" ${!m.time ? "selected" : ""}>Sampling frequency…</option></select></label>
@@ -531,7 +531,7 @@ page("harm.meas", {
         <button type="button" class="btn primary block" id="msRun" title="Shortcut: Ctrl+Enter" ${hasFile ? "" : "disabled"}>Analyse</button>
         <button type="button" class="btn block" id="msExport" ${hasFile ? "" : "disabled"}>Export evaluation (Excel)</button>
         <p class="hint">Amplitudes as RMS values with coherent gain correction; the bands correct the equivalent noise bandwidth of the window (ENBW). Each requirement is evaluated with its integration time as window and the worst window is given.</p></div></div>
-      <div class="stack">${r ? measOut(r) : '<p class="empty">Open a CSV or .mat file, or load the example measurement.</p>'}</div></div>`;
+      <div class="stack">${r ? measOut(r) : '<p class="empty">Open a CSV, .mat or .fig file, or load the example measurement.</p>'}</div></div>`;
     const sync = () => { m.channel = $("msChannel").value || null; m.time = $("msTime").value || null; if ($("msFs")) m.fs = Number($("msFs").value) || null; m.scale = Number($("msScale").value) || 1; m.unit = $("msUnit").value;
       m.window = $("msWindow").value; m.window_s = Number($("msWin").value) || 0.5; m.overlap = Number($("msOv").value) || 0; m.requirement = $("msReq").value; m.quantity = $("msQty").value;
       m.f_max_Hz = Number($("msFmax").value) > 0 ? Number($("msFmax").value) : null; };
@@ -564,7 +564,7 @@ page("harm.meas", {
         if (path) loaded(await busy("Reading the file…", () => api("/api/meas/open", { path })));
         return;
       }
-      const f = await pickRawFile(".csv,.txt,.mat,.h5,.hdf5");
+      const f = await pickRawFile(".csv,.txt,.mat,.fig,.h5,.hdf5");
       if (!f) return;
       loaded(await busy(`Loading ${f.name}…`, () => uploadFile("/api/meas/upload", f, (p) => {
         $("busyText").textContent = p < 1 ? `Loading ${f.name}… ${Math.round(p * 100)} % of ${fmtBytes(f.size)}` : "Reading the file…";

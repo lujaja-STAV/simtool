@@ -36,7 +36,7 @@ class _DesktopApi:
 
     def pick_measurement(self):
         """Native file dialog: returns the path of a measurement file, opened in place (REQ-EMC-010)."""
-        return self._dialog("OPEN", file_types=("Measurements (*.csv;*.txt;*.mat;*.h5;*.hdf5)", "All files (*.*)"))
+        return self._dialog("OPEN", file_types=("Measurements (*.csv;*.txt;*.mat;*.fig;*.h5;*.hdf5)", "All files (*.*)"))
 
     def pick_project_open(self):
         """Native dialog to open a project file; its path is kept so Save writes back to it (REQ-GEN-036)."""
