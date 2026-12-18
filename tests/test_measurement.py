@@ -68,11 +68,39 @@ def test_mat_reads_only_the_chosen_variables():
     assert np.allclose(x, 8 * _ref()[1])
 
 
+def test_mat_v73_offers_the_same_variables_as_v7():
+    """REQ-EMC-012: MATLAB v7.3 (HDF5) is read directly (file written with the HDF5 layout of MATLAB)."""
+    h = measurement.register(DATA / "v73.mat")
+    cols = measurement.columns({"handle": h})
+    names = {v["name"] for v in cols["variables"]}
+    assert names == {"time", "I_line_A", "both(:,1)", "both(:,2)", "rec.time", "rec.I_pant", "c{1}", "z", "trip",
+                     "i16", "runs(1).I", "runs(2).I"}
+    assert all(v["length"] == 400 for v in cols["variables"])
+    assert cols["time"] == "time" and cols["fs"] == FS and cols["file"]["kind"] == "mat" and cols["file"]["format"].startswith("v7.3")
+    assert cols["skipped"] == [{"name": "ts", "class": "timeseries"}]      # objects are named, not offered
+    f = measurement._STORE[h]
+    assert len(f["cache"]) == 0                                            # listing reads no vector
+    tr, xr = _ref()
+    expect = {"I_line_A": xr, "both(:,1)": tr, "both(:,2)": 4 * xr, "rec.I_pant": 2 * xr, "c{1}": 3 * xr, "z": xr,
+              "trip": (xr > 0).astype(float), "i16": np.round(xr), "runs(1).I": 10 * xr, "runs(2).I": 20 * xr}
+    for chan, ref in expect.items():
+        t, x, _, _ = measurement.signal({"handle": h, "time": "time", "channel": chan})
+        assert np.allclose(t, tr) and np.allclose(x, ref), chan
+    a = measurement.analyse({"handle": h, "time": "time", "channel": "I_line_A"}, None, window_s=0.1)
+    assert a["fs"] == pytest.approx(FS)
+
+
+def test_mat_v73_given_inline_as_bytes():
+    raw = (DATA / "v73.mat").read_bytes()
+    vecs, scal = measurement.parse_mat(raw)
+    assert np.allclose(vecs["both(:,2)"], 4 * _ref()[1]) and scal["Fs"] == FS
+
+
 def test_clear_errors():
     with pytest.raises(ValueError, match=r"empty\.csv.*the file is empty"):
         measurement.columns({"handle": measurement.register(DATA / "empty.csv")})
-    with pytest.raises(ValueError, match=r"v7\.3.*save\(\.\.\., '-v7'\)"):
-        measurement.columns({"handle": measurement.register(DATA / "v73.mat")})
+    with pytest.raises(ValueError, match=r"none is a numeric array: T \(table\), ts \(timeseries\).*ts\.Time"):
+        measurement.columns({"handle": measurement.register(DATA / "v73_only_objects.mat")})
     with pytest.raises(ValueError) as exc:                # a .mat never falls back to the CSV reader
         measurement.columns({"handle": measurement.register(DATA / "not_a_mat.mat")})
     assert "CSV" not in str(exc.value) and "not_a_mat.mat" in str(exc.value)

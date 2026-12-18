@@ -553,6 +553,8 @@ page("harm.meas", {
       S.cache["harm.meas"] = null;
       if (S.cache["harm.line"]) S.cache["harm.line"].stale = true;
       refresh();                                     // draws the new time and channel lists first
+      if (cols.skipped && cols.skipped.length)       // MATLAB objects are named, not offered (REQ-EMC-012)
+        toast(tr(`Some variables are MATLAB objects and were not read: ${cols.skipped.map((v) => `${v.name} (${v.class})`).join(", ")}. ${cols.skipped_hint}`), "warn", 15000);
       if (m.time || m.fs) $("msRun").click();
     };
     $("msOpen").onclick = async () => {
@@ -562,7 +564,7 @@ page("harm.meas", {
         if (path) loaded(await busy("Reading the file…", () => api("/api/meas/open", { path })));
         return;
       }
-      const f = await pickRawFile(".csv,.txt,.mat");
+      const f = await pickRawFile(".csv,.txt,.mat,.h5,.hdf5");
       if (!f) return;
       loaded(await busy(`Loading ${f.name}…`, () => uploadFile("/api/meas/upload", f, (p) => {
         $("busyText").textContent = p < 1 ? `Loading ${f.name}… ${Math.round(p * 100)} % of ${fmtBytes(f.size)}` : "Reading the file…";

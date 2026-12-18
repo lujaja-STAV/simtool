@@ -585,7 +585,7 @@
 "C above the continuous": "C per damunt dels continus",
 "C of the model": "C del model",
 "C per pole": "C per pol",
-"CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat (v7 or older; save v7.3 files with -v7). Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read.": "CSV (separador ; , o tabulador, s'admet coma decimal) o MATLAB .mat (v7 o anterior; guarda els fitxers v7.3 amb -v7). S'oferixen tots els vectors, columnes de matriu i camps d'estructura. Els fitxers grans no són problema: el fitxer es carrega una vegada (en l'aplicació d'escriptori es llig al seu lloc) i només es lligen les variables triades.",
+"CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat in any version, v7.3 (HDF5) included. Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read.": "CSV (separador ; , o tabulador, s'admet coma decimal) o MATLAB .mat de qualsevol versió, també v7.3 (HDF5). S'oferixen tots els vectors, columnes de matriu i camps d'estructura. Els fitxers grans no són problema: el fitxer es carrega una vegada (en l'aplicació d'escriptori es llig al seu lloc) i només es lligen les variables triades.",
 "CSV or MATLAB .mat file: choose the time vector and the channel": "Fitxer CSV o MATLAB .mat: tria el vector de temps i el canal",
 "Cab at one end": "Cabina en un extrem",
 "Cable library": "Biblioteca de cables",
@@ -6028,5 +6028,7 @@
 "{} pulse pattern": "{} patró de polsos",
 "Models of the library": "Models de la biblioteca",
 "· In the form of a traction battery or a traction motor, «From the library of this computer» opens a list with a search box: the models are grouped by supplier (batteries also in packs and cells), with their key figures. Type to filter, ↑ ↓ and Enter to choose. The supplier is the key": "· En el formulari d'una bateria de tracció o d'un motor de tracció, «De la biblioteca d'este ordinador» obri una llista amb un cercador: els models s'agrupen per proveïdor (les bateries també en paquets i cel·les), amb les seues xifres clau. Escriu per a filtrar, ↑ ↓ i Intro per a triar. El proveïdor és la clau",
-"of the model file or, if it has none, the sub-folder of the library that holds it.": "del fitxer del model o, si no en té, la subcarpeta de la biblioteca que el conté."
+"of the model file or, if it has none, the sub-folder of the library that holds it.": "del fitxer del model o, si no en té, la subcarpeta de la biblioteca que el conté.",
+"Some variables are MATLAB objects and were not read: {}. {}": "Algunes variables són objectes de MATLAB i no s'han llegit: {}. {}",
+"MATLAB objects cannot be read outside MATLAB: convert them to numeric arrays and save again, e.g. t = ts.Time; x = ts.Data; for a timeseries, or T.Var for a table": "Els objectes de MATLAB no es poden llegir fora de MATLAB: convertiu-los en matrius numèriques i torneu a guardar, p. ex. t = ts.Time; x = ts.Data; per a un timeseries, o T.Var per a una taula"
 }

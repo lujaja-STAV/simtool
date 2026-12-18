@@ -286,7 +286,7 @@ const GUIDES = {
   "harm.meas": {
     intro: "Measurements: open a time signal of the pantograph current and get its spectrum by FFT.",
     steps: [
-      ["Open the file", "CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat (v7 or older; save v7.3 files with -v7). Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read."],
+      ["Open the file", "CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat in any version, v7.3 (HDF5) included. Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read."],
       ["Time and channel", "Choose the time vector, or «Sampling frequency» if the file has none, and the channel to analyse."],
       ["Line Harmonics Report", "The measurement loaded here can be overlaid on the computed line current."],
     ],

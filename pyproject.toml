@@ -7,7 +7,7 @@ name = "simtool"
 dynamic = ["version"]
 description = "Platform for electrical modelling of railway vehicles"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7", "pyyaml>=6.0", "openpyxl>=3.1"]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7", "pyyaml>=6.0", "openpyxl>=3.1", "h5py>=3.8"]
 
 [project.optional-dependencies]
 app = ["pywebview>=5.0"]

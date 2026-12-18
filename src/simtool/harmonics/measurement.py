@@ -10,7 +10,9 @@ CRLF, LF or CR only; UTF-8 with or without BOM (else Windows-1252); separators �
 «;» or tab.
 MATLAB .mat: every numeric vector of the file is offered, also the columns of matrices and the fields of structures
 (``name.field``) and cells; the user picks the time vector (or gives the sampling frequency) and the channel. Only
-the chosen variables are read. Files saved as MATLAB v7.3 (HDF5) are not read: save them with ``-v7``.
+the chosen variables are read. Every MATLAB format is read (REQ-EMC-012): v4, v6 and v7 with scipy, v7.3 (HDF5) and
+other HDF5 files with h5py, listing only shapes and scalars and reading only the chosen datasets. MATLAB objects
+(timeseries, table, string…) cannot be read outside MATLAB: they are skipped and named.
 
 Each channel is split into windows of duration T (by default the integration time of the requirement, or 0.5 s),
 with overlap; in each window:
@@ -40,6 +42,9 @@ from .emc import evaluate_spectrum
 WINDOWS = {"hann": (np.hanning, 1.5), "rect": (np.ones, 1.0)}
 TIME_NAMES = ("t", "time", "tiempo", "zeit", "t_s", "time_s")
 _NUMERIC = {"double", "single", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "logical"}
+_TEXT = {"char"}
+OBJECT_HINT = ("MATLAB objects cannot be read outside MATLAB: convert them to numeric arrays and save again, "
+               "e.g. t = ts.Time; x = ts.Data; for a timeseries, or T.Var for a table")
 
 # ======================================================================== registered files (REQ-EMC-010)
 _STORE: dict[str, dict] = {}
@@ -143,15 +148,15 @@ def _fail(f: dict, reason: str) -> ValueError:
 
 
 def _kind(f: dict) -> str:
-    """'mat' or 'csv'; a file named .mat never goes to the CSV reader (REQ-EMC-010 b)."""
+    """'mat', 'mat73' (HDF5) or 'csv'; a file named .mat never goes to the CSV reader (REQ-EMC-010 b)."""
     if f["size"] == 0:
         raise _fail(f, "the file is empty")
     with _open(f) as fh:
         head = fh.read(600)
+    if head[:4] == b"\x89HDF" or head[512:516] == b"\x89HDF" or b"MATLAB 7.3" in head[:128] \
+            or f["name"].lower().endswith((".h5", ".hdf5")):
+        return "mat73"
     if f["name"].lower().endswith(".mat") or head[:6] == b"MATLAB":
-        if b"MATLAB 7.3" in head[:128] or head[512:516] == b"\x89HDF":
-            raise _fail(f, "MATLAB v7.3 files (HDF5) are not supported: save the file in MATLAB with "
-                           "save(..., '-v7') and load it again")
         return "mat"
     if not head.strip():
         raise _fail(f, "the file has only blank lines")
@@ -321,9 +326,6 @@ def _loadmat(f: dict, names: list[str]) -> dict:
     try:
         with _open(f) as fh:
             return loadmat(fh, squeeze_me=False, struct_as_record=True, variable_names=names)
-    except NotImplementedError:
-        raise _fail(f, "MATLAB v7.3 files (HDF5) are not supported: save the file in MATLAB with "
-                       "save(..., '-v7') and load it again") from None
     except Exception as exc:  # noqa: BLE001 - scipy raises several kinds for a damaged file
         raise _fail(f, f"the .mat file could not be read ({exc})") from None
 
@@ -336,12 +338,9 @@ def _mat_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
     try:
         with _open(f) as fh:
             who = whosmat(fh)
-    except NotImplementedError:
-        raise _fail(f, "MATLAB v7.3 files (HDF5) are not supported: save the file in MATLAB with "
-                       "save(..., '-v7') and load it again") from None
     except Exception as exc:  # noqa: BLE001
         raise _fail(f, f"the .mat file could not be read ({exc})") from None
-    order, to_load = [], []
+    order, to_load, skipped = [], [], []
     for name, shape, cls in who:
         n = int(np.prod(shape)) if len(shape) else 1
         if cls in _NUMERIC and n >= 3 and len(shape) == 2 and min(shape) == 1:
@@ -354,6 +353,8 @@ def _mat_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
         elif (cls in _NUMERIC and n == 1) or cls in ("struct", "cell"):
             order.append(("load", name, 0))
             to_load.append(name)
+        elif cls not in _NUMERIC and cls not in _TEXT:
+            skipped.append({"name": name, "class": cls})
     loaded = _loadmat(f, to_load) if to_load else {}
     vecs, scal = {}, {}
     for kind, name, n in order:
@@ -366,10 +367,18 @@ def _mat_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
                 vecs[k] = int(v.size)
                 _cache_put(f, k, v)
             scal.update(sub_s)
-    if not vecs:
-        raise _fail(f, f"{len(who)} variables read but no numeric vector with at least 3 samples")
-    f["layout"] = {"vectors": vecs, "scalars": scal}
+    _no_vectors(f, vecs, len(who), skipped)
+    f["layout"] = {"vectors": vecs, "scalars": scal, "skipped": skipped}
     return vecs, scal
+
+
+def _no_vectors(f: dict, vecs: dict, n_vars: int, skipped: list[dict]) -> None:
+    if vecs:
+        return
+    if skipped:
+        names = ", ".join(f"{s['name']} ({s['class']})" for s in skipped[:6]) + (" …" if len(skipped) > 6 else "")
+        raise _fail(f, f"{n_vars} variables read but none is a numeric array: {names}. {OBJECT_HINT}")
+    raise _fail(f, f"{n_vars} variables read but no numeric vector with at least 3 samples")
 
 
 def _mat_vector(f: dict, name: str) -> np.ndarray:
@@ -394,10 +403,137 @@ def parse_mat(raw: bytes) -> tuple[dict[str, np.ndarray], dict[str, float]]:
     """Vectors (length ≥ 3) and scalars of a MATLAB .mat file given as bytes, flattened with dotted names."""
     f = {"path": None, "raw": raw, "name": "measurement.mat", "size": len(raw), "owned": False,
          "cache": OrderedDict(), "layout": None}
-    if len(raw) == 0:
-        raise _fail(f, "the file is empty")
-    vecs, scal = _mat_list(f)
-    return {k: _mat_vector(f, k) for k in vecs}, scal
+    kind, vecs, scal = _listing(f)
+    return {k: _vector(f, kind, k) for k in vecs}, scal
+
+
+# ======================================================================== MATLAB v7.3 and HDF5 (REQ-EMC-012)
+# MATLAB writes each array transposed (HDF5 shape = MATLAB dims reversed) with its class in the attribute
+# MATLAB_class; a scalar structure is a group, a structure array a group of reference datasets, a cell a dataset of
+# references into «#refs#»; objects carry MATLAB_object_decode and sparse matrices MATLAB_sparse.
+def _h5_file(f: dict):
+    try:
+        import h5py
+    except ImportError:                                  # pragma: no cover - h5py is a dependency
+        raise _fail(f, "reading MATLAB v7.3 (HDF5) files needs the Python package h5py") from None
+    try:
+        return h5py.File(str(f["path"]) if f["path"] is not None else io.BytesIO(f["raw"]), "r")
+    except Exception as exc:  # noqa: BLE001 - h5py raises several kinds for a damaged file
+        raise _fail(f, f"the MATLAB v7.3 (HDF5) file could not be read ({exc})") from None
+
+
+def _h5_attr(obj, key: str):
+    v = obj.attrs.get(key)
+    if isinstance(v, bytes):
+        return v.decode("ascii", "replace")
+    if isinstance(v, np.ndarray) and v.dtype.kind == "S" and v.size == 1:
+        return v.flat[0].decode("ascii", "replace")
+    return v
+
+
+def _h5_real(a: np.ndarray) -> np.ndarray:
+    if a.dtype.names and "real" in a.dtype.names:        # MATLAB complex: compound (real, imag)
+        a = a["real"]
+    return np.real(np.asarray(a)).astype(float)
+
+
+def _h5_walk(h, obj, name: str, matlab: bool, out: dict, depth: int = 0) -> None:
+    import h5py
+    if depth > 8:
+        return
+    cls = _h5_attr(obj, "MATLAB_class") if matlab else None
+    if "MATLAB_object_decode" in obj.attrs or (cls and cls not in _NUMERIC | _TEXT | {"struct", "cell"}):
+        out["skipped"].append({"name": name, "class": cls or "object"})
+        return
+    if "MATLAB_sparse" in obj.attrs:
+        out["skipped"].append({"name": name, "class": "sparse"})
+        return
+    if isinstance(obj, h5py.Group):
+        for key in obj:
+            if key.startswith("#"):
+                continue
+            child = obj[key]
+            if (matlab and isinstance(child, h5py.Dataset) and child.dtype == h5py.ref_dtype
+                    and _h5_attr(child, "MATLAB_class") is None):    # field of a structure array
+                refs = child[()]
+                for i, r in enumerate(refs.flat):
+                    sub = f"{name}.{key}" if refs.size == 1 else f"{name}({i + 1}).{key}"
+                    if r:
+                        _h5_walk(h, h[r], sub, matlab, out, depth + 1)
+                continue
+            _h5_walk(h, child, f"{name}.{key}" if name else key, matlab, out, depth + 1)
+        return
+    if not isinstance(obj, h5py.Dataset) or "MATLAB_empty" in obj.attrs or cls in _TEXT:
+        return
+    if obj.dtype == h5py.ref_dtype:                                  # cell array
+        if matlab and cls not in (None, "cell"):
+            return
+        for i, r in enumerate(obj[()].flat):
+            if r:
+                _h5_walk(h, h[r], f"{name}{{{i + 1}}}", matlab, out, depth + 1)
+        return
+    dt = obj.dtype
+    if not (dt.kind in "biufc" or (dt.names and "real" in dt.names)):
+        return
+    shape = tuple(obj.shape[::-1]) if matlab else tuple(obj.shape)   # MATLAB dims
+    n = int(np.prod(shape)) if shape else 1
+    if n == 1:
+        out["scalars"][name] = float(_h5_real(obj[()]).ravel()[0])
+    elif n >= 3 and (len(shape) == 1 or (len(shape) == 2 and min(shape) == 1)):
+        out["vectors"][name] = n
+        out["where"][name] = (obj.name, None)
+    elif n >= 3 and len(shape) == 2:
+        rows, cols = shape
+        # one entry per column of the MATLAB matrix (per row when the matrix is wider than tall)
+        along = 1 if rows >= cols else 0
+        k = shape[along]
+        for i in range(k):
+            vn = f"{name}(:,{i + 1})"
+            out["vectors"][vn] = shape[1 - along]
+            ax = (0 if along == 1 else 1) if matlab else along       # axis of the HDF5 array to index
+            out["where"][vn] = (obj.name, (ax, i))
+
+
+def _h5_list(f: dict) -> tuple[dict[str, int], dict[str, float]]:
+    """Vectors and scalars of a MATLAB v7.3 / HDF5 file: only shapes, scalars and references are read."""
+    if f["layout"]:
+        return f["layout"]["vectors"], f["layout"]["scalars"]
+    with _open(f) as fh:
+        matlab = fh.read(6) == b"MATLAB"
+    out = {"vectors": {}, "scalars": {}, "where": {}, "skipped": []}
+    with _h5_file(f) as h:
+        top = [k for k in h if not k.startswith("#")]
+        try:
+            for key in top:
+                _h5_walk(h, h[key], key, matlab, out)
+        except Exception as exc:  # noqa: BLE001
+            raise _fail(f, f"the MATLAB v7.3 (HDF5) file could not be read ({exc})") from None
+    _no_vectors(f, out["vectors"], len(top), out["skipped"])
+    f["layout"] = out
+    return out["vectors"], out["scalars"]
+
+
+def _h5_vector(f: dict, name: str) -> np.ndarray:
+    vecs, _ = _h5_list(f)
+    if name not in vecs:
+        raise _fail(f, f"there is no numeric vector «{name}»")
+    if name in f["cache"]:
+        f["cache"].move_to_end(name)
+        return f["cache"][name]
+    path, sel = f["layout"]["where"][name]
+    with _h5_file(f) as h:
+        ds = h[path]
+        try:
+            if sel is None:
+                a = ds[()]
+            else:
+                ax, i = sel
+                a = ds[i, :] if ax == 0 else ds[:, i]
+        except Exception as exc:  # noqa: BLE001
+            raise _fail(f, f"«{name}» could not be read ({exc})") from None
+    v = _h5_real(a).ravel()
+    _cache_put(f, name, v)
+    return v
 
 
 # ======================================================================== variables, signals
@@ -406,11 +542,16 @@ def _listing(f: dict) -> tuple[str, dict[str, int], dict[str, float]]:
     if kind == "mat":
         vecs, scal = _mat_list(f)
         return kind, vecs, scal
+    if kind == "mat73":
+        vecs, scal = _h5_list(f)
+        return kind, vecs, scal
     lay = _csv_layout(f)
     return kind, {n: lay["rows"] for n in lay["names"]}, {}
 
 
 def _vector(f: dict, kind: str, name: str) -> np.ndarray:
+    if kind == "mat73":
+        return _h5_vector(f, name)
     return _mat_vector(f, name) if kind == "mat" else _csv_vector(f, name)
 
 
@@ -430,7 +571,8 @@ def columns(m: dict) -> dict:
     f = _file(m)
     kind, vecs, scal = _listing(f)
     names = list(vecs)
-    time = next((n for n in names if n.split(".")[-1].lower() in TIME_NAMES), None)
+    depth = lambda n: len(re.findall(r"[.({]", n))                 # a top-level «time» before «rec.time»
+    time = next((n for n in sorted(names, key=depth) if n.split(".")[-1].lower() in TIME_NAMES), None)
     if time is None and kind == "csv":
         time = names[0]
     if time is None:
@@ -447,7 +589,9 @@ def columns(m: dict) -> dict:
               None)
     return {"variables": [{"name": n, "length": int(vecs[n])} for n in names],
             "scalars": [{"name": k, "value": v} for k, v in scal.items()], "time": time, "channel": chan, "fs": fs,
-            "file": {"name": f["name"], "size": f["size"], "kind": kind, "variables": len(names)}}
+            "file": {"name": f["name"], "size": f["size"], "kind": "csv" if kind == "csv" else "mat",
+                     "format": "v7.3 (HDF5)" if kind == "mat73" else None, "variables": len(names)},
+            "skipped": list((f["layout"] or {}).get("skipped") or []), "skipped_hint": OBJECT_HINT}
 
 
 def spectra(t: np.ndarray, x: np.ndarray, window_s: float = 0.5, overlap: float = 0.5, window: str = "hann"):

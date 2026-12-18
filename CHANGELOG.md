@@ -11,6 +11,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
   supplier, natural order and the key figures of each model (battery: voltage, energy, peak C-rate or capacity; motor:
   pole pairs, traction voltage, pulse patterns). The supplier is the optional key `supplier` of the model file or the
   sub-folder of the library that holds it.
+- **MATLAB v7.3 measurement files** (REQ-EMC-012): Measurements opens .mat files of every version, v7.3 (HDF5) included,
+  with no conversion in MATLAB (also .h5/.hdf5 files). The same variables as for v7 are offered (vectors, matrix columns,
+  structure fields, structure arrays, cells; logical, integer and complex values) and only the chosen ones are read.
+  MATLAB objects (timeseries, table…) are named in a warning with how to convert them.
 
 ## [0.0.0] - 2026-12-17
 

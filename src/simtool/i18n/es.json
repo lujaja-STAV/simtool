@@ -585,7 +585,7 @@
 "C above the continuous": "C por encima de los continuos",
 "C of the model": "C del modelo",
 "C per pole": "C por polo",
-"CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat (v7 or older; save v7.3 files with -v7). Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read.": "CSV (separador ; , o tabulador, se admite coma decimal) o MATLAB .mat (v7 o anterior; guarda los archivos v7.3 con -v7). Se ofrecen todos los vectores, columnas de matriz y campos de estructura. Los archivos grandes no son problema: el archivo se carga una vez (en la aplicación de escritorio se lee en su sitio) y solo se leen las variables elegidas.",
+"CSV (separator ; , or tab, decimal comma allowed) or MATLAB .mat in any version, v7.3 (HDF5) included. Every vector, matrix column and structure field is offered. Large files are fine: the file is loaded once (in the desktop application it is read in place) and only the chosen variables are read.": "CSV (separador ; , o tabulador, se admite coma decimal) o MATLAB .mat de cualquier versión, también v7.3 (HDF5). Se ofrecen todos los vectores, columnas de matriz y campos de estructura. Los archivos grandes no son problema: el archivo se carga una vez (en la aplicación de escritorio se lee en su sitio) y solo se leen las variables elegidas.",
 "CSV or MATLAB .mat file: choose the time vector and the channel": "Archivo CSV o MATLAB .mat: elige el vector de tiempo y el canal",
 "Cab at one end": "Cabina en un extremo",
 "Cable library": "Biblioteca de cables",
@@ -6028,5 +6028,7 @@
 "{} pulse pattern": "{} patrón de pulsos",
 "Models of the library": "Modelos de la biblioteca",
 "· In the form of a traction battery or a traction motor, «From the library of this computer» opens a list with a search box: the models are grouped by supplier (batteries also in packs and cells), with their key figures. Type to filter, ↑ ↓ and Enter to choose. The supplier is the key": "· En el formulario de una batería de tracción o de un motor de tracción, «De la biblioteca de este ordenador» abre una lista con un buscador: los modelos se agrupan por proveedor (las baterías también en paquetes y celdas), con sus cifras clave. Escribe para filtrar, ↑ ↓ e Intro para elegir. El proveedor es la clave",
-"of the model file or, if it has none, the sub-folder of the library that holds it.": "del archivo del modelo o, si no la tiene, la subcarpeta de la biblioteca que lo contiene."
+"of the model file or, if it has none, the sub-folder of the library that holds it.": "del archivo del modelo o, si no la tiene, la subcarpeta de la biblioteca que lo contiene.",
+"Some variables are MATLAB objects and were not read: {}. {}": "Algunas variables son objetos de MATLAB y no se han leído: {}. {}",
+"MATLAB objects cannot be read outside MATLAB: convert them to numeric arrays and save again, e.g. t = ts.Time; x = ts.Data; for a timeseries, or T.Var for a table": "Los objetos de MATLAB no se pueden leer fuera de MATLAB: conviértelos en matrices numéricas y vuelve a guardar, p. ej. t = ts.Time; x = ts.Data; para un timeseries, o T.Var para una tabla"
 }
