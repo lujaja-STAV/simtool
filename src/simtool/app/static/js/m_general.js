@@ -854,16 +854,17 @@ async function cablePicker(l, d, types) {
 /* Modulation table of a motor converter by fundamental frequency (REQ-HARM-028): one row per range. */
 const MODS = [["svpwm", "Asynchronous SVPWM"], ["spwm", "Sinusoidal PWM"], ["spwm3", "Sinusoidal PWM + 3rd harmonic"],
   ["dpwm0", "DPWM0"], ["dpwm1", "DPWM1"], ["dpwm2", "DPWM2"], ["dpwmmax", "DPWMMAX"], ["sync", "Synchronous PWM"],
-  ["she", "Programmed pattern (angles)"], ["sixstep", "Six-step"]];
+  ["pattern", "Pulse pattern (table of angles)"], ["she", "Fixed angles"], ["sixstep", "Six-step"]];
 function modTableField(p, n, v) {
-  const rows = Array.isArray(v) ? v : [];
+  const rows = Array.isArray(v) ? v : [], pats = Object.keys(n.params.pulse_patterns || {});
   const cell = (i, f, val, lab, unit, ph = "") => `<label class="field"><span>${lab}${unit ? ` <em>${unit}</em>` : ""}</span><input type="text" data-arch-param="modulation_table" data-kind="modrow" data-modrow="${i}|${f}" value="${esc(Array.isArray(val) ? val.join(", ") : val ?? "")}" placeholder="${esc(ph)}"></label>`;
   return `<div class="modtable"><div class="field col"><span>${esc(p.label)} ${helpBtn("One block per range of fundamental (stator) frequency, never vehicle speed: up to f0 (empty in the last one = up to the maximum), the modulation, its switching frequency (asynchronous) or pulses per period (synchronous), the switching angles of the first quarter (programmed patterns, degrees) and the hysteresis of the change. Without ranges: asynchronous SVPWM at the switching frequency above.")}</span></div>
     ${rows.map((r, i) => `<div class="modrow"><div class="modrow-head"><b>Range ${i + 1}</b><span class="grow"></span><button type="button" class="btn small danger" data-moddel="${i}" aria-label="Remove range ${i + 1}">×</button></div>
       ${cell(i, "f0_to_Hz", r.f0_to_Hz, "Up to f0", "Hz", "maximum")}
       <label class="field"><span>Modulation</span><select data-arch-param="modulation_table" data-kind="modrow" data-modrow="${i}|modulation">${MODS.map(([k, l]) => `<option value="${k}" ${k === (r.modulation || "svpwm") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      ${["sync", "she", "sixstep"].includes(r.modulation) ? "" : cell(i, "f_sw_Hz", r.f_sw_Hz, "Switching frequency", "Hz")}
+      ${["sync", "pattern", "she", "sixstep"].includes(r.modulation) ? "" : cell(i, "f_sw_Hz", r.f_sw_Hz, "Switching frequency", "Hz")}
       ${r.modulation === "sync" ? cell(i, "pulses", r.pulses, "Pulses per period", "") : ""}
+      ${r.modulation === "pattern" ? `<label class="field"><span>Pulse pattern</span><select data-arch-param="modulation_table" data-kind="modrow" data-modrow="${i}|pattern"><option value="">${pats.length ? "—" : "none yet: section «Pulse patterns»"}</option>${pats.map((k) => `<option ${k === r.pattern ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>` : ""}
       ${r.modulation === "she" ? cell(i, "angles_deg", r.angles_deg, "Switching angles", "°", "e.g. 12, 21, 30") : ""}
       ${cell(i, "hyst_Hz", r.hyst_Hz, "Hysteresis of the change", "Hz", "0")}</div>`).join("") || '<p class="hint">Asynchronous SVPWM at the switching frequency of the converter.</p>'}
     <button type="button" class="btn small" data-modadd="1">Add range</button></div>`;
@@ -944,6 +945,7 @@ function archProps(d, types) {
     const t = types[n.type];
     const secs = [...new Set(t.params.map((p) => p.section || "Parameters"))];
     if (n.type === "traction_motor") box.innerHTML = motorForm(n, t, d);              // REQ-VEH-072: its own layout
+    else if (n.type === "traction_inverter") box.innerHTML = converterForm(n, t, d);   // REQ-HARM-040
     else box.innerHTML = `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
         <span class="muted">${esc(t.category)}${t.ports.length ? " · " + t.ports.map((p) => `${p.id} (${p.kind})`).join(", ") : ""}</span></div>
       <fieldset><legend>Component</legend>${archComponentFields(n, d)}</fieldset>
@@ -962,7 +964,8 @@ function archProps(d, types) {
       else if (inp.dataset.kind === "modrow") {
         const [i, f] = inp.dataset.modrow.split("|");
         const rows = n.params.modulation_table = n.params.modulation_table || [];
-        rows[Number(i)][f] = ["modulation", "angles_deg"].includes(f) ? inp.value : (inp.value.trim() === "" ? "" : Number(inp.value.replace(",", ".")));
+        rows[Number(i)][f] = ["modulation", "angles_deg", "pattern"].includes(f) ? inp.value : (inp.value.trim() === "" ? "" : Number(inp.value.replace(",", ".")));
+        if (f === "modulation" && inp.value === "pattern" && !rows[Number(i)].pattern) rows[Number(i)].pattern = Object.keys(n.params.pulse_patterns || {})[0] || "";
         if (f === "modulation") { sameSpread(n, t, "modulation_table"); d.changed(); archProps(d, types); return; }
       } else if (inp.dataset.kind === "notchrow") {
         const [i, c] = inp.dataset.notch.split("|").map(Number);
@@ -981,6 +984,7 @@ function archProps(d, types) {
     bindSame(d, types, n, t);
     if (n.type === "traction_motor") { motCurves(n); motEffMap(n); }
     if (n.type === "traction_motor") { motLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); motBind(box, n, t, d, types); }
+    if (n.type === "traction_inverter") { cvLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); cvBind(box, n, t, d, types); }
     if (n.type === "traction_battery") { batLibrary().then((fresh) => { if (fresh && d.sel && d.sel.id === n.id) archProps(d, types); }); batBind(box, n, t, d, types); }
     box.querySelectorAll("[data-modadd]").forEach((b) => b.onclick = () => {
       const rows = n.params.modulation_table = n.params.modulation_table || [];

@@ -187,7 +187,7 @@ function motCurves(n) {
 /* ================================================================== form of the traction motor (REQ-VEH-072, 073)
    Model at the top, then folding sections with a one-line summary; the envelope in two columns (traction | brake,
    traction boost | brake boost), each group lightly framed. The state of every section is kept between motors. */
-const MOT_SECS = { component: false, envelope: true, operation: false, effmap: false, limits: false, circuit: false };
+const MOT_SECS = { component: false, envelope: true, operation: false, effmap: false, limits: false, circuit: false, cvMod: true, cvUnit: true };
 function motSecOpen(k) { const o = S.ui.motSec = S.ui.motSec || { ...MOT_SECS }; return o[k] ?? MOT_SECS[k]; }
 
 function motSec(key, title, summary, body) {

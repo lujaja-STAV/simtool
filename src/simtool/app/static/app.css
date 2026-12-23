@@ -2281,3 +2281,49 @@ html[data-theme="dark"] .cd-msg.mine { background: #E4E9F2; }
 .lp-row mark { background: #FFE9A8; color: inherit; padding: 0 1px; border-radius: 2px; }
 .lp-none { padding: 10px 14px; }
 .lp-foot { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+
+/* ------------------------------------------------------------ motor converter form (REQ-HARM-040, 041) */
+.cv-model { gap: 10px; }
+.cv-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cv-name b { font-size: 15px; }
+.cv-kf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.cv-kf.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cv-kf > div { background: var(--line-soft); border-radius: 6px; padding: 7px 10px; min-width: 0; }
+.cv-kf b { display: block; font: 600 14px var(--mono); }
+.cv-kf > div > span { font-size: 12px; color: var(--muted); }
+.cv-svg { display: block; width: 100%; height: auto; }
+.cv-svg text { font: 12px var(--sans); fill: var(--muted); }
+.cv-svg text.k { fill: var(--ink); font-weight: 600; }
+.cv-pat { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.cv-rows { max-height: 430px; overflow: auto; }
+.cv-rows tbody tr { cursor: pointer; }
+.cv-rows tbody tr.sel td { background: color-mix(in srgb, var(--primary) 12%, transparent); font-weight: 600; }
+.cv-rows tbody tr.jump td { border-top: 2px solid var(--warn); }
+.cv-paste { width: 100%; box-sizing: border-box; }
+.cv-fields .field { grid-template-columns: minmax(0, 1fr) 130px; }
+.ro-panel .cv-pat, .ro-panel .cv-kf { grid-template-columns: 1fr 1fr; }
+.ro-panel .cv-pat { display: block; }
+@media (max-width: 720px) { .cv-pat { grid-template-columns: 1fr; } .cv-kf { grid-template-columns: 1fr 1fr; } }
+/* every operating point of the line harmonics (REQ-HARM-043) */
+.cloud { position: relative; }
+.cloud canvas { display: block; width: 100%; height: 440px; cursor: crosshair; }
+.cloud-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .14); padding: 6px 9px; font-size: 12px; white-space: nowrap; z-index: 2; }
+.cloud-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; }
+.cloud-legend button { all: unset; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.cloud-legend button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.cloud-legend button.off { opacity: .4; text-decoration: line-through; }
+.cloud-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cloud-legend i.lim { width: 16px; height: 3px; border-radius: 2px; }
+/* one line of fields per modulation range where the form is wide */
+@container (min-width: 620px) {
+  .modtable .modrow { display: grid; grid-template-columns: 84px repeat(4, minmax(0, 1fr)) 34px; gap: 0 10px; align-items: end; padding: 6px 10px 8px; }
+  .modtable .modrow-head { display: contents; }
+  .modtable .modrow-head b { grid-row: 1; grid-column: 1; align-self: center; }
+  .modtable .modrow-head .grow { display: none; }
+  .modtable .modrow-head .btn { grid-row: 1; grid-column: 6; }
+  .modtable .modrow .field { grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; }
+  .modtable .modrow .field input, .modtable .modrow .field select { width: 100%; min-width: 0; }
+}
+.modtable { container-type: inline-size; }
+.sw-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.sw-detail { font-size: 16px; margin: 10px 0 0; }

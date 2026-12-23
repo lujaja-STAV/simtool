@@ -9,7 +9,9 @@ equivalent circuit) and its operating point. The DC-side current of the converte
   is adjusted by at most a fraction of a percent so that the window also holds a whole number of carrier periods:
   every spectral line falls on an FFT bin, without leakage or windowing). Carrier comparison with natural sampling
   (asynchronous SVPWM, sinusoidal PWM with or without third harmonic, DPWM0/1/2/MAX), synchronous PWM locked to the
-  fundamental, programmed patterns given by their switching angles (quarter-wave symmetry) and six-step. Two-level
+  fundamental, programmed patterns given by their switching angles (quarter-wave symmetry), fixed or as a table
+  against the modulation index (REQ-HARM-041), and six-step. The references can also be sampled as in a digital
+  control: regular symmetrical or asymmetrical, with the calculation delay (REQ-HARM-042). Two-level
   and three-level NPC (phase-disposition carriers). Minimum pulse width: shorter pulses are dropped.
 * **Dead time** with the sign of each phase current: during the blanking time the diode that conducts sets the output,
   so the leg voltage rises late with a positive current and falls late with a negative one.
@@ -43,6 +45,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import patterns as pp
+
 RPM = 2 * math.pi / 60
 A = np.exp(2j * np.pi / 3)
 
@@ -55,6 +59,7 @@ MODULATIONS = {
     "dpwm2": "Discontinuous PWM DPWM2",
     "dpwmmax": "Discontinuous PWM DPWMMAX",
     "sync": "Synchronous PWM (pulses per period)",
+    "pattern": "Pulse pattern (table of angles against M)",
     "she": "Programmed pattern (switching angles)",
     "sixstep": "Six-step (square wave)",
 }
@@ -62,7 +67,12 @@ CARRIER_BASED = {"svpwm", "spwm", "spwm3", "dpwm0", "dpwm1", "dpwm2", "dpwmmax",
 #: largest modulation index (peak phase voltage / (Udc/2)) of each family
 M_LINEAR = {"svpwm": 2 / math.sqrt(3), "spwm": 1.0, "spwm3": 2 / math.sqrt(3), "dpwm0": 2 / math.sqrt(3),
             "dpwm1": 2 / math.sqrt(3), "dpwm2": 2 / math.sqrt(3), "dpwmmax": 2 / math.sqrt(3),
-            "sync": 2 / math.sqrt(3), "she": 4 / math.pi, "sixstep": 4 / math.pi}
+            "sync": 2 / math.sqrt(3), "pattern": 4 / math.pi, "she": 4 / math.pi, "sixstep": 4 / math.pi}
+
+#: modulations whose edges come from angles, not from a carrier
+ANGLES = {"pattern", "she", "sixstep"}
+#: sampling of the references (REQ-HARM-042) → updates per carrier period
+SAMPLING = {"natural": 0, "symmetrical": 1, "asymmetrical": 2}
 
 #: generic converter data (REQ-HARM-028); every field optional
 CONVERTER_DEFAULTS = {
@@ -70,6 +80,7 @@ CONVERTER_DEFAULTS = {
     "min_pulse_us": 10.0, "C_dc_mF": 0.0, "ESR_mohm": 0.0, "ESL_nH": 0.0, "carrier_group": "",
     "carrier_phase_deg": 0.0, "control_bw_Hz": 100.0, "damping_S": 0.0, "dc_compensation": True,
     "speed_factor": 1.0, "cable_R_mohm": 0.0, "cable_L_uH": 0.0, "current_bw_Hz": "",
+    "sampling": "natural", "sampling_delay": 1.0, "pulse_patterns": {},
 }
 DEFAULT_TABLE = [{"f0_to_Hz": None, "modulation": "svpwm", "f_sw_Hz": None, "pulses": None, "angles_deg": "",
                   "hyst_Hz": 0.0}]
@@ -177,7 +188,8 @@ class ConverterSpec:
         """Row of the modulation table for the fundamental frequency ``f1`` (Hz), REQ-HARM-028: by fundamental
         frequency, never by vehicle speed. ``rising``: direction for the hysteresis (None = thresholds as given)."""
         rows = parse_table(self.table)
-        for r in rows:
+        for k, r in enumerate(rows):
+            r["row"] = k
             to = r["f0_to_Hz"]
             if to is None:
                 return self._complete(r)
@@ -191,7 +203,27 @@ class ConverterSpec:
         r = dict(r)
         if r["modulation"] in CARRIER_BASED and r["modulation"] != "sync" and not r["f_sw_Hz"]:
             r["f_sw_Hz"] = self.f_sw_default
+        if r["modulation"] == "pattern":
+            table = (self.get("pulse_patterns") or {}).get(r["pattern"])
+            if not table:
+                raise ValueError(f"{self.name}: the modulation uses the pulse pattern «{r['pattern']}», which the converter "
+                                 f"does not have")
+            bad = pp.check({k: v for k, v in table.items() if k != "messages"}, f"Pulse pattern «{r['pattern']}»", self.topology)
+            if bad:
+                raise ValueError(f"{self.name}: {bad[0]}")
+            r["table"] = pp.Pattern(table)
+            r["pulses"] = r["table"].pulses
         return r
+
+    def updates(self) -> tuple[int, float]:
+        """Updates of the references per carrier period (0 = natural sampling) and calculation delay in updates."""
+        u = SAMPLING.get(str(self.get("sampling")), 0)
+        return u, max(_f(self.get("sampling_delay"), 1.0), 0.0) if u else 0.0
+
+    def lag(self, f_sw: float) -> float:
+        """Mean delay (s) between the reference and the voltage: the calculation delay plus half an update held."""
+        u, d = self.updates()
+        return (d + 0.5) / (u * f_sw) if u and f_sw else 0.0
 
 
 def parse_table(table) -> list[dict]:
@@ -212,9 +244,11 @@ def parse_table(table) -> list[dict]:
         to = r.get("f0_to_Hz")
         rows.append({"f0_to_Hz": None if to in (None, "") else float(to), "modulation": mod,
                      "f_sw_Hz": _f(r.get("f_sw_Hz"), 0) or None, "pulses": int(_f(r.get("pulses"), 0)) or None,
-                     "angles_deg": ang, "hyst_Hz": _f(r.get("hyst_Hz"), 0)})
+                     "angles_deg": ang, "pattern": str(r.get("pattern") or "").strip(), "hyst_Hz": _f(r.get("hyst_Hz"), 0)})
         if mod == "sync" and not rows[-1]["pulses"]:
             raise ValueError("Synchronous PWM needs its number of pulses per period")
+        if mod == "pattern" and not rows[-1]["pattern"]:
+            raise ValueError("Choose the pulse pattern of the range")
     rows.sort(key=lambda x: (x["f0_to_Hz"] is None, x["f0_to_Hz"] or 0))
     return rows
 
@@ -251,7 +285,9 @@ def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim
     if M_fixed is not None:
         s = _state_at_voltage(state, mot.psi_rated, M_fixed * Udc / 2, T, n_rpm)
     elif abs(s["v"]) > V_max:                                    # not enough voltage: lower the flux
-        lo, hi = psi * 1e-3, psi
+        lo, hi = _pull_out(state, mot.psi_rated, psi), psi
+        if abs(state(lo)["v"]) > V_max:
+            raise ValueError(f"The motor cannot give {T:.0f} N·m at {n_rpm:.0f} rpm with {Udc:.0f} V on the DC link")
         for _ in range(80):
             mid = 0.5 * (lo + hi)
             if abs(state(mid)["v"]) > V_max:
@@ -260,8 +296,6 @@ def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim
                 lo = mid
         s = state(lo)
         limited = True
-        if abs(s["v"]) > V_max * 1.001:
-            raise ValueError(f"The motor cannot give {T:.0f} N·m at {n_rpm:.0f} rpm with {Udc:.0f} V on the DC link")
     v, i = s["v"], s["i"]
     Z = complex(mot.Z(np.array([s["w1"]]), wr)[0])
     return {"T_Nm": T, "n_rpm": n_rpm, "f1_Hz": s["w1"] / (2 * math.pi), "slip_Hz": s["w_sl"] / (2 * math.pi),
@@ -270,18 +304,30 @@ def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim
             "M": abs(v) / (Udc / 2), "voltage_limited": limited, "model_check": abs(Z * i - v) / max(abs(v), 1e-9)}
 
 
+def _pull_out(state, psi_rated: float, psi: float) -> float:
+    """Flux of the least stator voltage that gives the torque, looking from the flux ``psi``: the pull-out point. Below it
+    the slip grows without limit, and in braking the stator frequency even falls back towards zero with a small voltage:
+    that second solution is not a point where a motor can work, so it is never reached."""
+    grid = psi_rated * np.geomspace(0.01, 1.3, 400)
+    v = np.array([abs(state(x)["v"]) for x in grid])
+    k = int(np.argmin(np.abs(grid - psi)))
+    while k > 0 and v[k - 1] < v[k]:
+        k -= 1
+    while k < len(grid) - 1 and v[k + 1] < v[k]:
+        k += 1
+    return float(grid[k])
+
+
 def _state_at_voltage(state, psi_rated: float, V: float, T: float, n_rpm: float) -> dict:
     """State whose stator voltage has the amplitude ``V``, on the branch where more flux needs more voltage."""
-    grid = psi_rated * np.geomspace(0.02, 1.3, 200)
-    v = np.array([abs(state(x)["v"]) for x in grid])
-    k = int(np.argmin(v))
-    if V < v[k]:
+    low, top = _pull_out(state, psi_rated, 1.3 * psi_rated), 1.3 * psi_rated
+    if V < abs(state(low)["v"]):
         raise ValueError(f"The motor cannot give {T:.0f} N·m at {n_rpm:.0f} rpm with the voltage of the fixed pulse "
                          f"pattern ({V:.0f} V peak per phase)")
-    if V > v[-1]:
+    if V > abs(state(top)["v"]):
         raise ValueError(f"The fixed pulse pattern gives {V:.0f} V peak per phase: at {n_rpm:.0f} rpm the motor would "
                          f"be over 130 % of its rated flux. Use this pattern only at higher fundamental frequency")
-    lo, hi = grid[k], grid[-1]
+    lo, hi = low, top
     for _ in range(80):
         mid = 0.5 * (lo + hi)
         if abs(state(mid)["v"]) < V:
@@ -294,10 +340,33 @@ def _state_at_voltage(state, psi_rated: float, V: float, T: float, n_rpm: float)
 def fixed_index(mode: dict) -> float | None:
     """Modulation index of a pattern whose angles are fixed (six-step, programmed pattern); None when the modulation
     sets the voltage by itself."""
+    if mode["modulation"] == "pattern":
+        t = mode["table"]
+        return pp.fundamental(t.A[0], t.start) if t.fixed else None
     if mode["modulation"] not in ("she", "sixstep"):
         return None
-    a = np.radians(mode["angles_deg"] if mode["modulation"] == "she" else [])
-    return 4 / math.pi * float(1 + 2 * np.sum((-1.0) ** np.arange(1, len(a) + 1) * np.cos(a)))
+    return pp.fundamental(mode["angles_deg"] if mode["modulation"] == "she" else [])
+
+
+def index_range(mode: dict) -> tuple[float, float]:
+    """Smallest and largest modulation index that the modulation of a range can give."""
+    if mode["modulation"] == "pattern":
+        return float(mode["table"].M[0]), float(mode["table"].M[-1])
+    return 0.0, M_LINEAR[mode["modulation"]]
+
+
+def mode_label(mode: dict) -> str:
+    """Short name of a modulation range: «SVPWM 750 Hz», «OPP 5 (5 pulses)»."""
+    m = mode["modulation"]
+    if m == "pattern":
+        return f"{mode['pattern']} ({mode['pulses']} pulses)"
+    if m == "she":
+        return f"Fixed angles ({2 * len(mode['angles_deg']) + 1} pulses)"
+    if m == "sixstep":
+        return "Six-step"
+    if m == "sync":
+        return f"Synchronous PWM ({mode['pulses']} pulses)"
+    return f"{ {'spwm': 'Sinusoidal PWM', 'spwm3': 'Sinusoidal PWM + 3rd'}.get(m, m.upper())} {mode['f_sw_Hz']:g} Hz"
 
 
 # =========================================================================== modulation
@@ -383,15 +452,6 @@ class Switch:
         return np.diff(np.interp(x, kt, np.r_[0.0, np.cumsum(np.diff(kt) * lev)])) * (N / self.T)
 
 
-def _pattern_edges(angles_deg: list) -> tuple[np.ndarray, np.ndarray]:
-    """Edges (rad, sine reference) over one period of a two-level pattern with quarter-wave symmetry: +1 from 0,
-    toggling at each switching angle of the first quarter; v(π − u) = v(u) and v(u + π) = −v(u)."""
-    a = np.radians(np.array(sorted(angles_deg), float))
-    half = np.r_[0.0, a, math.pi - a[::-1]]
-    up = np.arange(len(half)) % 2 == 0
-    return np.r_[half, half + math.pi], np.r_[up, ~up]
-
-
 # =========================================================================== synthesis (REQ-HARM-031)
 @dataclass
 class Window:
@@ -408,7 +468,7 @@ def make_window(f1: float, mode: dict, dt_max: float, n_max: int = 2 ** 21) -> W
     if f1 < 0.2:
         raise ValueError("Fundamental frequency below 0.2 Hz: give a speed above standstill")
     mod = mode["modulation"]
-    if mod in ("sync", "she", "sixstep"):
+    if mod == "sync" or mod in ANGLES:
         N0, f1a = 1, f1
         f_sw = f1 * (mode["pulses"] or 1) if mod == "sync" else 0.0
     else:
@@ -437,23 +497,40 @@ def switches(spec: ConverterSpec, mode: dict, w: Window, M: float, ang0: float, 
     function, the upper switch. NPC: the outer upper (+) and the outer lower (−) states."""
     mod = mode["modulation"]
     three = spec.topology == "3L-NPC"
-    if mod in ("she", "sixstep"):
-        e, up = _pattern_edges([] if mod == "sixstep" else mode["angles_deg"])
+    if mod in ANGLES:
+        start = mode["table"].start if mod == "pattern" else "high"
+        e, up = pp.edges(mode["table"].angles(M) if mod == "pattern" else [] if mod == "sixstep" else mode["angles_deg"], start)
         legs = []
-        for k in range(3):                            # u = θ + π/2 − 2πk/3 = 2π·f1·t + ang0 + π/2 − 2πk/3
+
+        def at(e, up, k):                             # u = θ + π/2 − 2πk/3 = 2π·f1·t + ang0 + π/2 − 2πk/3
             t = np.mod(e - ang0 - math.pi / 2 + 2 * math.pi * k / 3, 2 * math.pi) / (2 * math.pi * w.f1)
-            t = np.where(t >= w.T, 0.0, t)
-            hi = Switch(t, up, True, w.T)
-            legs.append([(1, hi), (-1, Switch(t, ~up, False, w.T))] if three else [(1, hi)])
+            return Switch(np.where(t >= w.T, 0.0, t), up, True, w.T)
+        for k in range(3):
+            hi = at(e, up, k)
+            low = at(e + math.pi, up, k) if start == "zero" else Switch(hi.t, ~hi.up, False, w.T)
+            legs.append([(1, hi), (-1, low)] if three else [(1, hi)])
         return legs
     t = np.arange(w.N) * (w.T / w.N)
-    theta = 2 * math.pi * w.f1 * t + ang0
+    ph0 = _f(spec.get("carrier_phase_deg")) / 360.0
+    f_c = w.f1 * mode["pulses"] if mod == "sync" else w.f_sw
+    if mod == "sync":                                 # the carrier follows the angle of the reference
+        ph0 += mode["pulses"] * ang0 / (2 * math.pi)
+    phase = f_c * t + ph0                             # carrier periods; peak at the whole numbers
+    n_up, delay = spec.updates()
+    lead = 0.0
+    if n_up and not ideal:                            # REQ-HARM-042: the reference of the last update, held
+        t_ref = ((np.floor(phase * n_up + 1e-9) - delay) / n_up - ph0) / f_c
+        lead = 2 * math.pi * w.f1 * spec.lag(f_c)     # the control compensates the mean lag at the fundamental
+        if Udc_t is not None:
+            Udc_t = np.interp(t_ref, t, Udc_t, period=w.T)
+    else:
+        t_ref = t
+    theta = 2 * math.pi * w.f1 * t_ref + ang0 + lead
     refs = np.array([M * np.cos(theta - 2 * math.pi * k / 3) for k in range(3)])
     refs = refs + _zero_sequence(refs, mod, theta)[None, :]
     if Udc_t is not None and not ideal:
         refs = refs * (Udc_nom / np.maximum(Udc_t, 1.0))[None, :]
-    ph0 = _f(spec.get("carrier_phase_deg")) / 360.0
-    c = _triangle(theta * mode["pulses"] / (2 * math.pi) + ph0 if mod == "sync" else w.f_sw * t + ph0)     # −1…1
+    c = _triangle(phase)                              # −1…1
     t_min = 0.0 if ideal else _f(spec.get("min_pulse_us")) * 1e-6
     out = []
     for r in refs:
@@ -523,18 +600,18 @@ def _load_impedance(spec: ConverterSpec, f: np.ndarray, f1: float, f_sw: float, 
     return Zt, Zc
 
 
-def _phase_currents(spec: ConverterSpec, v_leg: np.ndarray, w: Window, speed_rpm: float) -> tuple:
+def _phase_currents(v_leg: np.ndarray, w: Window, Z: tuple) -> tuple:
     """Phase currents from the phase-to-neutral voltages through the motors fed (per spectral line, exact).
 
     The current control acts as a virtual impedance in the synchronous frame (PI tuned by internal model control:
     k_p = ω_c·Lσ, k_i = ω_c·R) for the components below half the switching frequency: it rejects the slow current
     errors that asynchronous PWM leaves near the fundamental (beats at a near-integer pulse ratio), as the real
-    control does, and lets the switching ripple through. The fundamental itself is held exactly (closed loop)."""
+    control does, and lets the switching ripple through. The fundamental itself is held exactly (closed loop).
+    ``Z``: the frequencies of the FFT and the impedances of :func:`_load_impedance` at them."""
     vs = (2 / 3) * (v_leg[0] + A * v_leg[1] + A ** 2 * v_leg[2])
-    f = np.fft.fftfreq(w.N, d=w.T / w.N)
+    f, Zt, Zc = Z
     half = np.exp(1j * math.pi * f * w.T / w.N)                  # samples at the cell centres, half a cell late
     V = np.fft.fft(vs) / half / np.sinc(f * w.T / w.N)           # the cells hold mean values: undo their averaging
-    Zt, Zc = _load_impedance(spec, f, w.f1, w.f_sw or w.f1 * 9, speed_rpm)
     I = V / (Zt + Zc)
     i_s = np.fft.ifft(I * half)
     i_ph = np.array([np.real(i_s), np.real(A ** 2 * i_s), np.real(A * i_s)])
@@ -542,17 +619,18 @@ def _phase_currents(spec: ConverterSpec, v_leg: np.ndarray, w: Window, speed_rpm
 
 
 def synthesise(spec: ConverterSpec, op: dict, Udc: float, f_max: float, Udc_t=None, ideal: bool = False,
-               rising: bool | None = None, mode: dict | None = None, max_iter: int = 4) -> dict:
+               rising: bool | None = None, mode: dict | None = None, max_iter: int = 4, grid: float = 1.0) -> dict:
     """DC-side current of one converter at an operating point (REQ-HARM-029…031).
 
     ``op``: from :func:`operating_point` (per motor; the converter feeds ``len(spec.motors)`` of them).
     ``Udc_t``: callable t → DC-link voltage (ripple), or None for a constant ``Udc``.
     ``ideal``: sinusoidal motor currents, no dead time, no drops, no minimum pulse (verification, REQ-HARM-034).
+    ``grid``: size of the time cells against the usual one; 4 changes the bands of the spectrum by less than 0.5 %.
     Returns the frequencies (Hz) and complex RMS phasors of the DC current, plus the waveforms' diagnostics."""
     mode = mode or spec.mode(op["f1_Hz"], rising)
     td = 0.0 if ideal else _f(spec.get("dead_time_us")) * 1e-6
     f_sw_est = mode["f_sw_Hz"] or op["f1_Hz"] * (mode["pulses"] or 1)
-    dt_max = min(1 / max(f_sw_est, 50) / 400, 1 / max(16 * f_max, 1.0))        # edges are exact: the dead time needs no grid
+    dt_max = grid * min(1 / max(f_sw_est, 50) / 400, 1 / max(16 * f_max, 1.0))        # edges are exact: the dead time needs no grid
     w = make_window(op["f1_Hz"], mode, dt_max)
     three = spec.topology == "3L-NPC"
     t = (np.arange(w.N) + 0.5) * (w.T / w.N)                     # cell centres: voltages, currents, DC current
@@ -575,6 +653,9 @@ def synthesise(spec: ConverterSpec, op: dict, Udc: float, f_max: float, Udc_t=No
     k1 = w.N0                                                    # FFT bin of the fundamental (positive sequence)
     out = None
     i_ph = None
+    if not ideal:
+        fs = np.fft.fftfreq(w.N, d=w.T / w.N)
+        Z = (fs, *_load_impedance(spec, fs, w.f1, w.f_sw or w.f1 * 9, op["n_rpm"]))
     for it in range(max_iter):
         M = abs(V_ref) / (Udc / 2)
         sw = switches(spec, mode, w, M, float(np.angle(V_ref)), U_ref, Udc, ideal)
@@ -589,7 +670,7 @@ def synthesise(spec: ConverterSpec, op: dict, Udc: float, f_max: float, Udc_t=No
             i_ph = np.array([abs(I_ref) * np.cos(th - 2 * math.pi * k / 3) for k in range(3)])
         hi, lo = cells(sw, i_ph)
         v_leg = _leg_voltages(spec, hi, lo, i_ph, U_t, False)
-        i_ph, V, I, Zt, f = _phase_currents(spec, v_leg, w, op["n_rpm"])
+        i_ph, V, I, Zt, f = _phase_currents(v_leg, w, Z)
         I1 = I[k1] / w.N                                         # fundamental of the space vector = peak phasor
         out = (hi, lo, i_ph, (V, I, Zt, f))
         err = I_ref - I1
@@ -639,6 +720,12 @@ def input_admittance(spec: ConverterSpec, f: np.ndarray, P_dc: float, Udc: float
     Without ``op`` only the constant-power and damping terms are given."""
     f = np.asarray(f, float)
     c = compensation(spec, f)
+    if op is not None:                                            # sampled control: held and late (REQ-HARM-042)
+        m = op.get("mode") or spec.mode(op["f1_Hz"])
+        if m["modulation"] in CARRIER_BASED:
+            f_c = m.get("f_sw_Hz") or abs(op["f1_Hz"]) * m["pulses"]
+            if spec.updates()[0]:
+                c = c * np.sinc(f / (spec.updates()[0] * f_c)) * np.exp(-2j * math.pi * f * spec.lag(f_c))
     Y = -c * P_dc / max(Udc, 1.0) ** 2
     if damping:
         Y = Y + _f(spec.get("damping_S")) / (1 + 1j * f / max(_f(spec.get("control_bw_Hz"), 100.0), 1e-3))
@@ -646,8 +733,10 @@ def input_admittance(spec: ConverterSpec, f: np.ndarray, P_dc: float, Udc: float
         mode = op.get("mode") or spec.mode(op["f1_Hz"])
         f1 = abs(op["f1_Hz"])
         f_sw = mode.get("f_sw_Hz") or f1 * (mode.get("pulses") or 9)
-        if mode["modulation"] in ("sync", "she", "sixstep"):
-            f_sw = f1 * (mode.get("pulses") or 9)
+        if mode["modulation"] in ANGLES:
+            f_sw = 9 * f1                                         # as in the synthesis
+        elif mode["modulation"] == "sync":
+            f_sw = f1 * mode["pulses"]
         up, dn = (sum(_load_impedance(spec, x, f1, f_sw, op["n_rpm"])) for x in (f1 + f, f1 - f))
         Y = Y + (1 - c) * 0.75 * (op["V_peak"] / max(Udc, 1.0)) ** 2 * (1 / up + 1 / np.conj(dn))
     return Y

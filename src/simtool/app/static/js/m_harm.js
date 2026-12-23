@@ -661,13 +661,8 @@ page("harm.line", {
     const convs = S.project.architecture.nodes.filter((x) => x.type === "traction_inverter");
     const oos = new Set(L.out_of_service || []);
     const cases = (S.project.performance && S.project.performance.cases) || [];
-    const hifiForm = `<fieldset><legend>Operating point ${helpBtn("Each motor converter gets its own operating point from its motors: the speed of the vehicle with the gear ratio and wheel of each motor (and its speed factor), and the torque as a share of the envelope (negative = braking). Or a motor speed and torque for all of them.")}</legend>
-          ${bound("line", "op_input", "Given by", "", { options: [["vehicle", "Vehicle speed + effort"], ["motor", "Motor speed + torque"]] })}
-          ${(L.op_input || "vehicle") === "vehicle" ? bound("line", "speed_kmh", "Vehicle speed", "km/h", { placeholder: "30" }) + bound("line", "effort_pct", "Effort", "% of the envelope", { placeholder: "100", help: "Share of the traction envelope at that speed; negative: braking (share of the brake envelope)." })
-            : bound("line", "n_rpm", "Motor speed", "rpm") + bound("line", "T_Nm", "Torque per motor", "N·m", { help: "Negative: braking." })}
-          ${bound("line", "U_line_V", "Line voltage", "V", { ...ph("U_line_V"), help: "Voltage at the pantograph; the DC link of each converter is lower by the DC drop of the currents." })}
-        </fieldset>
-        <fieldset><legend>Motor converters ${helpBtn("Each motor converter of the architecture is a source of its own, through its own path. Their data (modulation by fundamental frequency, dead time, semiconductors, own capacitor, carrier group, control) are in the power architecture, in the form of each converter, section «Harmonics: converter».")}</legend>
+    const hifiForm = `${swForm(L, ph)}
+        <fieldset><legend>Motor converters ${helpBtn("Each motor converter of the architecture is a source of its own, through its own path. Their data (EMC model .simemc, or typed: modulation by fundamental frequency, pulse patterns, dead time, sampling, control) are in the power architecture, in the form of each converter.")}</legend>
           ${convs.map((x) => `<label class="check"><input type="checkbox" data-oos="${esc(x.id)}" ${oos.has(x.id) ? "" : "checked"}> ${esc(x.name)} in service</label>`).join("") || '<p class="hint">No motor converter in the architecture.</p>'}
           ${bound("line", "sum", "Combination at the pantograph", "", { options: [["independent", "Carrier rules (√N)"], ["ki95", "Summation factor k_i, 95 %"], ["ki995", "Summation factor k_i, 99.5 %"], ["worst", "Worst case (N)"]], help: "Independent carriers add their powers. Converters that share a carrier group (synchronised carriers, with their phase shift) add as phasors, so interleaving cancels what it cancels in reality. Factor k_i: amplitude that the sum of N independent units does not exceed with that confidence (four units at 95 %: 3.38 times one unit). Worst case: magnitudes add." })}
           <label class="check"><input type="checkbox" id="lnAdm" ${L.converter_admittance === false ? "" : "checked"}> Converters as constant-power loads ${helpBtn("Small-signal admittance of each converter at its DC terminals. The ripple that the modulator cancels leaves a constant-power load (negative resistance, it reduces the damping of the filter); the rest reaches the motors, which damp it.")}</label>
@@ -710,10 +705,9 @@ page("harm.line", {
           ${hasMeas ? `<p class="hint">${esc(m.name)} · ${esc(m.channel || "")}</p>` + bound("line", "overlay", "Measured spectrum", "", { options: [["max", "Maximum over windows"], ["mean", "Mean over windows"]] }) : '<p class="hint">Load a file on the Measurements page to overlay it.</p>'}
         </fieldset>
       </div></div>
-      <div class="stack">${r ? lineOut(r) : '<p class="empty">Press «Calculate».</p>'}
-        ${method !== "manual" ? `<div class="card"><div class="card-head"><span class="card-title">Worst case, run and validation</span>${helpBtn("Worst case per frequency over the traction and braking envelope (every speed, full and half effort, both sides of every modulation change); the line current along a Performance case (spectrogram); and the adjustment of uncertain parameters to the measurement overlaid.")}</div><div class="card-body form">
-          <div class="row"><button type="button" class="btn" id="lnEnv">Worst case over the envelope</button>
-          <select id="lnCase" aria-label="Performance case">${cases.map((c) => `<option value="${esc(c.id)}">${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select><button type="button" class="btn" id="lnRunCase" ${cases.length ? "" : "disabled"}>Along this case</button></div>
+      <div class="stack">${r ? (r.sweep ? swHtml(r) : r.method !== "manual" ? '<div class="row"><button type="button" class="btn small" id="lnBack">Back to the whole envelope</button></div>' : "") + lineOut(r) : `<p class="empty">${LINE_BUSY || !c ? "Calculating every operating point…" : "Press «Calculate»."}</p>`}
+        ${method !== "manual" ? `<div class="card"><div class="card-head"><span class="card-title">Run and validation</span>${helpBtn("The line current along a Performance case (spectrogram); and the adjustment of uncertain parameters to the measurement overlaid.")}</div><div class="card-body form">
+          <div class="row"><select id="lnCase" aria-label="Performance case">${cases.map((c) => `<option value="${esc(c.id)}">${esc(c.id)} · ${esc(c.name || "")}</option>`).join("")}</select><button type="button" class="btn" id="lnRunCase" ${cases.length ? "" : "disabled"}>Along this case</button></div>
           ${hasMeas && S.ui.lineMeas ? `<div class="row wrap">${[["dead_time", "Dead time"], ["leakage", "Motor leakage"], ["esl", "DC-link ESL"], ["esr", "DC-link ESR"], ["control_bw", "Control bandwidth"]].map(([k, l]) => `<label class="check"><input type="checkbox" data-fit="${k}" ${["dead_time", "leakage"].includes(k) ? "checked" : ""}> ${l}</label>`).join("")}<button type="button" class="btn" id="lnFit">Fit to the measurement</button></div>` : '<p class="hint">Overlay a measurement to validate the model and adjust its uncertain parameters.</p>'}
         </div></div>` : ""}
         ${lineExtras()}</div></div>`;
@@ -730,10 +724,12 @@ page("harm.line", {
     });
     if ($("lnAdm")) $("lnAdm").onchange = (ev) => { L.converter_admittance = ev.target.checked; lineChanged(); };
     if ($("lnHb")) $("lnHb").onchange = (ev) => { L.interaction = ev.target.checked; lineChanged(); };
-    if ($("lnEnv")) $("lnEnv").onclick = async () => {
-      const x = await job("Worst case over the envelope: every speed, full and half effort, traction and braking…", "/api/line/envelope", { project: S.project });
-      if (x) { S.ui.lineEnv = x; refresh(); }
-    };
+    if (r && r.sweep) swBind(el, r.sweep, (pt) => {
+      Object.assign(L, { scope: "point", op_input: "vehicle", speed_kmh: pt.v, effort_pct: pt.e });
+      markDirty("harm");
+      lineRun();
+    });
+    if ($("lnBack")) $("lnBack").onclick = () => { L.scope = "envelope"; markDirty("harm"); lineRun(); };
     if ($("lnRunCase")) $("lnRunCase").onclick = async () => {
       const cs = $("lnCase").value;
       const x = await busy(`Line current along ${cs}…`, () => api("/api/line/run", { project: S.project, case: cs }));
@@ -771,12 +767,11 @@ async function lineRun(quiet = false) {
   LINE_BUSY = true;
   let r;
   try {
-    if (quiet) {
-      try { r = await api("/api/line/report", body); } catch (e) { if (seq === LINE_SEQ) S.cache["harm.line"] = { data: null, stale: false, error: e.message }; r = null; }
-    } else r = await job("Calculating the line harmonics…", "/api/line/report", body);
+    r = await job("Calculating the line harmonics…", "/api/line/report", body, { quiet });
   } finally { if (seq === LINE_SEQ) LINE_BUSY = false; }
   if (seq !== LINE_SEQ) return;
   if (r) S.cache["harm.line"] = { data: r, stale: false };
+  else if (quiet) S.cache["harm.line"] = { data: null, stale: false };
   if (S.route === "harm.line") refresh();
 }
 
@@ -818,11 +813,6 @@ function nice(v) { return Number.isInteger(v) ? fmt(v, 0) : Math.abs(v) >= 100 ?
 
 function lineExtras() {
   let h = "";
-  const e = S.ui.lineEnv;
-  if (e) h += `<div class="card"><div class="card-head"><span class="card-title">Worst case over the envelope</span><span class="grow"></span><button type="button" class="btn small" onclick="S.ui.lineEnv=null;refresh()">Close</button></div>
-    ${e.evaluation.length ? `<div class="card-body">${e.evaluation.map((x) => `<b>${esc(x.id)}</b> ${badge(x.pass)}`).join(" · ")}</div>` : ""}${figuresHtml(e.figures, false)}
-    <details class="card-body"><summary>${e.points.length} operating points</summary><div class="table-wrap"><table class="table"><thead><tr><th class="num">Speed (km/h)</th><th class="num">Effort (%)</th><th class="num">Line current (A RMS)</th><th>Stability</th><th>Note</th></tr></thead><tbody>
-    ${e.points.map((p) => `<tr><td class="num">${fmt(p[0], 1)}</td><td class="num">${fmt(p[1], 0)}</td><td class="num">${p[2] != null ? sig(p[2]) : "—"}</td><td>${esc(p[3])}</td><td class="muted">${esc(p[4])}</td></tr>`).join("")}</tbody></table></div></details></div>`;
   const rr = S.ui.lineRunRes;
   if (rr) h += `<div class="card"><div class="card-head"><span class="card-title">Line current along ${esc(rr.case)} · ${rr.n_points} instants</span><span class="grow"></span><button type="button" class="btn small" onclick="S.ui.lineRunRes=null;refresh()">Close</button></div>${figuresHtml(rr.figures, false)}
     <div class="table-wrap"><table class="table"><thead><tr><th class="num">Band (Hz)</th><th class="num">Maximum (A)</th><th class="num">At (s)</th></tr></thead><tbody>${rr.rows.map((x) => `<tr><td class="num">${fmt(x[0], 0)}</td><td class="num">${sig(x[1])}</td><td class="num">${fmt(x[2], 1)}</td></tr>`).join("")}</tbody></table></div></div>`;

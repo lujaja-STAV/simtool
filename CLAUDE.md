@@ -112,7 +112,9 @@ planning each version), `docs/PLATFORM.md`
   DC solution, path), `changes.py` (revision against the previous one), `view.py` (network view data), `store.py`
   (imported lists and component library in the user folder), `example.py` (invented lists of the example project).
 - `src/simtool/harmonics/`: harmonics module. Motor converters (REQ-HARM-025…039): `converter.py` (`Switch` = exact edge instants,
-  `synthesise`, `input_admittance`), `hifi.py` (`compute_point`, `_interaction`, `combine`, `k_i`), `linereport.py`. Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
+  `synthesise`, `input_admittance`), `hifi.py` (`compute_point`, `_interaction`, `combine`, `k_i`), `linereport.py`. EMC model of a converter `.simemc` (REQ-HARM-040…043): `emcfile.py` (checks,
+  `effective(params)` = model over typed data), `emclib.py` (library), `patterns.py` (angles against M, paste, optimal
+  pattern), `hifi.sweep` (every operating point); UI `js/m_converter.js` (form) and `js/m_linesweep.js` (cloud). Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
   Adding an element = class with `@register("type")` + `from_dict`; the solvers are not touched.
 - Languages (REQ-GEN-089): `src/simtool/i18n/` (`es.json`, `va.json` keyed by the English text; `{}` keys are
   templates whose parts are translated again; a missing text stays English). Python: `i18n.tr(s)` and `i18n.fmt(template,

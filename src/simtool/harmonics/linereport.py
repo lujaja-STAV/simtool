@@ -90,12 +90,14 @@ DEFAULTS = {"input": "power", "P_kW": None, "T_Nm": None, "n_rpm": None, "effici
             # high-fidelity model (REQ-HARM-025…036)
             "method": "hifi", "op_input": "vehicle", "speed_kmh": 30.0, "effort_pct": 100.0, "out_of_service": [],
             "interaction": False, "converter_admittance": True, "representation": "current", "bin_Hz": 10.0,
-            "cables": "ideal"}
+            "cables": "ideal",
+            # every operating point of the envelope (REQ-HARM-043)
+            "scope": "envelope", "sweep_speeds": 32, "sweep_efforts": "100, 50, -100, -50", "C_tol_pct": -10.0, "L_tol_pct": 0.0}
 METHODS = {"hifi": "High fidelity: time-domain synthesis of every converter",
            "fast": "Fast: analytic lines with sinusoidal motor currents",
            "manual": "Manual operating point (one converter type, power, M, cos φ typed)"}
 NUMERIC = ("P_kW", "cos_phi", "U_line_V", "f0_Hz", "f_sw_Hz", "R_term_ohm", "L_term_mH", "f_max_Hz", "efficiency",
-           "speed_kmh", "effort_pct", "bin_Hz")
+           "speed_kmh", "effort_pct", "bin_Hz", "sweep_speeds", "C_tol_pct", "L_tol_pct")
 
 
 def defaults(project: dict) -> dict:
@@ -105,7 +107,8 @@ def defaults(project: dict) -> dict:
     invs = g.of_type("traction_inverter")
     pt = g.of_type("pantograph")
     U = float(pt[0]["params"].get("U_line_V") or 750) if pt else 750.0
-    fsw = float(invs[0]["params"].get("f_sw_Hz") or 1000) if invs else 1000.0
+    from .emcfile import effective
+    fsw = float(effective(invs[0]["params"]).get("f_sw_Hz") or 1000) if invs else 1000.0
     P = sum(float(n["params"].get("P_kW") or 0) for n in invs) or 400.0
     eta = float(invs[0]["params"].get("efficiency") or 0.97) if invs else 0.97
     return {**DEFAULTS, "U_line_V": U, "P_kW": P, "f_sw_Hz": fsw, "n_converters": max(len(invs), 1),
@@ -123,6 +126,9 @@ def settings(project: dict) -> dict:
         except (TypeError, ValueError):
             raise ValueError(f"{k} = {s[k]!r} is not a number") from None
     s["n_converters"] = max(int(float(s["n_converters"])), 1)
+    s["sweep_speeds"] = int(s["sweep_speeds"])
+    if s["scope"] not in ("point", "envelope") or s["method"] == "manual":
+        s["scope"] = "point"
     if s["method"] not in METHODS:
         s["method"] = "hifi"
     if s["method"] != "manual":                     # REQ-HARM-027: the √N / N factor is replaced by the carrier rules
@@ -185,18 +191,28 @@ def transfer(project: dict, s: dict, f: np.ndarray, vi: dict | None = None) -> n
 
 def compute(project: dict, reqs: list[dict] | None = None, meas: dict | None = None) -> dict:
     s = settings(project)
-    if s["method"] != "manual":
+    if s["method"] == "manual":
+        return _compute_manual(project, s, reqs, meas)
+    if s["scope"] == "point":
         return compute_hifi(project, s, reqs, meas)
-    return _compute_manual(project, s, reqs, meas)
+    from . import hifi                                          # REQ-HARM-043: the envelope, then its critical point in detail
+    sel = [r for r in (reqs or []) if r.get("quantity") == "line_current" and (not s["requirement"] or r.get("id") == s["requirement"])]
+    sw = hifi.sweep(project, s, sel)
+    p = sw["points"][sw["critical"]]
+    corner = sw["critical_band"]["corner"] if sw["critical_band"] else p["corner"]
+    res = compute_hifi(project, {**s, "op_input": "vehicle", "speed_kmh": p["speed_kmh"], "effort_pct": p["effort_pct"],
+                                 "rising": p["rising"]}, reqs, meas, sw["setups"][corner])
+    return {**res, "sweep": sw, "corner": sw["corners"][corner]}
 
 
-def compute_hifi(project: dict, s: dict, reqs: list[dict] | None, meas: dict | None) -> dict:
+def compute_hifi(project: dict, s: dict, reqs: list[dict] | None, meas: dict | None, st=None) -> dict:
     """Every motor converter on its own, through its own path (REQ-HARM-025…036)."""
     from . import hifi
-    hr = hifi.compute_point(project, s)
+    hr = hifi.compute_point(project, s, st)
     st = hr["setup"]
     vi = st.vehicle_input
     f, line = hr["f"], hr["line"]
+    f_res = st.circuit.resonance_Hz()                            # with the tolerance of the circuit solved
     fh = np.logspace(0, math.log10(max(s["f_max_Hz"], 10)), 600)
     R_t = s["R_term_ohm"] if s["termination"] == "rl" else 0.0
     L_t = s["L_term_mH"] * 1e-3 if s["termination"] == "rl" else 0.0
@@ -218,9 +234,9 @@ def compute_hifi(project: dict, s: dict, reqs: list[dict] | None, meas: dict | N
         evals[-1]["pass"] = all(b["pass"] for b in evals[-1]["bands"])
     val = None
     if meas:
-        val = hifi.validation(hr, np.asarray(meas["f"], float), np.asarray(meas["v"], float), vi["resonance_Hz"])
+        val = hifi.validation(hr, np.asarray(meas["f"], float), np.asarray(meas["v"], float), f_res)
     c0 = next((c for c in hr["converters"] if c["op"] is not None), None)
-    return {"settings": s, "hifi": hr, "vehicle": vi, "f": f, "line": line, "f_res": vi["resonance_Hz"], "fh": fh,
+    return {"settings": s, "hifi": hr, "vehicle": vi, "f": f, "line": line, "f_res": f_res, "fh": fh,
             "Hh": Hh, "requirements": sel, "evaluation": evals, "measurement": meas, "validation": val,
             "op": _op_summary(hr, c0), "sum_factor": None}
 
@@ -503,7 +519,7 @@ def figures_hifi(res: dict) -> list[tuple[str, str, object]]:
     unit = req["unit"] if req else "A"
     label_u = "dBµA" if unit == "dBuA" else unit
     names = [c["name"] for c in hr["converters"]]
-    out = []
+    out = [("cloud", "Line current at every operating point", cloud_figure(res))] if res.get("sweep") else []
     if s.get("representation") == "voltage":
         from .hifi import voltage_source
         ser = []
@@ -534,6 +550,94 @@ def figures_hifi(res: dict) -> list[tuple[str, str, object]]:
                     f" against {req.get('id')}" if req else ""), f"Line current RMS ({label_u})", req, meas,
                     label="Model", f_max=s["f_max_Hz"], db=unit == "dBuA")))
     return out
+
+
+def cloud_figure(res: dict):
+    """Every line of every operating point, coloured by modulation range, with the limits (REQ-HARM-043)."""
+    from . import plotting
+    sw, s = res["sweep"], res["settings"]
+    req = display_req(res)
+    unit = req["unit"] if req else "A"
+    fig, (ax,) = plotting._fig(1, h=4.6)
+    good = [p for p in sw["points"] if "error" not in p]
+    for k in sorted({p["range"] for p in good}):
+        f, x = (np.concatenate([p[q] for p in good if p["range"] == k]) for q in ("f", "x"))
+        ok = f > 0
+        ax.plot(f[ok], in_unit(x[ok], unit), ".", ms=3.2, alpha=0.55, mew=0, color=plotting.SERIES[k % len(plotting.SERIES)], rasterized=True)
+        ax.plot([], [], "o", ms=6, color=plotting.SERIES[k % len(plotting.SERIES)], label=sw["ranges"][k]["label"])
+    if req:
+        plotting._limit_bands(ax, req)
+        ax.plot([], [], color=plotting.LIMIT, lw=2.2, label=f"Limit {req.get('id', '')}".strip())
+    crit = sw["critical_band"]
+    if crit and req and crit["req"] == req.get("id") and crit["value"]:
+        ax.plot([crit["f_c_Hz"]], [crit["value"]], "o", ms=11, mfc="none", mec=plotting.INK, mew=1.6, label="Most critical band", zorder=5)
+    if unit != "dBuA":
+        ax.set_yscale("log")
+    ax.set_xscale("log")
+    top = max(float(in_unit(p["x"], unit).max()) for p in good if len(p["x"]))
+    lims = [float(b["limit"]) for b in (req or {}).get("bands") or []]
+    hi = max([top, *lims])
+    ax.set_ylim(*((hi - 100, hi + 6) if unit == "dBuA" else (hi * 1e-5, hi * 2)))
+    ax.set_xlim(max(min(float(p["f"][p["f"] > 0].min()) for p in good if (p["f"] > 0).any()), 5), s["f_max_Hz"])
+    ax.set_xlabel("Frequency (Hz)")
+    ax.set_ylabel(f"Line current RMS ({'dBµA' if unit == 'dBuA' else unit})")
+    ax.set_title("Line current at every operating point", fontsize=11, loc="left")
+    ax.legend(frameon=False, fontsize=8)
+    return fig
+
+
+SWEEP_HEAD = ["Requirement", "Band (Hz)", "Limit", "Worst case", "Unit", "Margin (dB)", "Result", "Speed (km/h)", "Effort (%)",
+              "Modulation", "Input circuit"]
+
+
+def _band(b: dict) -> str:
+    return f"{b['f_c_Hz'] - b['bw_Hz'] / 2:g} to {b['f_c_Hz'] + b['bw_Hz'] / 2:g}"
+
+
+def sweep_rows(res: dict) -> list[list]:
+    """Worst value of every band of the requirements over the envelope and where it happens."""
+    sw, rows = res["sweep"], []
+    for b in sw["bands"]:
+        if b["point"] is None:
+            continue
+        p = sw["points"][b["point"]]
+        rows.append([b["req"], _band(b), b["limit"], _sig(b["value"]), "dBµA" if b["unit"] == "dBuA" else b["unit"],
+                     None if b["margin_dB"] > 900 else round(b["margin_dB"], 2), "Pass" if b["pass"] else "Fail",
+                     round(p["speed_kmh"], 1), round(p["effort_pct"], 0), p["mode"], sw["corners"][b["corner"]]])
+    return rows
+
+
+POINT_HEAD = ["Speed (km/h)", "Effort (%)", "f0 (Hz)", "M", "Modulation", "Line current (A RMS)", "Stable", "Note"]
+
+
+def point_note(p: dict) -> str:
+    n = []
+    if p.get("torque_limited"):
+        n.append("torque limited by the motor voltage")
+    if p.get("pattern_limited"):
+        n.append("pattern at its lowest index")
+    if not p.get("converged", True):
+        n.append("interaction not converged")
+    return "; ".join(n)
+
+
+def point_rows(res: dict) -> list[list]:
+    return [[round(p["speed_kmh"], 2), round(p["effort_pct"], 1), *([None, None, "", None, "", p["error"]] if "error" in p else
+             [round(p["f1_Hz"], 2), round(p["M"], 4), p["mode"], _sig(p["I_rms_A"]), "Yes" if p["stable"] else "No", point_note(p)])]
+            for p in res["sweep"]["points"]]
+
+
+def sweep_op_rows(res: dict) -> list[list]:
+    sw, s = res["sweep"], res["settings"]
+    return [["Operating points", sw["n_ok"], f"of {len(sw['points'])}"],
+            ["Speeds", s["sweep_speeds"], "and both sides of every modulation change"],
+            ["Efforts", ", ".join(f"{e:g}" for e in _efforts(s)), "% of the envelope (− braking)"],
+            ["Input circuit", "; ".join(sw["corners"]), "the worst of them counts"]]
+
+
+def _efforts(s: dict) -> list:
+    from .hifi import efforts
+    return efforts(s)
 
 
 def conv_rows(res: dict) -> list[list]:
@@ -587,6 +691,7 @@ def op_rows_hifi(res: dict) -> list[list]:
         r += [["Vehicle speed", ps["speed_kmh"], "km/h"],
               ["Effort", ps["effort_pct"], "% of the envelope (− braking)"]]
     r += [["Line voltage", s["U_line_V"], "V"],
+          *([["Input circuit", res["corner"], ""]] if res.get("corner") else []),
           ["Motor converters in service", len(_conv_live(res)), f"of {len(hr['converters'])}"],
           ["Combination at the pantograph", SUM_HIFI.get(s["sum"], s["sum"]), ""],
           *_ki_row(s, hr),
@@ -658,10 +763,13 @@ def pdf_hifi(project: dict, res: dict, theme: dict | None = None) -> bytes:
         "for information only and are not used.",
         "At the pantograph, independent carriers add their powers, a group of synchronised carriers adds as phasors "
         "with its phase shifts, and the worst case adds magnitudes; lines at different frequencies stay apart."])
+    if res.get("sweep"):
+        _pdf_sweep(rep, res)
     rep.table(["Parameter", "Value", "Unit"], op_rows_hifi(res), "Operating point, method and input circuit")
     rep.section("Motor converters")
+    _pdf_models(rep, hr)
     rep.table(CONV_HEAD, conv_rows(res), "Data, operating point and source of every motor converter", landscape=True)
-    figs = figures_hifi(res)
+    figs = [x for x in figures_hifi(res) if x[0] != "cloud"]
     rep.section("Spectra")
     for fid, title, fig in figs:
         rep.figure(fig, title + (" with the measurement overlaid" if fid == "line" and res.get("measurement") else ""))
@@ -679,18 +787,81 @@ def pdf_hifi(project: dict, res: dict, theme: dict | None = None) -> bytes:
         rep.text([f"Measurement: {res['measurement'].get('source') or res['measurement'].get('label', '')}. Error of "
                   f"the model per characteristic band (RMS of the band, model against measurement)."])
         rep.table(VAL_HEAD, val_rows(res), "Model against measurement per band")
-    if res.get("envelope"):
-        env = res["envelope"]
-        rep.section("Worst case over the envelope")
-        rep.text([f"Maximum per {env['bin_Hz']:g} Hz band over {len(env['points'])} operating points of the traction "
-                  f"and braking envelope (full and half effort, both sides of every modulation change)."])
     rep.table(LINE_HEAD_HIFI, line_rows_hifi(res, 20), "Strongest lines of the line current")
     return rep.build()
+
+
+def _pdf_sweep(rep, res: dict) -> None:
+    """The envelope in the PDF: cloud, worst case of every band and points left out (REQ-HARM-043)."""
+    sw = res["sweep"]
+    rep.section("Every operating point")
+    rep.text(["The line current is calculated at every operating point of the traction and braking envelope, with the nominal input "
+              "circuit and with its tolerance. Each point of the plot is one line of the spectrum of one operating point."])
+    rep.table(["Parameter", "Value", "Unit"], sweep_op_rows(res), "Operating points calculated")
+    rep.figure(cloud_figure(res), "Line current at every operating point")
+    rows = sweep_rows(res)
+    if rows:
+        rep.table(SWEEP_HEAD, rows, "Worst case of every band and operating point where it happens", status_col=6, landscape=True)
+    bad = [r for r in point_rows(res) if r[2] is None]
+    if bad:
+        rep.table(["Speed (km/h)", "Effort (%)", "Reason"], [[r[0], r[1], r[-1]] for r in bad], "Operating points that could not be calculated")
+    if any("error" not in p and not p["stable"] for p in sw["points"]):
+        rep.text(["Warning: the input circuit is unstable at some operating points; their results are not meaningful."])
+    rep.section("Most critical operating point")
+    p = sw["points"][sw["critical"]]
+    rep.text([f"The next pages show in detail the operating point with the smallest margin: {p['speed_kmh']:.1f} km/h, "
+              f"{p['effort_pct']:g} % effort, {p['mode']}." if sw["critical_band"] else
+              f"The next pages show in detail the operating point with the largest line current: {p['speed_kmh']:.1f} km/h, "
+              f"{p['effort_pct']:g} % effort, {p['mode']}."])
+
+
+def model_rows(hr: dict) -> list[list]:
+    """Origin of the data of every converter: its EMC model or the data typed in the project (REQ-HARM-040)."""
+    rows = []
+    for sp in hr["setup"].specs:
+        m = sp.params.get("emc_model") or {}
+        src = m.get("source") or {}
+        u, d = sp.updates()
+        pats = sp.get("pulse_patterns") or {}
+        used = [r["pattern"] for r in cv_table(sp) if r["modulation"] == "pattern"]
+        rows.append([sp.name, m.get("name") or "data typed in the project", m.get("supplier") or "",
+                     " · ".join(str(src[k]) for k in ("document", "revision", "date") if src.get(k)), ", ".join(src.get("assumed") or []),
+                     "Natural" if not u else f"{'Symmetrical' if u == 1 else 'Asymmetrical'}, delay {d:g}",
+                     ", ".join(f"{n} ({'calculated' if (pats.get(n) or {}).get('origin') == 'calculated' else 'supplier'})" for n in dict.fromkeys(used))])
+    return rows
+
+
+MODEL_HEAD = ["Converter", "EMC model", "Supplier", "Source", "Assumed values", "Sampling", "Pulse patterns"]
+
+
+def cv_table(spec) -> list[dict]:
+    from .converter import parse_table
+    return parse_table(spec.table)
+
+
+def _pdf_models(rep, hr: dict) -> None:
+    if any((d or {}).get("origin") == "calculated" for sp in hr["setup"].specs for n, d in (sp.get("pulse_patterns") or {}).items()
+           if n in {r["pattern"] for r in cv_table(sp)}):
+        rep.text(["The calculated pulse patterns have the minimum current distortion for their number of pulses. They are not data of "
+                  "the supplier: the real pattern can give other lines."])
+    rep.table(MODEL_HEAD, model_rows(hr), "Origin of the data of every motor converter", landscape=True)
 
 
 def excel_hifi(project: dict, res: dict, theme: dict | None = None) -> bytes:
     from ..core import xlsx
     book = xlsx.Book("Line Harmonics Report", project, theme)
+    if res.get("sweep"):
+        sw = res["sweep"]
+        if sweep_rows(res):
+            book.table("Worst case", SWEEP_HEAD, sweep_rows(res), kind="summary", status_col=7,
+                       description="Worst value of every band over the envelope and operating point where it happens.")
+        book.table("Operating points", POINT_HEAD, point_rows(res), widths={5: 30, 8: 50},
+                   description="Every operating point of the traction and braking envelope.")
+        book.table("Worst per frequency", ["f (Hz)", "Line (A)", "Speed (km/h)", "Effort (%)", "Modulation"],
+                   [[float(f), float(x), round(sw["points"][k]["speed_kmh"], 2), sw["points"][k]["effort_pct"], sw["points"][k]["mode"]]
+                    for f, x, k in zip(sw["f"], sw["worst"], sw["who"]) if k >= 0], widths={5: 30},
+                   description=f"Strongest line in every band of {sw['bin_Hz']:g} Hz over the envelope. The next sheets are the "
+                               f"most critical operating point.")
     if res["evaluation"]:
         book.table("Evaluation", ["Requirement"] + EVAL_HEAD[1:-2] + ["Measured", "Measured result"], eval_rows(res),
                    kind="summary", status_col=10, widths={2: 34},
@@ -699,6 +870,8 @@ def excel_hifi(project: dict, res: dict, theme: dict | None = None) -> bytes:
                widths={1: 44, 2: 60}, description="Method, operating point and input circuit.")
     book.table("Converters", CONV_HEAD, conv_rows(res), kind="summary",
                description="Data, operating point and source of every motor converter.")
+    book.table("Data origin", MODEL_HEAD, model_rows(res["hifi"]), widths={2: 34, 4: 34, 5: 30},
+               description="EMC model of every motor converter, or the data typed in the project.")
     f, line = res["f"], res["line"]
     book.table("Line spectrum", ["f (Hz)", "Line (A)", "Line (dBµA)"],
                [[round(float(f[k]), 3), float(line[k]), round(float(20 * np.log10(max(line[k], 1e-12) / 1e-6)), 2)]

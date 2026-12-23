@@ -21,7 +21,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - **Line Harmonics Report** (module in development): summation factor k_i at 95 % or 99.5 % for independent converters
   (REQ-HARM-037) and «Cables: ideal» by default (REQ-HARM-039).
 
+- **EMC model of each motor converter, `.simemc`** (module in development, REQ-HARM-040): a file with the power stage, the
+  modulation by fundamental frequency, the pulse patterns, the sampling, the control and the source of the data. It is
+  checked completely, kept in the library of the computer and copied into the project. The converter has its own form,
+  with its modulation ranges drawn against the fundamental frequency; «Save as .simemc…» makes the file.
+- **Pulse patterns as tables of angles against the modulation index** (REQ-HARM-041): paste the table of the supplier
+  (degrees or radians, any reference of M) or let simtool calculate the pattern with the least current distortion;
+  waveform, spectrum and distortion at every index.
+- **Sampling of the references** (REQ-HARM-042): natural, regular symmetrical or asymmetrical, with the calculation delay.
+- **Line Harmonics Report at every operating point** (REQ-HARM-043): the whole traction and braking envelope as a cloud of
+  points coloured by modulation, with the tolerance of the filter capacitances, the worst case of every band and where it
+  happens; then the most critical point in detail. Also in the PDF and Excel reports.
+
 ### Fixed
+- **Line Harmonics Report, braking at high speed** (REQ-HARM-044): the motor model could take a false operating point beyond
+  the pull-out torque, with a stator frequency near zero.
 - **Line Harmonics Report, high fidelity** (REQ-HARM-038): exact switching instants (the rounding gave false line currents
   near the resonance of the input filter), programmed patterns and six-step with the right power, and converters, motors
   and input filter solved together to convergence. Checked against the exact solution of the switched circuit; also

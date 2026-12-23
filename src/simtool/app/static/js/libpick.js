@@ -15,6 +15,8 @@ function lpFigures(fam, x) {
       f.c_peak_30s ? `${fmt(f.c_peak_30s, 0)}C` : ""].filter(Boolean).join(" · ");
     return [f.U_nom_V != null ? `${fmt(f.U_nom_V, 2)} V` : "", f.capacity_Ah != null ? `${fmt(f.capacity_Ah, 1)} Ah` : ""].filter(Boolean).join(" · ");
   }
+  if (fam === "converter") return [f.topology === "2L" ? tr("Two-level") : f.topology ? tr("Three-level NPC") : "", f.f_sw_max_Hz ? `${[...new Set([f.f_sw_min_Hz, f.f_sw_max_Hz])].map((x) => fmt(x, 0)).join("–")} Hz` : "",
+    f.patterns ? tr(`${f.patterns} pulse pattern${f.patterns === 1 ? "" : "s"}`) : ""].filter(Boolean).join(" · ");
   return [f.ZP != null ? tr(`${f.ZP} pole pairs`) : "", f.U_TRAC_V != null ? `${fmt(f.U_TRAC_V, 0)} V` : "",
     f.patterns != null ? tr(`${f.patterns} pulse pattern${f.patterns === 1 ? "" : "s"}`) : ""].filter(Boolean).join(" · ");
 }
@@ -26,7 +28,7 @@ function lpChosen(lib, name) { return name ? lib.findIndex((x) => !x.error && x.
 function libPickHtml(fam, lib, curName) {
   const i = lpChosen(lib, curName), x = lib[i];
   const head = `<span class="lp-label">From the library of this computer <span class="muted">· ${lib.length} model${lib.length === 1 ? "" : "s"}</span></span>`;
-  const inner = x ? `<span class="lp-main"><span class="lp-sup">${x.supplier ? `<span data-notr>${esc(x.supplier)}</span> · ` : ""}<span>${x.kind ? esc(x.kind) : "motor"}</span></span>
+  const inner = x ? `<span class="lp-main"><span class="lp-sup">${x.supplier ? `<span data-notr>${esc(x.supplier)}</span> · ` : ""}<span>${x.kind ? esc(x.kind) : fam}</span></span>
         <span><b data-notr>${esc(x.name)}</b> <span class="lp-fig">${esc(lpFigures(fam, x))}</span></span></span>
       <span class="tag${x.builtin ? "" : " ok"}">${x.builtin ? "built-in" : "own"}</span>`
     : `<span class="lp-main lp-empty">Choose a model of the library… <span class="muted">(type to search)</span></span>`;

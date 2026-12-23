@@ -1042,7 +1042,37 @@ def line_report(project: dict, m: dict | None = None) -> dict:
             "evaluation": ev, "eval_rows": linereport.eval_rows(res),
             "requirements": [{"id": r.get("id"), "name": r.get("name")} for r in
                              (project.get("emc") or {}).get("requirements") or [] if r.get("quantity") == "line_current"],
-            "measured": bool(res.get("measurement")), "figures": figs, **_line_hifi(res)}
+            "measured": bool(res.get("measurement")), "figures": [f for f in figs if f["id"] != "cloud"], **_line_hifi(res),
+            "sweep": _line_sweep(res)}
+
+
+def _line_sweep(res: dict) -> dict | None:
+    """Every operating point of the envelope for the interactive plot of the page (REQ-HARM-043)."""
+    sw = res.get("sweep")
+    if not sw:
+        return None
+    req = linereport.display_req(res)
+    unit = req["unit"] if req else "A"
+
+    def sig(v):
+        return float(f"{float(v):.4g}")
+    pts = []
+    for p, row in zip(sw["points"], linereport.point_rows(res)):
+        q = {"v": _num(p["speed_kmh"], 2), "e": _num(p["effort_pct"], 1), "rising": p["rising"]}
+        if "error" in p:
+            pts.append({**q, "error": p["error"]})
+        else:
+            pts.append({**q, "r": p["range"], "mode": p["mode"], "f1": _num(p["f1_Hz"], 2), "M": _num(p["M"], 3), "I": row[5],
+                        "stable": p["stable"], "note": row[7], "f": [round(float(x), 2) for x in p["f"]],
+                        "x": [sig(x) for x in linereport.in_unit(p["x"], unit)]})
+    crit = sw["critical_band"]
+    return {"points": pts, "ranges": sw["ranges"], "unit": "dBµA" if unit == "dBuA" else unit, "db": unit == "dBuA",
+            "limits": [{k: float(b[k]) for k in ("f_c_Hz", "bw_Hz", "limit")} for b in (req or {}).get("bands") or []],
+            "limit_id": req.get("id") if req else None, "rows": linereport.sweep_rows(res),
+            "critical": sw["critical"], "corner": res["corner"], "corners": sw["corners"], "n_ok": sw["n_ok"],
+            "critical_band": None if not crit else {"req": crit["req"], "f_c_Hz": crit["f_c_Hz"], "value": sig(crit["value"]),
+                                                    "margin_dB": None if crit["margin_dB"] > 900 else _num(crit["margin_dB"], 2)},
+            "k_i": linereport._ki_row(res["settings"], res["hifi"])[0][1] if res["settings"]["sum"] in ("ki95", "ki995") else None}
 
 
 def _line_hifi(res: dict) -> dict:
@@ -1065,35 +1095,6 @@ def _line_meas(project: dict, m: dict | None):
     if not res.get("measurement"):
         raise UserError("The measurement could not be read")
     return res, res["measurement"]
-
-
-@_themed
-def line_envelope(project: dict) -> dict:
-    """Worst case per frequency over the traction and braking envelope (REQ-HARM-035)."""
-    from ..harmonics import hifi
-    s = _user(linereport.settings, project)
-    env = _user(hifi.envelope, project, s, 10)
-    reqs = [r for r in (project.get("emc") or {}).get("requirements") or [] if r.get("quantity") == "line_current"
-            and (not s.get("requirement") or r.get("id") == s["requirement"])]
-    from ..harmonics import plotting
-    req = reqs[0] if reqs else None
-    unit = req["unit"] if req else "A"
-    fig = plotting.plot_line_spectrum(env["f"], linereport.in_unit(env["worst"], unit),
-                                      f"Worst case per {env['bin_Hz']:g} Hz band over the envelope"
-                                      + (f" against {req.get('id')}" if req else ""),
-                                      f"Line current RMS ({'dBµA' if unit == 'dBuA' else unit})", req, None,
-                                      label="Worst case", f_max=s["f_max_Hz"], db=unit == "dBuA")
-    from ..harmonics.emc import evaluate_spectrum
-    ev = []
-    for r in reqs:
-        b = evaluate_spectrum(env["f"][1:], env["worst"][1:], r)
-        ev.append({"id": r.get("id"), "name": r.get("name"), "pass": all(x["pass"] for x in b),
-                   "bands": [dict(x) for x in b]})
-    pts = [[_num(p["speed_kmh"], 1), _num(p["effort_pct"], 0), _num(p.get("I_rms_A"), 3),
-            ("—" if "error" in p else "stable" if p.get("stable") else "UNSTABLE"), p.get("error", "")]
-           for p in env["points"]]
-    return {"figures": [_fig("envelope", "Line Harmonics Report", "Worst case over the envelope", fig)],
-            "points": pts, "evaluation": _clean_eval(ev), "bin_Hz": env["bin_Hz"]}
 
 
 @_themed
@@ -2497,6 +2498,114 @@ def battery_check(model: dict | None, params: dict | None = None) -> dict:
     s, problems = settings(model, params or {})
     return {"info": pack_info(model, params), "problems": problems,
             "cooling_used": None if problems else describe_cooling(s)}
+
+
+# ------------------------------------------------------------------------ converter EMC models (REQ-HARM-040, 041)
+def emc_model_library() -> dict:
+    from ..harmonics import emclib
+    return {"library": emclib.models()}
+
+
+def emc_model_import(name: str, data: str, replace: bool = False) -> dict:
+    """A .simemc file: checked completely and added to the library of this computer. Whole or nothing."""
+    from ..harmonics import emcfile
+    return emc_model_save(_user(emcfile.parse, _b64(data), name or "model.simemc"), replace)
+
+
+def emc_model_save(model: dict, replace: bool = False) -> dict:
+    """A model into the library; ``exists`` when another one has its name and ``replace`` does not say to change it."""
+    from ..harmonics import emclib
+    try:
+        _user(emclib.save, model, bool(replace))
+    except emclib.Exists:
+        return {"exists": True, "name": model["name"], "library": emclib.models()}
+    return {"model": model, "library": emclib.models()}
+
+
+def emc_model_get(name: str) -> dict:
+    from ..harmonics import emclib
+    return {"model": _user(emclib.load, name), "library": emclib.models()}
+
+
+def emc_model_make(params: dict, name: str, supplier: str = "", source: dict | None = None) -> dict:
+    """The model made with the data typed in the form of a converter."""
+    from ..harmonics import emcfile
+    return {"model": _user(emcfile.from_params, params or {}, name, supplier, source)}
+
+
+def emc_model_detach(model: dict) -> dict:
+    """The fields of the form with the values of a model («Edit as own data»)."""
+    from ..harmonics import emcfile
+    return {"params": emcfile.to_params(model)}
+
+
+def emc_model_export(model: dict | None) -> bytes:
+    from ..harmonics import emcfile
+    if not model:
+        raise UserError("This converter has no EMC model to export")
+    bad = emcfile.check(model)
+    if bad:
+        raise UserError("The model cannot be exported:\n- " + "\n- ".join(bad))
+    return emcfile.to_yaml(model).encode("utf-8")
+
+
+def emc_model_check(params: dict) -> dict:
+    """What the form of a motor converter shows: the values in use, the modulation ranges and every problem."""
+    from ..harmonics import converter as cv
+    from ..harmonics import emcfile
+    from ..harmonics import patterns as pp
+    p = params or {}
+    m = p.get("emc_model")
+    problems = emcfile.check(m) if m else []
+    if problems:
+        return {"problems": problems, "ranges": [], "values": {}, "patterns": {}}
+    e = emcfile.effective(p)
+    sp = cv.ConverterSpec("c", "Converter", e, e.get("modulation_table") or [])
+    pats, ranges, lo = {}, [], 0.0
+    for name, d in (e.get("pulse_patterns") or {}).items():
+        d = {k: v for k, v in d.items() if k != "messages"}
+        bad = pp.check(d, name, sp.topology)
+        problems += bad
+        if not bad:
+            q = pp.Pattern(d)
+            pats[name] = {"pulses": q.pulses, "M_min": float(q.M[0]), "M_max": float(q.M[-1]), "n": len(q.M),
+                          "origin": d.get("origin", "supplier")}
+    try:
+        for r in cv.parse_table(sp.table):
+            md = sp._complete(r)
+            ranges.append({"from_Hz": lo, "to_Hz": r["f0_to_Hz"], "modulation": r["modulation"], "pulses": md["pulses"],
+                           "f_sw_Hz": md["f_sw_Hz"], "pattern": r["pattern"], "label": cv.mode_label(md)})
+            lo = r["f0_to_Hz"] or lo
+    except ValueError as exc:
+        problems.append(str(exc))
+    vals = {k: sp.get(k) for k in (*emcfile._POWER, "topology", "sampling", "sampling_delay", "dc_compensation", *emcfile._CONTROL)}
+    return {"problems": list(dict.fromkeys(problems)), "ranges": ranges, "values": vals, "patterns": pats}
+
+
+def pattern_info(pattern: dict, M: float | None = None) -> dict:
+    """Waveform and spectrum of a pulse pattern at one modulation index (REQ-HARM-041)."""
+    from ..harmonics import patterns as pp
+    d = {k: v for k, v in (pattern or {}).items() if k != "messages"}
+    bad = pp.check(d, "Pulse pattern")
+    if bad:
+        raise UserError("\n".join(bad))
+    return pp.info(d, M)
+
+
+def pattern_paste(text: str, topology: str = "2L") -> dict:
+    from ..harmonics import patterns as pp
+    r = _user(pp.parse_table, text, topology)
+    return {"pattern": {"origin": "supplier", "start": r["start"], "rows": r["rows"]}, "messages": r["notes"]}
+
+
+def pattern_calculate(pulses: int, M_from: float, M_to: float, step: float, topology: str = "2L", gap_deg: float = 1.0) -> dict:
+    from ..harmonics import patterns as pp
+    try:
+        a = (int(pulses), float(M_from), float(M_to), float(step), topology, float(gap_deg))
+    except (TypeError, ValueError):
+        raise UserError("Pulses, range of M, step and minimum angle must be numbers") from None
+    r = _user(pp.calculate, *a)
+    return {"pattern": {k: v for k, v in r.items() if k != "messages"}, "messages": r["messages"]}
 
 
 # ------------------------------------------------------------------ energy management strategies (REQ-VEH-052…054)

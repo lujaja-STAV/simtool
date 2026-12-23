@@ -2,7 +2,7 @@
 (REQ-GEN-043, REQ-VEH-047).
 
 Standing rule: every executable built on a company computer carries the built-in library: all the traction battery
-models and all the motor thermal models of the workspace (every new family of models joins it here).
+models, all the motor thermal models and all the converter EMC models of the workspace (every new family of models joins it here).
 
 Usage (from the root of the repository)::
 
@@ -34,6 +34,7 @@ DEST = ROOT / "packaging" / "library"
 FAMILIES = {
     "Traction Batteries": ("models", "battery_models", "battery"),         # models/**/*.simbat or *.yaml (cells and packs)
     "Traction Motors": (None, "thermal_models", "motor"),                  # <motor>/<motor>.simmot or .yaml, "_" folders skipped
+    "Motor Converters": (None, "emc_models", "emc"),                       # **/*.simemc (sub-folders = suppliers)
 }
 
 
@@ -46,7 +47,7 @@ def sources(models: Path) -> list[tuple[str, Path, Path]]:
     """(loader, file, relative destination) of every model file of the workspace."""
     out = []
     bat = models / "Traction Batteries" / "models"
-    from simtool.core.filetypes import files_in, suffixes
+    from simtool.core.filetypes import ext, files_in, suffixes
     for f in files_in(bat, "battery", recursive=True):                   # REQ-GEN-044: either extension
         out.append(("battery", f, Path("battery_models") / f.relative_to(bat)))
     mot = models / "Traction Motors"
@@ -54,6 +55,10 @@ def sources(models: Path) -> list[tuple[str, Path, Path]]:
         f = next((d / f"{d.name}{s}" for s in suffixes("motor") if (d / f"{d.name}{s}").is_file()), d / f"{d.name}.simmot")
         if d.is_dir() and not d.name.startswith(("_", ".")):
             out.append(("motor", f, Path("thermal_models") / f.name))            # a missing file is reported by check()
+    conv = models / "Motor Converters"
+    for f in sorted(conv.rglob(f"*{ext('emc')}")) if conv.is_dir() else []:                                   # REQ-HARM-040
+        if not any(p.startswith(("_", ".")) for p in f.relative_to(conv).parts):
+            out.append(("emc", f, Path("emc_models") / f.relative_to(conv)))
     return out
 
 
@@ -64,6 +69,9 @@ def check(kind: str, f: Path) -> tuple[str | None, str | None]:
         if kind == "battery":
             from simtool.battery import parse
             return None, parse(data, f.name)["name"]
+        if kind == "emc":
+            from simtool.harmonics import emcfile
+            return None, emcfile.parse(data, f.name)["name"]
         from simtool.thermal import modelfile
         return None, modelfile.parse(data, f.name)["name"]
     except (OSError, ValueError) as exc:

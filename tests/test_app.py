@@ -346,7 +346,7 @@ def test_line_harmonics_report(project):
 
 def test_line_harmonics_report_high_fidelity(project):
     """REQ-HARM-025…036: every converter on its own, with its contribution, stability, validation and the exports."""
-    project["emc"]["line_report"] = {"speed_kmh": 30, "effort_pct": 100}
+    project["emc"]["line_report"] = {"scope": "point", "speed_kmh": 30, "effort_pct": 100}
     r = api.line_report(project)
     assert r["method"] == "hifi" and [f["id"] for f in r["figures"]] == ["source", "transfer", "contrib", "line"]
     assert len(r["converters"]) == 2 and r["stability"]["stable"] and r["evaluation"]
@@ -356,7 +356,7 @@ def test_line_harmonics_report_high_fidelity(project):
     r1 = api.line_report(project)
     assert sum(1 for c in r1["converters"] if c[2] is not None) == 1
     m = {**api.meas_example()["measurement"], "channel": None}
-    project["emc"]["line_report"] = {"speed_kmh": 30, "effort_pct": -60, "representation": "voltage"}
+    project["emc"]["line_report"] = {"scope": "point", "speed_kmh": 30, "effort_pct": -60, "representation": "voltage"}
     r2 = api.line_report(project, m)
     assert r2["measured"] and r2["validation"]
     assert api.line_pdf(project, m)[:4] == b"%PDF"
@@ -369,6 +369,7 @@ def test_simultaneous_calculations_all_succeed():
     """REQ-GEN-028: several requests at once (e.g. a background and a user recalculation) never break the figures."""
     from concurrent.futures import ThreadPoolExecutor
     p = api.load_example("example_project.yaml")["project"]
+    p["emc"]["line_report"] = {"scope": "point"}
     srv, url = start(0)
     try:
         def call(_):
