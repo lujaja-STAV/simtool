@@ -294,8 +294,9 @@ class NodalImpedance(Impedance):
         return f"vehicle input circuit ({len(self.circuit.branches)} series branches, {len(self.circuit.shunts)} capacitor nodes)"
 
 
-def build(project: dict) -> Circuit:
-    """Input circuit of the project vehicle from its architecture; ValueError when it cannot be built."""
+def build(project: dict, ideal_cables: bool = False) -> Circuit:
+    """Input circuit of the project vehicle from its architecture; ValueError when it cannot be built. With
+    ``ideal_cables`` every power cable is an ideal connection (no R, L or C, REQ-HARM-039)."""
     arch = project.get("architecture") or {}
     nodes = {}
     for n in arch.get("nodes") or []:
@@ -340,7 +341,7 @@ def build(project: dict) -> Circuit:
         pa, pb = port(a["node"], a["port"]), port(b["node"], b["port"])
         c = l.get("cable")
         kind = port_kind(nodes[a["node"]]["type"], a["port"])
-        if c and kind in ("hv", "dc"):
+        if c and not ideal_cables and kind in ("hv", "dc"):
             e = cab.equivalent(c, arch, lib)
             R, L = e["R_loop_ohm"], e["L_loop_uH"] * 1e-6
             if e["C_nF"] > 0:                     # shield capacitance (REQ-HARM-023): π model, half at each end

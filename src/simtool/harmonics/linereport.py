@@ -89,7 +89,8 @@ DEFAULTS = {"input": "power", "P_kW": None, "T_Nm": None, "n_rpm": None, "effici
             "requirement": "", "overlay": "max",
             # high-fidelity model (REQ-HARM-025…036)
             "method": "hifi", "op_input": "vehicle", "speed_kmh": 30.0, "effort_pct": 100.0, "out_of_service": [],
-            "interaction": False, "converter_admittance": True, "representation": "current", "bin_Hz": 10.0}
+            "interaction": False, "converter_admittance": True, "representation": "current", "bin_Hz": 10.0,
+            "cables": "ideal"}
 METHODS = {"hifi": "High fidelity: time-domain synthesis of every converter",
            "fast": "Fast: analytic lines with sinusoidal motor currents",
            "manual": "Manual operating point (one converter type, power, M, cos φ typed)"}
@@ -126,7 +127,7 @@ def settings(project: dict) -> dict:
         s["method"] = "hifi"
     if s["method"] != "manual":                     # REQ-HARM-027: the √N / N factor is replaced by the carrier rules
         s["sum"] = {"rms": "independent", "coherent": "worst"}.get(s["sum"], s["sum"])
-        if s["sum"] not in ("independent", "worst"):
+        if s["sum"] not in SUM_HIFI:
             s["sum"] = "independent"
     for k in ("interaction", "converter_admittance"):
         s[k] = s[k] not in (False, "false", "no", 0, "0")
@@ -176,7 +177,7 @@ def operating_point(s: dict) -> dict:
 def transfer(project: dict, s: dict, f: np.ndarray, vi: dict | None = None) -> np.ndarray:
     """H(f) of the input circuit, solved on the connections of the architecture (REQ-HARM-024): the converters inject
     at their node of the DC bus and the pantograph is closed on the chosen termination."""
-    vi = vi or vehicle_input(project)
+    vi = vi or vehicle_input(project, s.get("cables", "ideal") != "modelled")
     if s["termination"] == "rl":
         return vi["circuit"].transfer(f, s["R_term_ohm"], s["L_term_mH"] * 1e-3)
     return vi["circuit"].transfer(f)
@@ -204,8 +205,9 @@ def compute_hifi(project: dict, s: dict, reqs: list[dict] | None, meas: dict | N
     if s["converter_admittance"] and not (s["interaction"] and s["method"] == "hifi"):
         for k, c in enumerate(hr["converters"]):
             if c["source"] is not None:
-                extra[st.circuit.converters[k]["node"]] = cv.input_admittance(st.specs[k], fh, c["source"]["P_dc_W"],
-                                                                              c["U_dc_V"])
+                nd = st.circuit.converters[k]["node"]
+                extra[nd] = extra.get(nd, 0) + cv.input_admittance(st.specs[k], fh, c["source"]["P_dc_W"],
+                                                                              c["U_dc_V"], c["op"])
     Hh = st.circuit.injection(fh, R_t, L_t, extra=extra)["H"]
     sel = [r for r in (reqs or []) if r.get("quantity") == "line_current"
            and (not s.get("requirement") or r.get("id") == s["requirement"])]
@@ -239,7 +241,7 @@ def _compute_manual(project: dict, s: dict, reqs: list[dict] | None, meas: dict 
     k_ac = n if s["sum"] == "coherent" else math.sqrt(n)
     src = one * k_ac
     src[0] = one[0] * n                                              # DC adds arithmetically
-    vi = vehicle_input(project)
+    vi = vehicle_input(project, s["cables"] != "modelled")
     H = transfer(project, s, f, vi)
     line = np.abs(H) * src
     f_res = vi["resonance_Hz"]
@@ -442,6 +444,8 @@ def excel(project: dict, res: dict, theme: dict | None = None) -> bytes:
 
 # ============================================================================= high-fidelity results (HARM-025…036)
 SUM_HIFI = {"independent": "Independent carriers add their powers; a carrier group adds as phasors (interleaving)",
+            "ki95": "Summation factor k_i at 95 % confidence for independent units",
+            "ki995": "Summation factor k_i at 99.5 % confidence for independent units",
             "worst": "Worst case: magnitudes add"}
 
 
@@ -559,6 +563,20 @@ def cv_name(mod: str) -> str:
     return MODULATIONS.get(mod, mod)
 
 
+def _ki_row(s: dict, hr: dict) -> list:
+    if s["sum"] not in ("ki95", "ki995"):
+        return []
+    from .hifi import k_i
+    groups, n = set(), 0
+    for c, sp in zip(hr["converters"], hr["setup"].specs):
+        g = str(sp.get("carrier_group") or "").strip()
+        if c["source"] is not None and (not g or g not in groups):
+            n += 1
+            groups.add(g)
+    conf = 95.0 if s["sum"] == "ki95" else 99.5
+    return [["Summation factor", f"N = {n}, {conf:g} %, k_i = {k_i(max(n, 1), conf):.2f}", ""]]
+
+
 def op_rows_hifi(res: dict) -> list[list]:
     s, hr, vi = res["settings"], res["hifi"], res["vehicle"]
     ps = hr["point"]
@@ -571,7 +589,10 @@ def op_rows_hifi(res: dict) -> list[list]:
     r += [["Line voltage", s["U_line_V"], "V"],
           ["Motor converters in service", len(_conv_live(res)), f"of {len(hr['converters'])}"],
           ["Combination at the pantograph", SUM_HIFI.get(s["sum"], s["sum"]), ""],
-          ["Converters as passive elements", "Yes (constant power within the control bandwidth)"
+          *_ki_row(s, hr),
+          ["Cables", "Ideal (no resistance, inductance or capacitance)" if s["cables"] != "modelled"
+           else "Modelled (R, L and C of the architecture)", ""],
+          ["Converters as passive elements", "Yes (control and motors, small-signal)"
            if s["converter_admittance"] else "No", ""],
           ["Converter–DC-link interaction", (f"Yes, {hr['iterations']} iterations"
                                              + ("" if hr["converged"] else ", NOT converged")) if s["interaction"] else "No", ""],

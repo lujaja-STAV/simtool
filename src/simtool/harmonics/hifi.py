@@ -41,8 +41,9 @@ class Setup:
     vehicle_input: dict
 
 
-def setup(project: dict) -> Setup:
-    vi = vehicle_input(project)
+def setup(project: dict, s: dict | None = None) -> Setup:
+    ideal = (s or {}).get("cables", "ideal") != "modelled"
+    vi = vehicle_input(project, ideal)
     circ = vi["circuit"]
     g = Graph.from_architecture(project.get("architecture"))
     U = vi["U_nom_V"]
@@ -63,7 +64,7 @@ def setup(project: dict) -> Setup:
             motors = [cv.MotorCircuit.from_params({}, U, "generic motor")]
             motors[0].id = None
         specs.append(cv.ConverterSpec(c["id"], c["name"], c["params"], c["params"].get("modulation_table") or [],
-                                      motors))
+                                      motors, ideal))
     gear = {k: (d.ratio, d.D) for k, d in dr.items()}
     return Setup(circuit=circ, specs=specs, U_line=U, gear=gear, vehicle_input=vi)
 
@@ -114,8 +115,9 @@ def converter_points(project: dict, st: Setup, ps: dict, Udc: float) -> list[dic
             continue
         mode = spec.mode(spec.motors[0].p * n * sf / 60)
         M_lim = cv.M_LINEAR[mode["modulation"]]
+        M_fix = cv.fixed_index(mode)
         try:
-            op = cv.operating_point(spec.motors[0], T, n * sf, Udc, M_lim)
+            op = cv.operating_point(spec.motors[0], T, n * sf, Udc, M_lim, M_fix)
         except ValueError:
             if ps["op_input"] == "motor" and not ps.get("clip"):
                 raise
@@ -123,13 +125,13 @@ def converter_points(project: dict, st: Setup, ps: dict, Udc: float) -> list[dic
             for _ in range(40):
                 mid = 0.5 * (lo + hi)
                 try:
-                    cv.operating_point(spec.motors[0], T * mid, n * sf, Udc, M_lim)
+                    cv.operating_point(spec.motors[0], T * mid, n * sf, Udc, M_lim, M_fix)
                     lo = mid
                 except ValueError:
                     hi = mid
             if lo <= 1e-3:
                 raise
-            op = cv.operating_point(spec.motors[0], T * lo, n * sf, Udc, M_lim)
+            op = cv.operating_point(spec.motors[0], T * lo, n * sf, Udc, M_lim, M_fix)
             op["torque_limited"] = True
         op["mode"] = spec.mode(op["f1_Hz"])
         out.append(op)
@@ -177,9 +179,37 @@ def _merge(lines: list[tuple[np.ndarray, np.ndarray]], rule: str) -> tuple[np.nd
     return fs, np.array([acc[k] for k in fs])
 
 
+#: k_i(N) for N = 1…16: amplitude not exceeded, with the confidence given, by the sum of N unit phasors of independent
+#: random phase (REQ-HARM-037). Monte Carlo from that definition, 24 million draws per N (error below 0.004).
+K_I = {
+    95.0: (1.0, 1.994, 2.822, 3.382, 3.790, 4.140, 4.492, 4.817, 5.118, 5.403, 5.674, 5.932, 6.181, 6.417, 6.646, 6.869),
+    99.5: (1.0, 2.000, 2.982, 3.862, 4.591, 5.191, 5.696, 6.141, 6.557, 6.953, 7.327, 7.681, 8.019, 8.346, 8.657, 8.958),
+}
+
+
+def k_i(n: int, confidence: float = 95.0) -> float:
+    """Summation factor of ``n`` independent identical units at a confidence of 95 % or 99.5 %; above 16 units the sum
+    of the phasors is Rayleigh distributed: √(−n·ln(1 − p))."""
+    t = K_I[float(confidence)]
+    return t[n - 1] if 1 <= n <= len(t) else math.sqrt(-n * math.log(1 - confidence / 100))
+
+
+def _merge_ki(lines: list, confidence: float) -> tuple[np.ndarray, np.ndarray]:
+    """Sum per line with the factor k_i. Equal units: k_i(N)·I. Unequal units: the largest of k_i(m)·(mean of the m
+    strongest), so that a strong unit is never diluted by the weak ones."""
+    acc: dict[float, list] = {}
+    for f, x in lines:
+        for fi, xi in zip(f, x):
+            acc.setdefault(round(float(fi) / SAME_LINE_HZ) * SAME_LINE_HZ, []).append(abs(xi))
+    fs = np.array(sorted(acc))
+    ks = np.array([k_i(m, confidence) / m for m in range(1, len(lines) + 1)])
+    return fs, np.array([float(np.max(ks[:len(acc[k])] * np.cumsum(sorted(acc[k], reverse=True)))) for k in fs])
+
+
 def combine(contribs: list[dict], specs: list, sum_rule: str) -> tuple[np.ndarray, np.ndarray]:
     """Line spectrum at the pantograph (REQ-HARM-027). ``sum_rule``: "independent" (default: carrier groups add as
-    phasors, independent converters and groups add their powers) or "worst" (magnitudes add)."""
+    phasors, independent converters and groups add their powers), "ki95" / "ki995" (the same, but independent units
+    combine with the factor k_i of the summation rule, REQ-HARM-037) or "worst" (magnitudes add)."""
     live = [(c, s) for c, s in zip(contribs, specs) if c is not None]
     if not live:
         return np.array([0.0]), np.array([0.0])
@@ -196,6 +226,8 @@ def combine(contribs: list[dict], specs: list, sum_rule: str) -> tuple[np.ndarra
             parts.append((c["f"], c["line"]))
     for g in groups.values():
         parts.append(_merge(g, "phasor"))
+    if sum_rule in ("ki95", "ki995"):
+        return _merge_ki(parts, 95.0 if sum_rule == "ki95" else 99.5)
     f, x = _merge(parts, "power")
     return f, np.abs(x)
 
@@ -228,7 +260,7 @@ def stability(st: Setup, yconv: dict, R_term: float, L_term: float) -> dict:
 
 def compute_point(project: dict, s: dict, st: Setup | None = None) -> dict:
     """Line current of the vehicle at one operating point with every converter on its own."""
-    st = st or setup(project)
+    st = st or setup(project, s)
     ps = point_settings(s)
     f_max = float(s.get("f_max_Hz") or 10000.0)
     method = s.get("method") or "hifi"
@@ -257,58 +289,27 @@ def compute_point(project: dict, s: dict, st: Setup | None = None) -> dict:
     hb = bool(s.get("interaction")) and method == "hifi"
     for k, (spec, sr) in enumerate(zip(st.specs, srcs)):
         if sr is not None and s.get("converter_admittance", True):
-            # with the interaction on, the synthesis already holds the response of the modulator to the ripple
-            # (constant power with DC compensation): the admittance keeps only the active damping
-            P = 0.0 if hb else sr["P_dc_W"]
-            U = float(U_dc[k])
-            yconv[k] = (lambda sp=spec, P=P, U=U: (lambda f: cv.input_admittance(sp, f, P, U)))()
-    extra_at = lambda f: {circ.converters[k]["node"]: yconv[k](f) for k in yconv}  # noqa: E731
+            # with the interaction on, the synthesis already holds the response of the modulator and of the motor to
+            # the ripple: the admittance added to the circuit keeps only the active damping
+            yconv[k] = (lambda sp=spec, P=sr["P_dc_W"], U=float(U_dc[k]), op=ops[k]:
+                        (lambda f: cv.input_admittance(sp, f, P, U, op)))()
 
     def paths(f):
-        return circ.injection(f, R_t, L_t, extra=_sum_extra(extra_at(f), len(f)))
+        add = [(circ.converters[k]["node"], cv.input_admittance(st.specs[k], f, 0.0, float(U_dc[k])) if hb else yconv[k](f))
+               for k in yconv]
+        return circ.injection(f, R_t, L_t, extra=_sum_extra(add, len(f)))
 
-    contribs = []
-    iters = 0
-    converged = not hb
-    for it in range(12 if hb else 1):
-        iters = it + 1
-        contribs, injs = [], []
-        for k, sr in enumerate(srcs):
-            if sr is None:
-                contribs.append(None)
-                injs.append(None)
-                continue
-            inj = paths(sr["f"])
-            injs.append(inj)
-            contribs.append({"f": sr["f"], "src": sr["I"], "H": inj["H"][:, k], "line": inj["H"][:, k] * sr["I"]})
-        if not hb:
-            break
-        # ripple of every DC link from all the converters, fed back to the modulators (REQ-HARM-032)
-        new = []
-        change = 0.0
-        for k, (spec, op) in enumerate(zip(st.specs, ops)):
-            if op is None:
-                new.append(None)
-                continue
-            fs, vs = [], []
-            for j, sr in enumerate(srcs):
-                if sr is not None:
-                    fs.append(sr["f"][1:])
-                    vs.append(-injs[j]["Zc"][1:, k, j] * sr["I"][1:])
-            Ut = _ripple(float(U_dc[k]), np.concatenate(fs), np.concatenate(vs))
-            sr = source(spec, op, float(U_dc[k]), f_max, method, Udc_t=Ut)
-            old = srcs[k]
-            if len(sr["f"]) == len(old["f"]) and np.allclose(sr["f"], old["f"]):
-                sr = {**sr, "I": 0.5 * (sr["I"] + old["I"])}          # under-relaxation: stable near the resonance
-            a_ = np.abs(old["I"][1:])
-            b_ = np.interp(old["f"][1:], sr["f"][1:], np.abs(sr["I"][1:])) if len(sr["f"]) > 1 else a_
-            big = a_ > 0.05 * (a_.max() if len(a_) else 1)
-            change = max(change, float(np.max(np.abs(b_[big] - a_[big]) / a_[big])) if big.any() else 0.0)
-            new.append(sr)
-        srcs = new
-        if change < 0.02:
-            converged = True
-            break
+    live = [k for k, sr in enumerate(srcs) if sr is not None]
+    # transfer impedances between converters at the lines of each source; they do not change with the iteration
+    injs = {}
+    for k in live:
+        twin = next((j for j in injs if srcs[j]["f"] is srcs[k]["f"]), None)
+        injs[k] = injs[twin] if twin is not None else paths(srcs[k]["f"])
+    iters, converged = 1, True
+    if hb:
+        srcs, iters, converged = _interaction(st, ops, srcs, injs, live, U_dc, f_max, method)
+    contribs = [None if sr is None else {"f": sr["f"], "src": sr["I"], "H": injs[k]["H"][:, k],
+                                         "line": injs[k]["H"][:, k] * sr["I"]} for k, sr in enumerate(srcs)]
     f_line, I_line = combine(contribs, st.specs, s.get("sum") or "independent")
     stab = stability(st, yconv, R_t, L_t) if yconv else {"stable": True, "detail": "converter admittance off"}
     return {"converters": [{"id": sp.id, "name": sp.name, "op": op, "source": sr, "contrib": c, "U_dc_V": float(u),
@@ -316,6 +317,83 @@ def compute_point(project: dict, s: dict, st: Setup | None = None) -> dict:
                            for sp, op, sr, c, u in zip(st.specs, ops, srcs, contribs, U_dc)],
             "f": f_line, "line": I_line, "stability": stab, "iterations": iters, "converged": converged, "method": method,
             "point": ps, "U_dc": U_dc, "setup": st}
+
+
+def _interaction(st: Setup, ops: list, srcs: list, injs: dict, live: list, U_dc, f_max: float, method: str,
+                 tol: float = 0.01, max_iter: int = 40) -> tuple[list, int, bool]:
+    """Converters and input circuit solved together (REQ-HARM-032/038): the sources I that satisfy I = S(−Z·I), S being
+    the synthesis fed with the DC-link ripple.
+
+    Near the resonance of the input filter the loop gain is above one, so substituting the ripple again and again
+    diverges, and a small change of the source is not a small change of the line current. Each step is therefore a
+    Newton step with the averaged small-signal admittance of the converters (:func:`converter.input_admittance`) as
+    derivative, with Anderson acceleration for what that model leaves out (dead time, drops). It ends when the
+    residual is below ``tol`` of the DC-link ripple."""
+    own = {k: injs[k]["Zc"][1:, k, k] for k in live}
+    cuts = np.cumsum([0] + [len(own[k]) for k in live])
+    wz = np.concatenate([np.abs(own[k]) for k in live])                        # weight: volts of ripple
+
+    # derivative of the residual: (I + Y·Z), line by line, between converters with the same lines
+    solve = {}
+    for k in live:
+        same = [j for j in live if len(srcs[j]["f"]) == len(srcs[k]["f"]) and np.allclose(srcs[j]["f"], srcs[k]["f"])]
+        Y = cv.input_admittance(st.specs[k], srcs[k]["f"][1:], srcs[k]["P_dc_W"], float(U_dc[k]), ops[k], damping=False)
+        solve[k] = (same, Y)
+
+    def newton(r):
+        cur, out = split(r), {}
+        for k in live:
+            same, _ = solve[k]
+            if k in out:
+                continue
+            J = np.zeros((len(cur[k]), len(same), len(same)), complex)
+            for a, i in enumerate(same):
+                J[:, a, a] = 1.0
+                for b, j in enumerate(same):
+                    J[:, a, b] += solve[i][1] * injs[j]["Zc"][1:, i, j]
+            d = np.linalg.solve(J, np.stack([cur[i] for i in same], axis=1)[:, :, None])[:, :, 0]
+            for a, i in enumerate(same):
+                out[i] = d[:, a]
+        return np.concatenate([out[k] for k in live])
+
+    def split(x):
+        return {k: x[cuts[i]:cuts[i + 1]] for i, k in enumerate(live)}
+
+    def respond(x):
+        cur, out = split(x), list(srcs)
+        memo: dict = {}
+        for k in live:
+            fs = np.concatenate([srcs[j]["f"][1:] for j in live])
+            vs = np.concatenate([-injs[j]["Zc"][1:, k, j] * cur[j] for j in live])
+            key = (_spec_key(st.specs[k], ops[k]), round(float(U_dc[k]), 6), vs.tobytes())
+            if key not in memo:
+                memo[key] = source(st.specs[k], ops[k], float(U_dc[k]), f_max, method, Udc_t=_ripple(float(U_dc[k]), fs, vs))
+            out[k] = memo[key]
+        return out, np.concatenate([out[k]["I"][1:] for k in live])
+
+    x = np.concatenate([srcs[k]["I"][1:] for k in live])
+    X, G = [], []
+    best = (math.inf, srcs)
+    for it in range(1, max_iter + 1):
+        out, g = respond(x)
+        res = float(np.linalg.norm(wz * (g - x)) / max(np.linalg.norm(wz * g), 1e-12))
+        if res < best[0]:
+            best = (res, out)
+        if res < tol:
+            return out, it, True
+        g = x + newton(g - x)
+        X.append(x)
+        G.append(g)
+        X, G = X[-8:], G[-8:]
+        x = g
+        if len(X) > 1:
+            F = [wz * (b - a) for a, b in zip(X, G)]
+            dF = np.array([F[i + 1] - F[i] for i in range(len(F) - 1)]).T
+            dG = np.array([G[i + 1] - G[i] for i in range(len(G) - 1)]).T
+            A = np.vstack([dF.real, dF.imag])
+            c, *_ = np.linalg.lstsq(A, np.concatenate([F[-1].real, F[-1].imag]), rcond=1e-8)
+            x = g - dG @ c
+    return best[1], max_iter, False
 
 
 def _ripple(U0: float, f: np.ndarray, v: np.ndarray):
@@ -328,13 +406,15 @@ def _ripple(U0: float, f: np.ndarray, v: np.ndarray):
         k = np.round(f * T).astype(int)
         ok = (k > 0) & (k < N // 2)
         np.add.at(X, k[ok], np.sqrt(2) * v[ok] * N / 2)
+        X *= np.exp(2j * math.pi * np.arange(len(X)) / T * t[0])                  # the grid starts at t[0] (cell centre)
         return U0 + np.fft.irfft(X, n=N)
     return Ut
 
 
-def _sum_extra(d: dict, n: int) -> dict:
+def _sum_extra(items: list, n: int) -> dict:
+    """Admittances to add per node, summed when several converters hang from the same node."""
     out: dict = {}
-    for k, v in d.items():
+    for k, v in items:
         out[k] = out.get(k, 0) + np.broadcast_to(v, (n,))
     return out
 
@@ -362,7 +442,7 @@ def _bins(f: np.ndarray, x: np.ndarray, width: float, f_max: float) -> np.ndarra
 def envelope(project: dict, s: dict, n_speeds: int = 12, progress=None) -> dict:
     """Worst case per frequency over the traction and braking envelope: speeds from standstill to the maximum,
     full and half effort, motoring and braking, and both sides of every modulation change."""
-    st = setup(project)
+    st = setup(project, s)
     f_max = float(s.get("f_max_Hz") or 10000.0)
     width = float(s.get("bin_Hz") or 10.0)
     spec0 = st.specs[0] if st.specs else None
@@ -414,7 +494,7 @@ def along_run(project: dict, run_result: dict, s: dict, n_points: int = 40, prog
     if not len(sel):
         raise ValueError("The case has no instant with the motors pulling or braking")
     pick = sel[np.unique(np.linspace(0, len(sel) - 1, min(n_points, len(sel))).round().astype(int))]
-    st = setup(project)
+    st = setup(project, s)
     f_max = float(s.get("f_max_Hz") or 10000.0)
     width = float(s.get("bin_Hz") or 10.0)
     rows, times = [], []
@@ -505,7 +585,7 @@ def fit(project: dict, s: dict, meas_f: np.ndarray, meas_x: np.ndarray, names: l
     """Least-squares adjustment of a few uncertain parameters to a measurement on the chosen bands (REQ-HARM-036).
     Multipliers of the present values (or of a typical value when empty), within the bounds of ``FIT_PARAMS``."""
     from scipy.optimize import least_squares
-    st = setup(project)
+    st = setup(project, s)
     base: dict = {}
     for n in project["architecture"]["nodes"]:
         prm = {**_defaults(n["type"]), **(n.get("params") or {})}

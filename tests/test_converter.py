@@ -176,3 +176,137 @@ def test_three_level_npc_and_programmed_pattern_run():
     op2 = cv.operating_point(MOT, 150, 4000, 750, 4 / math.pi)
     r2 = cv.synthesise(spec([{"modulation": "she", "angles_deg": "15, 25"}]), op2, 750, 3000)
     assert r2["window"].N0 == 1 and r2["P_dc_W"] > 0
+
+
+# ----------------------------------------------------------------------------- exact edges and closed circuit (REQ-HARM-038)
+def test_spectrum_does_not_depend_on_the_time_grid():
+    """Synchronous PWM has nothing below its first sideband: rounding the edges to the grid used to leave noise there."""
+    op = cv.operating_point(MOT, 300, 2600, 750, 2 / math.sqrt(3))
+    sp = spec([{"modulation": "sync", "pulses": 9}])
+    a, b = cv.synthesise(sp, op, 750, 5000), cv.synthesise(sp, op, 750, 100000)
+    assert b["window"].N > a["window"].N
+    n = len(a["f"])
+    assert np.allclose(a["f"], b["f"][:n])
+    assert np.max(np.abs(a["I"] - b["I"][:n])) < 2e-3 * np.abs(a["I"][1:]).max()
+    low = (a["f"] > 0) & (a["f"] < 300)
+    assert np.abs(a["I"][low]).max() < 1e-3
+
+
+@pytest.mark.parametrize("row", [{"modulation": "she", "angles_deg": "10, 30"}, {"modulation": "she", "angles_deg": "15, 25"},
+                                 {"modulation": "sixstep"}])
+@pytest.mark.parametrize("T", [250, -250])
+def test_fixed_pattern_gives_the_power_of_the_operating_point(row, T):
+    """The angles fix the voltage: the flux adapts, and torque and power are the ones asked."""
+    sp = spec([row], dead_time_us=0, V_ce0_V=0, r_ce_mohm=0, V_f0_V=0, r_f_mohm=0, min_pulse_us=0)
+    mode = sp.mode(100)
+    M = cv.fixed_index(mode)
+    op = cv.operating_point(MOT, T, 3300, 750, 4 / math.pi, M)
+    assert op["M"] == pytest.approx(M, rel=1e-6)
+    r = cv.synthesise(sp, op, 750, 5000)
+    assert r["P_dc_W"] == pytest.approx(op["P_el_W"], rel=0.03)
+    with pytest.raises(ValueError, match="rated flux"):
+        cv.operating_point(MOT, T, 900, 750, 4 / math.pi, M)
+
+
+def _exact_line_current(R, L, C, U, M, ang, f1, f_sw, T, wr, phases, freqs):
+    """Line current of converters on one DC link behind one LC filter, with no spectral method: between two edges the
+    circuit is linear, so the periodic steady state comes from the matrix exponentials of the intervals."""
+    from scipy.linalg import expm
+    from scipy.optimize import brentq
+    k = np.arange(3)
+
+    def g(t, leg, ph):
+        r = M * np.cos(2 * np.pi * f1 * t + ang - 2 * np.pi * k / 3)
+        x = np.mod(f_sw * t + ph, 1.0)
+        return r[leg] - (r.max() + r.min()) / 2 - (4 * abs(x - 0.5) - 1)
+    edges = {0.0, T}
+    n_half = int(round(2 * f_sw * T))
+    for ph in phases:
+        for leg in range(3):
+            for i in range(n_half + 1):
+                a, b = max((i / 2 - ph) / f_sw, 0.0), min(((i + 1) / 2 - ph) / f_sw, T)
+                if b > a and g(a, leg, ph) * g(b, leg, ph) < 0:
+                    edges.add(brentq(g, a, b, args=(leg, ph), xtol=1e-14))
+    edges = np.array(sorted(edges))
+    D = MOT.Ls * MOT.Lr - MOT.Lm ** 2
+    is_ = np.array([MOT.Lr, 0, -MOT.Lm, 0]) / D, np.array([0, MOT.Lr, 0, -MOT.Lm]) / D
+    ir_ = np.array([-MOT.Lm, 0, MOT.Ls, 0]) / D, np.array([0, -MOT.Lm, 0, MOT.Ls]) / D
+    n = 2 + 4 * len(phases) + 1                                        # i_L, u, fluxes of each motor, constant 1
+    P = np.eye(n)
+    steps = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        m = (a + b) / 2
+        A = np.zeros((n, n))
+        A[0, 0], A[0, 1], A[0, -1], A[1, 0] = -R / L, -1 / L, U / L, 1 / C
+        for q, ph in enumerate(phases):
+            s = np.array([g(m, leg, ph) > 0 for leg in range(3)], float)
+            v = 2 / 3 * np.sum(s * np.exp(2j * np.pi * k / 3))
+            j = slice(2 + 4 * q, 6 + 4 * q)
+            A[1, j] -= 1.5 * (v.real * is_[0] + v.imag * is_[1]) / C                      # i_dc = 3/2·Re(v*·i_s)
+            A[j, 1] += [v.real, v.imag, 0, 0]
+            A[j, j] += np.array([-MOT.Rs * is_[0], -MOT.Rs * is_[1], -MOT.Rr * ir_[0] + [0, 0, 0, -wr],
+                                 -MOT.Rr * ir_[1] + [0, 0, wr, 0]])
+        E = expm(A * (b - a))
+        steps.append((a, b - a, A, E))
+        P = E @ P
+    x = np.linalg.solve(np.eye(n - 1) - P[:-1, :-1], P[:-1, -1])
+    x = np.r_[x, 1.0]
+    X = np.zeros(len(freqs), complex)
+    for a, h, A, E in steps:
+        y = E @ x
+        for i, fq in enumerate(freqs):
+            w = 2j * np.pi * fq
+            X[i] += np.exp(-w * a) * np.linalg.solve(A - w * np.eye(n), y * np.exp(-w * h) - x)[0]
+        x = y
+    return np.abs(X) / T * math.sqrt(2)
+
+
+@pytest.mark.parametrize("phases", [(0.0, 0.0), (0.0, 0.25)])
+def test_line_current_equals_an_exact_solution_of_the_closed_circuit(phases):
+    """Two converters, their motors and the input filter solved together (REQ-HARM-032): the line current equals the
+    exact periodic solution of the switched circuit, also near the filter resonance, where the converters damp it."""
+    R, L, C, U = 0.06, 3e-3, 9e-3, 750.0
+    base = dict(f_sw_Hz=600, dead_time_us=0, V_ce0_V=0, r_ce_mohm=0, V_f0_V=0, r_f_mohm=0, min_pulse_us=0,
+                current_bw_Hz=1e-3, dc_compensation=False, carrier_group="g")
+    sp = [cv.ConverterSpec(str(i), f"C{i}", {**base, "carrier_phase_deg": 360 * p}, [], [MOT]) for i, p in enumerate(phases)]
+    c = Circuit(names=["P", "n"], P=0, branches=[{"a": 0, "b": 1, "R": R, "L": L, "name": "f", "kind": "line_filter"}],
+                shunts={1: {"C": C, "names": ["C"]}}, sources={1: 1.0},
+                converters=[{"id": str(i), "name": f"C{i}", "node": 1, "params": {}} for i in range(2)])
+    st = hifi.Setup(circuit=c, specs=sp, U_line=U, gear={}, vehicle_input={})
+    s = {"op_input": "motor", "n_rpm": 1200, "T_Nm": 300, "f_max_Hz": 3000, "U_line_V": U, "converter_admittance": False}
+    r = hifi.compute_point({"architecture": {}}, {**s, "interaction": True}, st)
+    assert r["converged"]
+    src = r["converters"][0]["source"]
+    w = src["window"]
+    top = np.argsort(r["line"][1:])[::-1][:8] + 1
+    ref = _exact_line_current(R, L, C, U, src["M"], float(np.angle(src["V_ref"])), w.f1, w.f_sw, w.T,
+                              MOT.p * 1200 * cv.RPM, phases, r["f"][top])
+    big = ref > 0.05 * ref.max()
+    assert big.sum() >= 3
+    assert r["line"][top][big] == pytest.approx(ref[big], rel=0.05)
+    # the small-signal admittance of the converters gives nearly the same without iterating
+    q = hifi.compute_point({"architecture": {}}, {**s, "converter_admittance": True}, st)
+    assert q["line"][top][big] == pytest.approx(ref[big], rel=0.10)
+
+
+# ----------------------------------------------------------------------------- summation factor (REQ-HARM-037)
+def test_summation_factor_from_its_definition():
+    rng = np.random.default_rng(1)
+    for n in (2, 4, 8):
+        x = np.abs(np.exp(2j * np.pi * rng.random((400_000, n))).sum(axis=1))
+        assert hifi.k_i(n, 95) == pytest.approx(np.quantile(x, 0.95), rel=5e-3)
+        assert hifi.k_i(n, 99.5) == pytest.approx(np.quantile(x, 0.995), rel=1e-2)
+    assert hifi.k_i(4) == pytest.approx(3.4, abs=0.05)
+    assert hifi.k_i(17) == pytest.approx(hifi.k_i(16), rel=0.05)
+
+
+def test_combination_with_the_summation_factor():
+    f = np.array([0.0, 100.0, 200.0])
+    c = [{"f": f, "line": np.array([1, 2.0, x + 0j])} for x in (5.0, 0.0, 0.0, 0.0)]
+    ind = [cv.ConverterSpec(str(i), str(i), {}, []) for i in range(4)]
+    _, x = hifi.combine(c, ind, "ki95")
+    assert x[1] == pytest.approx(2 * hifi.k_i(4))
+    assert x[2] == pytest.approx(5.0)                                   # one strong unit is not diluted by the others
+    grp = [cv.ConverterSpec(str(i), str(i), {"carrier_group": "g"}, []) for i in range(4)]
+    _, x = hifi.combine(c, grp, "ki95")
+    assert x[1] == pytest.approx(8.0)                                   # one group is one unit, added as phasors

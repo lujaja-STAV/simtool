@@ -18,6 +18,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versio
 - **More MATLAB files for measurements** (REQ-EMC-013): structure arrays and the 1×1×N values of Simulink (scope
   «Structure with time») in every .mat version, text files written by `save -ascii` (spaces as separator, also named
   .mat) and MATLAB figures (.fig: the X and Y data of each plotted line).
+- **Line Harmonics Report** (module in development): summation factor k_i at 95 % or 99.5 % for independent converters
+  (REQ-HARM-037) and «Cables: ideal» by default (REQ-HARM-039).
+
+### Fixed
+- **Line Harmonics Report, high fidelity** (REQ-HARM-038): exact switching instants (the rounding gave false line currents
+  near the resonance of the input filter), programmed patterns and six-step with the right power, and converters, motors
+  and input filter solved together to convergence. Checked against the exact solution of the switched circuit; also
+  several times faster.
 
 ## [0.0.0] - 2026-12-17
 

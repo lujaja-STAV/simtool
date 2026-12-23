@@ -111,7 +111,8 @@ planning each version), `docs/PLATFORM.md`
   source), `model.py` (corrections and cable types applied, network, validation with where each warning is fixed,
   DC solution, path), `changes.py` (revision against the previous one), `view.py` (network view data), `store.py`
   (imported lists and component library in the user folder), `example.py` (invented lists of the example project).
-- `src/simtool/harmonics/`: harmonics module. Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
+- `src/simtool/harmonics/`: harmonics module. Motor converters (REQ-HARM-025…039): `converter.py` (`Switch` = exact edge instants,
+  `synthesise`, `input_admittance`), `hifi.py` (`compute_point`, `_interaction`, `combine`, `k_i`), `linereport.py`. Element contract: `stamp(f)`, `dc_stamp`, `time_model()` (future).
   Adding an element = class with `@register("type")` + `from_dict`; the solvers are not touched.
 - Languages (REQ-GEN-089): `src/simtool/i18n/` (`es.json`, `va.json` keyed by the English text; `{}` keys are
   templates whose parts are translated again; a missing text stays English). Python: `i18n.tr(s)` and `i18n.fmt(template,

@@ -4,14 +4,15 @@ Every motor converter is modelled on its own: its data (topology, modulation tab
 time, semiconductor drops, minimum pulse, internal DC-link capacitor, control), the motors it feeds (induction-machine
 equivalent circuit) and its operating point. The DC-side current of the converter is synthesised in the time domain:
 
-* **Switching functions** on a fine time grid over a window of exactly ``N0`` fundamental periods (the fundamental
+* **Switching functions** as the exact instants of their edges (never rounded to the time grid, REQ-HARM-038: rounding
+  leaves a noise floor that the resonance of the input filter amplifies) over a window of exactly ``N0`` fundamental periods (the fundamental
   is adjusted by at most a fraction of a percent so that the window also holds a whole number of carrier periods:
   every spectral line falls on an FFT bin, without leakage or windowing). Carrier comparison with natural sampling
   (asynchronous SVPWM, sinusoidal PWM with or without third harmonic, DPWM0/1/2/MAX), synchronous PWM locked to the
   fundamental, programmed patterns given by their switching angles (quarter-wave symmetry) and six-step. Two-level
   and three-level NPC (phase-disposition carriers). Minimum pulse width: shorter pulses are dropped.
 * **Dead time** with the sign of each phase current: during the blanking time the diode that conducts sets the output,
-  so the effective state is ``min(s(t), s(t−td))`` for a positive current and ``max(…)`` for a negative one.
+  so the leg voltage rises late with a positive current and falls late with a negative one.
 * **Semiconductor drops**: threshold voltage and slope resistance of the IGBT and of the diode, by the device that
   conducts at each instant (state and current sign).
 * **Motor currents with their ripple**: the phase-to-neutral voltages are taken as a space vector; each spectral
@@ -158,6 +159,7 @@ class ConverterSpec:
     params: dict
     table: list
     motors: list = field(default_factory=list)          # MotorCircuit, one per motor fed
+    ideal_cables: bool = False                          # the motor cable is left out (REQ-HARM-039)
 
     def get(self, k):
         v = self.params.get(k)
@@ -218,10 +220,15 @@ def parse_table(table) -> list[dict]:
 
 
 # =========================================================================== operating point (REQ-HARM-030)
-def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim: float) -> dict:
+def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim: float,
+                    M_fixed: float | None = None) -> dict:
     """Steady state of a rotor-flux-oriented induction motor at torque ``T`` (N·m, + motoring, − braking) and speed
     ``n_rpm``: flux (rated, field weakening, then voltage-limited), currents, slip, stator voltage (peak phasors,
-    amplitude-invariant), power factor and modulation index."""
+    amplitude-invariant), power factor and modulation index.
+
+    ``M_fixed``: modulation index imposed by a pulse pattern with fixed angles (six-step, programmed pattern): the
+    control can only turn the voltage, not change its amplitude, so the flux settles where the stator voltage is the
+    one of the pattern (REQ-HARM-038)."""
     wr = mot.p * n_rpm * RPM
     V_max = M_lim * Udc / 2
 
@@ -241,7 +248,9 @@ def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim
         psi = mot.psi_rated * min(1.0, wb / max(abs(s["w1"]), 1e-6))
         s = state(psi)
     limited = False
-    if abs(s["v"]) > V_max:                                    # not enough voltage: lower the flux
+    if M_fixed is not None:
+        s = _state_at_voltage(state, mot.psi_rated, M_fixed * Udc / 2, T, n_rpm)
+    elif abs(s["v"]) > V_max:                                    # not enough voltage: lower the flux
         lo, hi = psi * 1e-3, psi
         for _ in range(80):
             mid = 0.5 * (lo + hi)
@@ -259,6 +268,36 @@ def operating_point(mot: MotorCircuit, T: float, n_rpm: float, Udc: float, M_lim
             "psi_Vs": s["psi"], "V_peak": abs(v), "I_peak": abs(i), "V": v, "I": i,
             "cos_phi": math.cos(np.angle(v) - np.angle(i)), "P_el_W": 1.5 * (v * i.conjugate()).real,
             "M": abs(v) / (Udc / 2), "voltage_limited": limited, "model_check": abs(Z * i - v) / max(abs(v), 1e-9)}
+
+
+def _state_at_voltage(state, psi_rated: float, V: float, T: float, n_rpm: float) -> dict:
+    """State whose stator voltage has the amplitude ``V``, on the branch where more flux needs more voltage."""
+    grid = psi_rated * np.geomspace(0.02, 1.3, 200)
+    v = np.array([abs(state(x)["v"]) for x in grid])
+    k = int(np.argmin(v))
+    if V < v[k]:
+        raise ValueError(f"The motor cannot give {T:.0f} N·m at {n_rpm:.0f} rpm with the voltage of the fixed pulse "
+                         f"pattern ({V:.0f} V peak per phase)")
+    if V > v[-1]:
+        raise ValueError(f"The fixed pulse pattern gives {V:.0f} V peak per phase: at {n_rpm:.0f} rpm the motor would "
+                         f"be over 130 % of its rated flux. Use this pattern only at higher fundamental frequency")
+    lo, hi = grid[k], grid[-1]
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if abs(state(mid)["v"]) < V:
+            lo = mid
+        else:
+            hi = mid
+    return state(0.5 * (lo + hi))
+
+
+def fixed_index(mode: dict) -> float | None:
+    """Modulation index of a pattern whose angles are fixed (six-step, programmed pattern); None when the modulation
+    sets the voltage by itself."""
+    if mode["modulation"] not in ("she", "sixstep"):
+        return None
+    a = np.radians(mode["angles_deg"] if mode["modulation"] == "she" else [])
+    return 4 / math.pi * float(1 + 2 * np.sum((-1.0) ** np.arange(1, len(a) + 1) * np.cos(a)))
 
 
 # =========================================================================== modulation
@@ -283,40 +322,74 @@ def _triangle(phase: np.ndarray) -> np.ndarray:
     return 4 * np.abs(x - 0.5) - 1
 
 
-def _square_pattern(theta: np.ndarray, angles_deg: list) -> np.ndarray:
-    """±1 pattern of one leg with quarter-wave symmetry (programmed patterns, six-step).
+class Switch:
+    """Binary switching function over one periodic window, kept as the exact instants of its edges (s), not as samples
+    (REQ-HARM-038): ``t`` sorted in [0, T), ``up`` True for a rising edge; without edges it stays at ``level``."""
 
-    In the sine reference u = θ + π/2 (so that the fundamental is in phase with cos θ): +1 from u = 0, toggling at
-    each switching angle of the first quarter; v(π − u) = v(u) and v(u + π) = −v(u). Without angles: six-step."""
-    u = np.mod(theta + math.pi / 2, 2 * math.pi)
-    half = u >= math.pi
-    uu = u - math.pi * half
-    q = np.minimum(uu, math.pi - uu)
-    edges = np.radians(np.array(sorted(angles_deg), float))
-    n = np.searchsorted(edges, q, side="right") if len(edges) else np.zeros(q.shape, int)
-    v = np.where(n % 2 == 0, 1.0, -1.0)
-    return np.where(half, -v, v)
+    def __init__(self, t, up, level: bool, T: float):
+        o = np.argsort(t, kind="stable")
+        self.t, self.up, self.T = np.asarray(t, float)[o], np.asarray(up, bool)[o], T
+        self.level = bool(level) if not len(self.t) else not bool(self.up[0])      # state at t = 0
 
+    @classmethod
+    def crossing(cls, g: np.ndarray, T: float) -> "Switch":
+        """On while ``g`` > 0; the crossings are interpolated between the samples (g sampled at k·T/N, periodic)."""
+        on = g > 0
+        nxt = np.roll(g, -1)
+        k = np.flatnonzero(on != np.roll(on, -1))
+        d = g[k] - nxt[k]
+        frac = np.where(d != 0, g[k] / np.where(d != 0, d, 1.0), 0.0)
+        return cls(np.mod((k + np.clip(frac, 0, 1)) * T / len(g), T), ~on[k], on[0], T)
 
-def _drop_short(s: np.ndarray, n_min: int) -> np.ndarray:
-    """Pulses (runs of one state) shorter than ``n_min`` samples take the state of the run before them."""
-    if n_min <= 1:
-        return s
-    s = s.copy()
-    for row in s:
-        for _ in range(3):
-            ch = np.flatnonzero(np.diff(row)) + 1
-            if not len(ch):
+    def without_short(self, t_min: float) -> "Switch":
+        """Pulses shorter than ``t_min`` are dropped (both edges)."""
+        t, up = self.t, self.up
+        while len(t) > 2 and t_min > 0:
+            w = np.diff(np.r_[t, t[0] + self.T])
+            k = int(np.argmin(w))
+            if w[k] >= t_min:
                 break
-            starts = np.r_[0, ch]
-            ends = np.r_[ch, len(row)]
-            short = np.flatnonzero((ends - starts) < n_min)
-            short = short[short > 0]
-            if not len(short):
-                break
-            for k in short:
-                row[starts[k]:ends[k]] = row[starts[k] - 1]
-    return s
+            short = np.flatnonzero(w < t_min)
+            short = short[np.r_[True, np.diff(short) > 1]]              # never two neighbours in one pass
+            if len(short) > 1 and short[0] == 0 and short[-1] == len(t) - 1:
+                short = short[:-1]
+            keep = np.ones(len(t), bool)
+            keep[short] = False
+            keep[(short + 1) % len(t)] = False
+            t, up = t[keep], up[keep]
+        return Switch(t, up, self.level, self.T)
+
+    def delayed(self, late: np.ndarray, td: float) -> "Switch":
+        """Edges marked in ``late`` happen ``td`` later (dead time); a pulse shorter than the delay disappears."""
+        n = len(self.t)
+        if not n or td <= 0:
+            return self
+        t = self.t + td * late
+        gap = np.r_[t[1:], t[0] + self.T] - t
+        keep = np.ones(n, bool)
+        bad = np.flatnonzero(gap <= 0)
+        keep[bad] = False
+        keep[(bad + 1) % n] = False
+        return Switch(np.mod(t[keep], self.T), self.up[keep], self.level, self.T)
+
+    def mean(self, N: int) -> np.ndarray:
+        """Mean value of the function in each of ``N`` equal cells of the window: its integral is linear between
+        edges, so the area of every pulse is exact whatever the grid."""
+        x = np.arange(N + 1) * (self.T / N)
+        if not len(self.t):
+            return np.full(N, float(self.level))
+        kt = np.r_[0.0, self.t, self.T]
+        lev = np.r_[float(self.level), self.up.astype(float)]
+        return np.diff(np.interp(x, kt, np.r_[0.0, np.cumsum(np.diff(kt) * lev)])) * (N / self.T)
+
+
+def _pattern_edges(angles_deg: list) -> tuple[np.ndarray, np.ndarray]:
+    """Edges (rad, sine reference) over one period of a two-level pattern with quarter-wave symmetry: +1 from 0,
+    toggling at each switching angle of the first quarter; v(π − u) = v(u) and v(u + π) = −v(u)."""
+    a = np.radians(np.array(sorted(angles_deg), float))
+    half = np.r_[0.0, a, math.pi - a[::-1]]
+    up = np.arange(len(half)) % 2 == 0
+    return np.r_[half, half + math.pi], np.r_[up, ~up]
 
 
 # =========================================================================== synthesis (REQ-HARM-031)
@@ -358,61 +431,67 @@ def make_window(f1: float, mode: dict, dt_max: float, n_max: int = 2 ** 21) -> W
     return Window(f1=f1a, f_sw=f_sw, N0=N0, T=T, N=N, adjust=f1a / f1 - 1)
 
 
-def switching_states(spec: ConverterSpec, mode: dict, w: Window, M: float, ang0: float, Udc_t: np.ndarray | None,
-                     Udc_nom: float, ideal: bool = False) -> np.ndarray:
-    """States of the three legs on the grid: 0/1 (two-level) or −1/0/+1 (NPC), before dead time."""
-    t = np.arange(w.N) * (w.T / w.N)
-    theta = 2 * math.pi * w.f1 * t + ang0
+def switches(spec: ConverterSpec, mode: dict, w: Window, M: float, ang0: float, Udc_t: np.ndarray | None,
+             Udc_nom: float, ideal: bool = False) -> list[list[tuple[int, Switch]]]:
+    """Switching functions of the three legs before dead time: for each leg, its (sign, function) pairs. Two-level: one
+    function, the upper switch. NPC: the outer upper (+) and the outer lower (−) states."""
     mod = mode["modulation"]
     three = spec.topology == "3L-NPC"
     if mod in ("she", "sixstep"):
-        angles = [] if mod == "sixstep" else mode["angles_deg"]
-        sq = np.array([_square_pattern(theta - 2 * math.pi * k / 3, angles) for k in range(3)])
-        return sq if three else (sq + 1) / 2
+        e, up = _pattern_edges([] if mod == "sixstep" else mode["angles_deg"])
+        legs = []
+        for k in range(3):                            # u = θ + π/2 − 2πk/3 = 2π·f1·t + ang0 + π/2 − 2πk/3
+            t = np.mod(e - ang0 - math.pi / 2 + 2 * math.pi * k / 3, 2 * math.pi) / (2 * math.pi * w.f1)
+            t = np.where(t >= w.T, 0.0, t)
+            hi = Switch(t, up, True, w.T)
+            legs.append([(1, hi), (-1, Switch(t, ~up, False, w.T))] if three else [(1, hi)])
+        return legs
+    t = np.arange(w.N) * (w.T / w.N)
+    theta = 2 * math.pi * w.f1 * t + ang0
     refs = np.array([M * np.cos(theta - 2 * math.pi * k / 3) for k in range(3)])
     refs = refs + _zero_sequence(refs, mod, theta)[None, :]
-    if Udc_t is not None and bool(spec.get("dc_compensation")) and not ideal:
+    if Udc_t is not None and not ideal:
         refs = refs * (Udc_nom / np.maximum(Udc_t, 1.0))[None, :]
-    refs = np.clip(refs, -1.0, 1.0)
     ph0 = _f(spec.get("carrier_phase_deg")) / 360.0
-    if mod == "sync":
-        cph = theta * mode["pulses"] / (2 * math.pi) + ph0
-    else:
-        cph = w.f_sw * t + ph0
-    c = _triangle(cph)                                   # −1…1
-    if three:
-        up = (c + 1) / 2                                 # 0…1
-        lo = up - 1                                      # −1…0
-        st = np.where(refs > up[None, :], 1.0, np.where(refs < lo[None, :], -1.0, 0.0))
-        st = np.where(refs >= 1.0, 1.0, np.where(refs <= -1.0, -1.0, st))
-    else:
-        st = np.where(refs >= 1.0, 1.0, np.where(refs <= -1.0, 0.0, (refs > c[None, :]).astype(float)))
-    n_min = int(round(_f(spec.get("min_pulse_us")) * 1e-6 / (w.T / w.N))) if not ideal else 0
-    return _drop_short(st, n_min) if n_min > 1 else st
+    c = _triangle(theta * mode["pulses"] / (2 * math.pi) + ph0 if mod == "sync" else w.f_sw * t + ph0)     # −1…1
+    t_min = 0.0 if ideal else _f(spec.get("min_pulse_us")) * 1e-6
+    out = []
+    for r in refs:
+        sat, low = r >= 1.0, r <= -1.0                # saturated reference: the leg does not switch
+        if three:
+            hi = np.where(sat, 1.0, r - (c + 1) / 2)
+            lo = np.where(low, 1.0, (c - 1) / 2 - r)
+            fn = [(1, hi), (-1, lo)]
+        else:
+            fn = [(1, np.where(sat, 1.0, np.where(low, -1.0, r - c)))]
+        out.append([(sg, Switch.crossing(g, w.T).without_short(t_min)) for sg, g in fn])
+    return out
 
 
-def _dead_time(st: np.ndarray, i_ph: np.ndarray, nd: int) -> np.ndarray:
-    if nd <= 0:
-        return st
-    d = np.roll(st, nd, axis=1)
-    return np.where(i_ph > 0, np.minimum(st, d), np.maximum(st, d))
+def _dead_time(sg: int, sw: Switch, i_ph: np.ndarray, td: float) -> Switch:
+    """Blanking time: the diode that conducts sets the output, so with a positive current the voltage rises late
+    and with a negative one it falls late."""
+    if td <= 0 or not len(sw.t):
+        return sw
+    N = len(i_ph)
+    x = (np.arange(N) + 0.5) * (sw.T / N)                                          # currents live at the cell centres
+    pos = np.interp(sw.t, x, i_ph, period=sw.T) > 0
+    return sw.delayed((sw.up if sg > 0 else ~sw.up) == pos, td)
 
 
-def _leg_voltages(spec: ConverterSpec, st: np.ndarray, i_ph: np.ndarray, Udc_t: np.ndarray, ideal: bool) -> np.ndarray:
-    three = spec.topology == "3L-NPC"
-    v = ((st + 1) / 2 if three else st) * Udc_t[None, :]
+def _leg_voltages(spec: ConverterSpec, hi: np.ndarray, lo: np.ndarray | None, i_ph: np.ndarray, Udc_t: np.ndarray,
+                  ideal: bool) -> np.ndarray:
+    """Leg voltages from the share of each cell that each state is on (``hi``: upper; ``lo``: lower of an NPC leg)."""
+    three = lo is not None
+    v = ((hi - lo + 1) / 2 if three else hi) * Udc_t[None, :]
     if ideal:
         return v
     ai = np.abs(i_ph)
     vt = _f(spec.get("V_ce0_V")) + _f(spec.get("r_ce_mohm")) * 1e-3 * ai
     vd = _f(spec.get("V_f0_V")) + _f(spec.get("r_f_mohm")) * 1e-3 * ai
     pos = i_ph > 0
-    if three:
-        hi, mid = st > 0.5, np.abs(st) < 0.5
-        drop = np.where(mid, vt + vd, 2 * np.where(hi == pos, vt, vd))
-    else:
-        hi = st > 0.5
-        drop = np.where(hi == pos, vt, vd)
+    up, dn = np.where(pos, vt, vd), np.where(pos, vd, vt)               # device that conducts in the upper / lower state
+    drop = 2 * hi * up + 2 * lo * dn + (1 - hi - lo) * (vt + vd) if three else hi * up + (1 - hi) * dn
     return v - np.sign(i_ph) * drop
 
 
@@ -420,6 +499,28 @@ def current_bw(spec: ConverterSpec, f_sw: float) -> float:
     """Bandwidth of the current control (Hz): given, or a tenth of the switching frequency (at most 300 Hz)."""
     v = _f(spec.get("current_bw_Hz"), 0.0)
     return v if v > 0 else min(max(f_sw, 100.0) / 10, 300.0)
+
+
+def _load_impedance(spec: ConverterSpec, f: np.ndarray, f1: float, f_sw: float, speed_rpm: float) -> tuple:
+    """Impedance that the converter sees at the stator frequencies ``f`` (signed): motors in parallel with their cable,
+    and the virtual impedance of the current control (zero at the fundamental and above half the switching frequency)."""
+    f = np.asarray(f, float)
+    wv = 2 * math.pi * f
+    Y = np.zeros(len(f), complex)
+    sf = _f(spec.get("speed_factor"), 1.0) or 1.0
+    for m in spec.motors:
+        Y += 1.0 / m.Z(wv, m.p * speed_rpm * sf * RPM)
+    Zt = 1.0 / Y
+    if not spec.ideal_cables:
+        Zt = Zt + _f(spec.get("cable_R_mohm")) * 1e-3 + 1j * wv * _f(spec.get("cable_L_uH")) * 1e-6
+    Zc = np.zeros(len(f), complex)
+    if spec.motors:
+        n_m, m0 = len(spec.motors), spec.motors[0]
+        wc = 2 * math.pi * current_bw(spec, f_sw)
+        fs = f - f1                                       # frequency in the synchronous frame
+        act = (np.abs(fs) > 1e-9) & (np.abs(fs) < f_sw / 2)
+        Zc[act] = wc * (m0.Lls + m0.Llr) / n_m + wc * (m0.Rs + m0.Rr) / n_m / (1j * 2 * math.pi * fs[act])
+    return Zt, Zc
 
 
 def _phase_currents(spec: ConverterSpec, v_leg: np.ndarray, w: Window, speed_rpm: float) -> tuple:
@@ -430,29 +531,12 @@ def _phase_currents(spec: ConverterSpec, v_leg: np.ndarray, w: Window, speed_rpm
     errors that asynchronous PWM leaves near the fundamental (beats at a near-integer pulse ratio), as the real
     control does, and lets the switching ripple through. The fundamental itself is held exactly (closed loop)."""
     vs = (2 / 3) * (v_leg[0] + A * v_leg[1] + A ** 2 * v_leg[2])
-    V = np.fft.fft(vs)
     f = np.fft.fftfreq(w.N, d=w.T / w.N)
-    wv = 2 * math.pi * f
-    Y = np.zeros(w.N, complex)
-    sf = _f(spec.get("speed_factor"), 1.0) or 1.0
-    for m in spec.motors:
-        wr = m.p * speed_rpm * sf * RPM
-        Y += 1.0 / m.Z(wv, wr)
-    Zt = 1.0 / Y + _f(spec.get("cable_R_mohm")) * 1e-3 + 1j * wv * _f(spec.get("cable_L_uH")) * 1e-6
-    n_m = max(len(spec.motors), 1)
-    m0 = spec.motors[0] if spec.motors else None
-    f_sw = w.f_sw or w.f1 * 9
-    if m0 is not None:
-        wc = 2 * math.pi * current_bw(spec, f_sw)
-        fs = f - w.f1                                     # frequency in the synchronous frame
-        act = (np.abs(fs) > 1e-9) & (np.abs(fs) < f_sw / 2)
-        kp, ki = wc * (m0.Lls + m0.Llr) / n_m, wc * (m0.Rs + m0.Rr) / n_m
-        Zc = np.zeros(w.N, complex)
-        Zc[act] = kp + ki / (1j * 2 * math.pi * fs[act])
-        I = V / (Zt + Zc)
-    else:
-        I = V / Zt
-    i_s = np.fft.ifft(I)
+    half = np.exp(1j * math.pi * f * w.T / w.N)                  # samples at the cell centres, half a cell late
+    V = np.fft.fft(vs) / half / np.sinc(f * w.T / w.N)           # the cells hold mean values: undo their averaging
+    Zt, Zc = _load_impedance(spec, f, w.f1, w.f_sw or w.f1 * 9, speed_rpm)
+    I = V / (Zt + Zc)
+    i_s = np.fft.ifft(I * half)
     i_ph = np.array([np.real(i_s), np.real(A ** 2 * i_s), np.real(A * i_s)])
     return i_ph, V, I, Zt, f
 
@@ -468,11 +552,23 @@ def synthesise(spec: ConverterSpec, op: dict, Udc: float, f_max: float, Udc_t=No
     mode = mode or spec.mode(op["f1_Hz"], rising)
     td = 0.0 if ideal else _f(spec.get("dead_time_us")) * 1e-6
     f_sw_est = mode["f_sw_Hz"] or op["f1_Hz"] * (mode["pulses"] or 1)
-    dt_max = min(1 / max(f_sw_est, 50) / 400, 1 / max(8 * f_max, 1.0), td / 3 if td > 0 else 1.0)
+    dt_max = min(1 / max(f_sw_est, 50) / 400, 1 / max(16 * f_max, 1.0))        # edges are exact: the dead time needs no grid
     w = make_window(op["f1_Hz"], mode, dt_max)
-    t = np.arange(w.N) * (w.T / w.N)
+    three = spec.topology == "3L-NPC"
+    t = (np.arange(w.N) + 0.5) * (w.T / w.N)                     # cell centres: voltages, currents, DC current
     U_t = np.full(w.N, float(Udc)) if Udc_t is None else np.asarray(Udc_t(t), float)
-    nd = int(round(td / (w.T / w.N)))
+    U_ref = None
+    if Udc_t is not None:                                        # voltage the modulator corrects for, at the cell edges
+        fu = np.fft.rfftfreq(w.N, d=w.T / w.N)
+        U_ref = Udc + np.fft.irfft(np.fft.rfft(U_t - Udc) * compensation(spec, fu) * np.exp(-1j * math.pi * fu * w.T / w.N),
+                                   n=w.N)
+
+    def cells(sw, i=None):
+        """Share of every cell in each state, with the dead time for the currents ``i``."""
+        if i is not None:
+            sw = [[(sg, _dead_time(sg, x, i[k], td)) for sg, x in leg] for k, leg in enumerate(sw)]
+        hi = np.array([leg[0][1].mean(w.N) for leg in sw])
+        return hi, np.array([leg[1][1].mean(w.N) for leg in sw]) if three else None
     n_m = max(len(spec.motors), 1)
     I_ref = op["I"] * n_m                                        # converter current (all motors), peak phasor
     V_ref = op["V"]
@@ -481,35 +577,29 @@ def synthesise(spec: ConverterSpec, op: dict, Udc: float, f_max: float, Udc_t=No
     i_ph = None
     for it in range(max_iter):
         M = abs(V_ref) / (Udc / 2)
-        st = switching_states(spec, mode, w, M, float(np.angle(V_ref)), U_t, Udc, ideal)
+        sw = switches(spec, mode, w, M, float(np.angle(V_ref)), U_ref, Udc, ideal)
         if ideal:
             th = 2 * math.pi * w.f1 * t + float(np.angle(I_ref))
             i_ph = np.array([abs(I_ref) * np.cos(th - 2 * math.pi * k / 3) for k in range(3)])
-            st_eff = st
-            v_leg = _leg_voltages(spec, st_eff, i_ph, U_t, True)
-            out = (st_eff, i_ph, v_leg, None)
+            hi, lo = cells(sw)
+            out = (hi, lo, i_ph, None)
             break
         if i_ph is None:                                         # first guess: sinusoidal currents
             th = 2 * math.pi * w.f1 * t + float(np.angle(I_ref))
             i_ph = np.array([abs(I_ref) * np.cos(th - 2 * math.pi * k / 3) for k in range(3)])
-        st_eff = _dead_time(st, i_ph, nd)
-        v_leg = _leg_voltages(spec, st_eff, i_ph, U_t, False)
+        hi, lo = cells(sw, i_ph)
+        v_leg = _leg_voltages(spec, hi, lo, i_ph, U_t, False)
         i_ph, V, I, Zt, f = _phase_currents(spec, v_leg, w, op["n_rpm"])
         I1 = I[k1] / w.N                                         # fundamental of the space vector = peak phasor
-        out = (st_eff, i_ph, v_leg, (V, I, Zt, f))
+        out = (hi, lo, i_ph, (V, I, Zt, f))
         err = I_ref - I1
         if abs(err) <= 1e-3 * max(abs(I_ref), 1.0):
             break
         V_ref = V_ref + Zt[k1] * err                             # ideal current control at the fundamental
-    st_eff, i_ph, v_leg, spec_v = out
-    if spec.topology == "3L-NPC":
-        iP = np.sum(np.where(st_eff > 0.5, i_ph, 0.0), axis=0)
-        iN = np.sum(np.where(st_eff < -0.5, i_ph, 0.0), axis=0)
-        i_dc = (iP - iN) / 2
-    else:
-        i_dc = np.sum(st_eff * i_ph, axis=0)
-    X = np.fft.rfft(i_dc) / w.N
+    hi, lo, i_ph, spec_v = out
+    i_dc = np.sum(((hi - lo) / 2 if three else hi) * i_ph, axis=0)
     fr = np.fft.rfftfreq(w.N, d=w.T / w.N)
+    X = np.fft.rfft(i_dc) / w.N / np.sinc(fr * w.T / w.N) * np.exp(-1j * math.pi * fr * w.T / w.N)    # cell means, at the centres
     keep = fr <= f_max * (1 + 1e-9)
     ph = X[keep] * 2 / math.sqrt(2)
     ph[0] = X[0].real
@@ -528,13 +618,39 @@ def _fund_mask(w: Window) -> np.ndarray:
 
 
 # =========================================================================== converter as a passive element (HARM-033)
-def input_admittance(spec: ConverterSpec, f: np.ndarray, P_dc: float, Udc: float) -> np.ndarray:
-    """Small-signal admittance of the converter with its control at its DC terminals: a constant-power load
-    (−P/U², negative in motoring) plus the active damping conductance, both within the control bandwidth; above it the
-    converter tends to its passive behaviour (its own capacitor is a separate element)."""
-    fb = max(_f(spec.get("control_bw_Hz"), 100.0), 1e-3)
-    G = -P_dc / max(Udc, 1.0) ** 2 + _f(spec.get("damping_S"))
-    return G / (1 + 1j * np.asarray(f, float) / fb)
+def compensation(spec: ConverterSpec, f) -> np.ndarray:
+    """Share of the DC-link ripple that the modulator cancels at each frequency: first order at the control bandwidth;
+    zero without DC compensation."""
+    if spec.get("dc_compensation") in (False, "false", "no", 0, "0"):
+        return np.zeros(np.shape(f), complex)
+    return 1 / (1 + 1j * np.asarray(f, float) / max(_f(spec.get("control_bw_Hz"), 100.0), 1e-3))
+
+
+def input_admittance(spec: ConverterSpec, f: np.ndarray, P_dc: float, Udc: float, op: dict | None = None,
+                     damping: bool = True) -> np.ndarray:
+    """Small-signal admittance of the converter with its control and its motors at its DC terminals (REQ-HARM-033/038).
+
+    A ripple δu of the DC link that the modulator cancels (share c, :func:`compensation`) leaves the motor untouched:
+    constant power, −P/U². The rest reaches the motor as a voltage (1 − c)·d·δu, with d = V1/U the fundamental of the
+    switching functions, and comes back as current through the motor at the side frequencies f1 ± f:
+
+        Y(f) = −c·P/U² + (1 − c)·¾·|d|²·[1/Z(f1 + f) + 1/Z*(f1 − f)]  (+ active damping within the control bandwidth)
+
+    Without ``op`` only the constant-power and damping terms are given."""
+    f = np.asarray(f, float)
+    c = compensation(spec, f)
+    Y = -c * P_dc / max(Udc, 1.0) ** 2
+    if damping:
+        Y = Y + _f(spec.get("damping_S")) / (1 + 1j * f / max(_f(spec.get("control_bw_Hz"), 100.0), 1e-3))
+    if op is not None:
+        mode = op.get("mode") or spec.mode(op["f1_Hz"])
+        f1 = abs(op["f1_Hz"])
+        f_sw = mode.get("f_sw_Hz") or f1 * (mode.get("pulses") or 9)
+        if mode["modulation"] in ("sync", "she", "sixstep"):
+            f_sw = f1 * (mode.get("pulses") or 9)
+        up, dn = (sum(_load_impedance(spec, x, f1, f_sw, op["n_rpm"])) for x in (f1 + f, f1 - f))
+        Y = Y + (1 - c) * 0.75 * (op["V_peak"] / max(Udc, 1.0)) ** 2 * (1 / up + 1 / np.conj(dn))
+    return Y
 
 
 # =========================================================================== analytic method (REQ-HARM-034, «fast»)

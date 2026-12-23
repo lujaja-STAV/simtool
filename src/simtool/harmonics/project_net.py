@@ -34,7 +34,7 @@ from ..vehicle.input_circuit import NodalImpedance, build
 from ..vehicle.powertrain import Graph
 
 
-def vehicle_input(project: dict) -> dict:
+def vehicle_input(project: dict, ideal_cables: bool = False) -> dict:
     """Input circuit of the project vehicle, derived from the connections of the architecture (REQ-HARM-024):
     the impedance object for the network, the equivalent R, L, C (``reducible`` says whether they are exact), the
     resonance, and the steps and warnings to show to the user. Power cables on the line side and on the DC
@@ -42,7 +42,7 @@ def vehicle_input(project: dict) -> dict:
     g = Graph.from_architecture(project.get("architecture"))
     pt = g.of_type("pantograph")
     U = float(pt[0]["params"].get("U_line_V") or 750) if pt else 750.0
-    circuit = build(project)
+    circuit = build(project, ideal_cables)
     eq = circuit.reduce()
     return {"impedance": NodalImpedance(circuit), "circuit": circuit, "U_nom_V": U, "R_ohm": eq["R_ohm"],
             "L_mH": eq["L_mH"], "C_mF": eq["C_mF"], "cables": circuit.n_cables, "resonance_Hz": circuit.resonance_Hz(),
