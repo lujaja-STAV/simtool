@@ -1,5 +1,5 @@
-"""Library of converter EMC models in the user folder (REQ-HARM-040), the same pattern as the battery models: company data,
-kept in ``emc_models/`` of the user folder and never in the repository, plus the read-only built-in library of the
+"""Library of converter models in the user folder (REQ-HARM-040), the same pattern as the battery models: company data,
+kept in ``converter_models/`` of the user folder and never in the repository, plus the read-only built-in library of the
 executable (REQ-VEH-047). Every operation is whole or nothing."""
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 from ..core import builtin
 from ..core.filetypes import ext, files_in
-from . import emcfile
+from . import convfile
 
-FAMILY = "emc_models"
+FAMILY = "converter_models"
 
 
 class Exists(Exception):
@@ -24,12 +24,12 @@ def lib_dir() -> Path:
 
 
 def _read(f: Path) -> dict:
-    return emcfile.parse(f.read_bytes(), f.name)
+    return convfile.parse(f.read_bytes(), f.name)
 
 
 def _files() -> list[tuple[Path, bool]]:
     """(file, built-in) of every model: those of the user folder first."""
-    return [(f, False) for f in files_in(lib_dir(), "emc", recursive=True)] + [(f, True) for f in builtin.files(FAMILY)]
+    return [(f, False) for f in files_in(lib_dir(), "converter", recursive=True)] + [(f, True) for f in builtin.files(FAMILY)]
 
 
 def models() -> list[dict]:
@@ -45,7 +45,7 @@ def models() -> list[dict]:
             continue
         names.add(m["name"])
         out.append({"name": m["name"], "file": f.name, "builtin": b, "supplier": (m.get("supplier") or "").strip() or folder,
-                    "figures": emcfile.summary(m)})
+                    "figures": convfile.summary(m)})
     return out
 
 
@@ -64,12 +64,12 @@ def _find(name: str, own_only: bool = False) -> tuple[Path, bool] | None:
 def load(name: str) -> dict:
     found = _find(name)
     if found is None:
-        raise ValueError(f"Converter EMC model «{name}» not found in the library")
+        raise ValueError(f"Converter model «{name}» not found in the library")
     return _read(found[0])
 
 
 def save(model: dict, replace: bool = False) -> Path:
-    problems = emcfile.check(model)
+    problems = convfile.check(model)
     if problems:
         raise ValueError("The model cannot be saved:\n- " + "\n- ".join(problems))
     same = _find(model["name"], own_only=True)
@@ -77,11 +77,11 @@ def save(model: dict, replace: bool = False) -> Path:
         raise Exists(model["name"])
     lib_dir().mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", model["name"].strip()).strip("_.") or "converter"
-    target = same[0].with_suffix(ext("emc")) if same else lib_dir() / f"{slug}{ext('emc')}"
+    target = same[0].with_suffix(ext("converter")) if same else lib_dir() / f"{slug}{ext('converter')}"
     if target.exists() and not (same and target == same[0]):
         raise ValueError(f"The file name «{target.name}» is already used by another model of the library")
     tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(emcfile.to_yaml(model), encoding="utf-8")
+    tmp.write_text(convfile.to_yaml(model), encoding="utf-8")
     os.replace(tmp, target)
     if same and same[0] != target:
         same[0].unlink(missing_ok=True)
@@ -91,7 +91,7 @@ def save(model: dict, replace: bool = False) -> Path:
 def delete(name: str) -> None:
     found = _find(name)
     if found is None:
-        raise ValueError(f"Converter EMC model «{name}» not found in the library")
+        raise ValueError(f"Converter model «{name}» not found in the library")
     if found[1]:
         raise ValueError(f"«{name}» is a built-in model of the application: it cannot be removed")
     found[0].unlink()

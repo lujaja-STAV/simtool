@@ -721,8 +721,8 @@ def fit(project: dict, s: dict, meas_f: np.ndarray, meas_x: np.ndarray, names: l
     from scipy.optimize import least_squares
     st = setup(project, s)
     if any(FIT_PARAMS[n][1] == "converter" for n in names) and \
-            any((n.get("params") or {}).get("emc_model") for n in project["architecture"]["nodes"]):
-        raise ValueError("The converters have an EMC model, whose data are not changed by a fit: use «Edit as own data» in "
+            any((n.get("params") or {}).get("converter_model") for n in project["architecture"]["nodes"]):
+        raise ValueError("The converters have a model, whose data are not changed by a fit: use «Edit as own data» in "
                          "the form of the converter first, or fit only the motors and the DC link")
     base: dict = {}
     for n in project["architecture"]["nodes"]:

@@ -1,6 +1,6 @@
-/* Motor converter (REQ-HARM-040…042): the form of the component in the architecture. Its EMC model (.simemc) at the top with
+/* Motor converter (REQ-HARM-040…042): the form of the component in the architecture. Its model (.simconv) at the top with
    the modulation ranges against the fundamental frequency, then folding sections like the motor form (motSec). With a model
-   its values are read-only; without one they are typed here and «Save as .simemc…» makes the file. */
+   its values are read-only; without one they are typed here and «Save as .simconv…» makes the file. */
 "use strict";
 
 const CV_POWER = ["topology", "dead_time_us", "min_pulse_us", "V_ce0_V", "r_ce_mohm", "V_f0_V", "r_f_mohm", "C_dc_mF", "ESR_mohm", "ESL_nH"];
@@ -16,7 +16,7 @@ const CV_HELP = {
 const CV_ASSUMED = [["dead_time_us,min_pulse_us", "Dead time and minimum pulse"], ["V_ce0_V,r_ce_mohm,V_f0_V,r_f_mohm", "Semiconductor drops"],
   ["modulation", "Modulation ranges"], ["patterns", "Pulse patterns"], ["sampling", "Sampling"], ["control_bw_Hz,current_bw_Hz,damping_S,dc_compensation", "Control"]];
 
-function cvModel(n) { return (n.params || {}).emc_model || null; }
+function cvModel(n) { return (n.params || {}).converter_model || null; }
 function cvPatterns(n) { const m = cvModel(n); return (m ? m.patterns : (n.params || {}).pulse_patterns) || {}; }
 function cvTopology(n) { const m = cvModel(n); return m ? m.power.topology : (n.params || {}).topology || "2L"; }
 function cvSpread(n, t, keys) { for (const k of keys) sameSpread(n, t, k); }
@@ -36,12 +36,12 @@ function converterForm(n, t, d) {
   const smp = m ? m.sampling || { method: "natural" } : { method: P.sampling || "natural", delay: P.sampling_delay ?? 1 };
   return `<div class="props-head"><span class="badge" style="color:${t.color}">${esc(t.label)}</span><h2>${esc(n.name)}</h2>
       <span class="muted">${esc(t.category)} · dc (dc), ac (ac3)${n.same ? ` · identical group «${esc(n.same)}»` : ""}</span></div>
-    <fieldset class="cv-model"><legend>EMC model ${helpBtn("The .simemc file holds what belongs to the converter type: power stage, modulation by fundamental frequency, pulse patterns, sampling, control and the source of the data. It is checked completely and copied into this component, so the project opens on any computer. The line filter, the DC link and the motor are other components of the architecture.")}</legend>
+    <fieldset class="cv-model"><legend>Converter model ${helpBtn("The .simconv file holds what belongs to the converter type: power stage, modulation by fundamental frequency, pulse patterns, sampling, control and the source of the data. It is checked completely and copied into this component, so the project opens on any computer. The line filter, the DC link and the motor are other components of the architecture.")}</legend>
       ${m ? `<div class="cv-name">${m.supplier ? `<span class="muted" data-notr>${esc(m.supplier)}</span>` : ""}<b data-notr>${esc(m.name)}</b>${src.revision ? ` <span class="tag" data-notr>rev. ${esc(src.revision)}</span>` : ""}</div>`
         : '<p class="hint">No model loaded: the values below are used, and what is empty takes a generic value.</p>'}
-      <div class="row wrap"><button type="button" class="btn small primary" data-cv="load">Load .simemc model</button>
+      <div class="row wrap"><button type="button" class="btn small primary" data-cv="load">Load .simconv model</button>
         ${m ? '<button type="button" class="btn small" data-cv="export">Export…</button><button type="button" class="btn small" data-cv="detach">Edit as own data</button><button type="button" class="btn small danger" data-cv="remove">Remove</button>'
-          : '<button type="button" class="btn small" data-cv="make">Save as .simemc…</button>'}</div>
+          : '<button type="button" class="btn small" data-cv="make">Save as .simconv…</button>'}</div>
       ${lib.length ? libPickHtml("converter", lib, m && m.name) : ""}
       <div id="cvStrip"></div><div id="cvCheck"></div></fieldset>
     ${motSec("cvComp", "Component", `${esc(n.name)} · ${esc(String(P.P_kW ?? ""))} kW${n.same ? " · identical" : ""}`,
@@ -81,7 +81,7 @@ async function cvRefresh(n) {
   if (!$("cvStrip")) return;
   const seq = cvRefresh.seq = (cvRefresh.seq || 0) + 1;
   let r;
-  try { r = await api("/api/emcmodel/check", { params: n.params }); } catch (e) { r = { problems: [e.message], ranges: [], values: {} }; }
+  try { r = await api("/api/convmodel/check", { params: n.params }); } catch (e) { r = { problems: [e.message], ranges: [], values: {} }; }
   if (seq !== cvRefresh.seq || !$("cvStrip")) return;
   const v = r.values, f = r.ranges.map((x) => x.f_sw_Hz).filter(Boolean), k = Object.keys(r.patterns || {}).length;
   const fact = (b, s) => `<div><b>${b}</b><span>${s}</span></div>`;
@@ -206,10 +206,10 @@ async function cvPatAct(kind, n, t, d, types) {
 function cvBind(box, n, t, d, types) {
   const done = (keys, msg) => { cvSpread(n, t, keys); d.changed(); archProps(d, types); if (msg) toast(msg); };
   const take = (r) => {
-    histNext(`EMC model of ${n.name}`);
-    n.params.emc_model = r.model;
+    histNext(`model of ${n.name}`);
+    n.params.converter_model = r.model;
     S.cache["cv.library"] = { data: r.library };
-    done(["emc_model"], `Model «${r.model.name}» loaded into ${n.name}`);
+    done(["converter_model"], `Model «${r.model.name}» loaded into ${n.name}`);
   };
   const problem = (e) => modal("The model was not loaded", `<p>Nothing was changed. Problems found:</p><pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">${esc(e.message)}</pre>`, [["cancel", "Close", "primary"]]);
   const save = async (path, body) => {                   // into the library; asks before replacing a model of the same name
@@ -220,32 +220,32 @@ function cvBind(box, n, t, d, types) {
     }
     return r;
   };
-  const file = async (m) => { const b = await busy("Writing the model…", () => api("/api/emcmodel/export", { model: m })); if (b) download(b, ftName(m.name.replace(/[^A-Za-z0-9_.-]+/g, "_"), "emc")); };
+  const file = async (m) => { const b = await busy("Writing the model…", () => api("/api/convmodel/export", { model: m })); if (b) download(b, ftName(m.name.replace(/[^A-Za-z0-9_.-]+/g, "_"), "converter")); };
   const on = (k, fn) => { const b = box.querySelector(`[data-cv="${k}"]`); if (b) b.onclick = fn; };
   on("load", async () => {
-    const f = await pickFile(ftAccept("emc"), true);
+    const f = await pickFile(ftAccept("converter"), true);
     if (!f) return;
-    try { const r = await save("/api/emcmodel/import", { name: f.name, data: f.data }); if (r) take(r); } catch (e) { problem(e); }
+    try { const r = await save("/api/convmodel/import", { name: f.name, data: f.data }); if (r) take(r); } catch (e) { problem(e); }
   });
   on("export", () => file(cvModel(n)));
   on("remove", () => {
     if (!confirm(`Remove the model from ${n.name}? The library of this computer keeps it.`)) return;
-    histNext(`remove the EMC model of ${n.name}`);
-    n.params.emc_model = null;
-    done(["emc_model"], "Model removed");
+    histNext(`remove the model of ${n.name}`);
+    n.params.converter_model = null;
+    done(["converter_model"], "Model removed");
   });
   on("detach", async () => {
-    const r = await busy("Copying the values…", () => api("/api/emcmodel/detach", { model: cvModel(n) }));
+    const r = await busy("Copying the values…", () => api("/api/convmodel/detach", { model: cvModel(n) }));
     if (!r) return;
     histNext(`edit the EMC data of ${n.name}`);
     for (const k of [...CV_MODEL_KEYS, "f_sw_Hz"]) if (r.params[k] !== undefined) n.params[k] = r.params[k];
-    n.params.emc_model = null;
-    done([...CV_MODEL_KEYS, "f_sw_Hz", "emc_model"], "The values of the model are now data of this converter: edit them below");
+    n.params.converter_model = null;
+    done([...CV_MODEL_KEYS, "f_sw_Hz", "converter_model"], "The values of the model are now data of this converter: edit them below");
   });
   on("make", async () => {
     let v = { cvName: "", cvSup: "", cvDoc: "", cvRev: "", cvUse: true }, err = "";
     for (;;) {
-      const a = await modal("Save as .simemc", `<p>The values of this converter become a model: a file and an entry of the library of this computer.</p>
+      const a = await modal("Save as .simconv", `<p>The values of this converter become a model: a file and an entry of the library of this computer.</p>
         <label class="field"><span>Name</span><input type="text" id="cvName" value="${esc(v.cvName)}"></label><label class="field"><span>Supplier</span><input type="text" id="cvSup" value="${esc(v.cvSup)}"></label>
         <label class="field"><span>Document of the data</span><input type="text" id="cvDoc" value="${esc(v.cvDoc)}"></label><label class="field"><span>Revision</span><input type="text" id="cvRev" value="${esc(v.cvRev)}"></label>
         <p>Assumed values (not from the supplier):</p>${CV_ASSUMED.map(([, l], i) => `<label class="check"><input type="checkbox" id="cvAs${i}" ${v[`cvAs${i}`] ? "checked" : ""}> ${l}</label>`).join("")}
@@ -256,8 +256,8 @@ function cvBind(box, n, t, d, types) {
       const source = { document: v.cvDoc.trim(), revision: v.cvRev.trim(), date: new Date().toISOString().slice(0, 10),
         assumed: CV_ASSUMED.flatMap(([k], i) => (v[`cvAs${i}`] ? k.split(",") : [])) };
       try {
-        const m = (await api("/api/emcmodel/make", { params: n.params, name: v.cvName, supplier: v.cvSup, source })).model;
-        const r = await save("/api/emcmodel/save", { model: m });
+        const m = (await api("/api/convmodel/make", { params: n.params, name: v.cvName, supplier: v.cvSup, source })).model;
+        const r = await save("/api/convmodel/save", { model: m });
         if (!r) continue;
         await file(m);
         S.cache["cv.library"] = { data: r.library };
@@ -267,7 +267,7 @@ function cvBind(box, n, t, d, types) {
     }
   });
   libPickBind(box, "converter", (S.cache["cv.library"] || {}).data || [], (cvModel(n) || {}).name, async (name) => {
-    const r = await busy("Reading the model…", () => api("/api/emcmodel/library_get", { name }));
+    const r = await busy("Reading the model…", () => api("/api/convmodel/library_get", { name }));
     if (r) take(r);
   });
   box.querySelectorAll("[data-cvpat]").forEach((b) => b.onclick = () => { S.ui.cvPat = b.dataset.cvpat; S.ui.cvRow = null; archProps(d, types); });
@@ -280,6 +280,6 @@ function cvBind(box, n, t, d, types) {
 
 async function cvLibrary() {          // true when the library had to be read (the form is drawn again with it)
   if ((S.cache["cv.library"] || {}).data) return false;
-  try { S.cache["cv.library"] = { data: (await api("/api/emcmodel/library")).library }; } catch (_) { S.cache["cv.library"] = { data: [] }; }
+  try { S.cache["cv.library"] = { data: (await api("/api/convmodel/library")).library }; } catch (_) { S.cache["cv.library"] = { data: [] }; }
   return true;
 }

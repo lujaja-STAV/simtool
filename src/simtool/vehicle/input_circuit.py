@@ -302,8 +302,8 @@ def build(project: dict, ideal_cables: bool = False) -> Circuit:
     for n in arch.get("nodes") or []:
         nodes[n["id"]] = {**n, "name": n.get("name") or n["id"],
                           "params": {**defaults(n.get("type")), **(n.get("params") or {})}}
-        if n.get("type") == "traction_inverter":                     # with an EMC model, its values win (REQ-HARM-040)
-            from ..harmonics.emcfile import effective
+        if n.get("type") == "traction_inverter":                     # with a converter model, its values win (REQ-HARM-040)
+            from ..harmonics.convfile import effective
             nodes[n["id"]]["params"] = effective(nodes[n["id"]]["params"])
     if not any(n["type"] == "pantograph" for n in nodes.values()):
         raise ValueError("The architecture needs a pantograph to build the vehicle input circuit")

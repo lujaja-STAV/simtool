@@ -1,4 +1,4 @@
-"""Converter EMC model file, pulse patterns against the modulation index and sampling of the references
+"""Converter model file, pulse patterns against the modulation index and sampling of the references
 (REQ-HARM-040, 041, 042). Every model here is invented."""
 import base64
 import copy
@@ -10,7 +10,7 @@ from scipy.special import jv
 
 from simtool.core import filetypes
 from simtool.harmonics import converter as cv
-from simtool.harmonics import emcfile, emclib
+from simtool.harmonics import convfile, convlib
 from simtool.harmonics import patterns as pp
 
 MOT = cv.MotorCircuit(Rs=0.03, Rr=0.026, Lls=4e-4, Llr=4e-4, Lm=0.0125, p=2, U_rated=500.0, f_base=60.0)
@@ -21,7 +21,7 @@ OPP5 = {"origin": "calculated", "start": "high",
 
 
 def model(**kw):
-    m = {"format": "simtool-emc-1", "name": "Invented converter", "supplier": "Invented supplier",
+    m = {"format": "simtool-converter-1", "name": "Invented converter", "supplier": "Invented supplier",
          "source": {"document": "Invented", "revision": "B", "assumed": ["r_ce_mohm"]},
          "power": {"topology": "2L", "dead_time_us": 4.0, "min_pulse_us": 10, "V_ce0_V": 1.1, "r_ce_mohm": 1.4},
          "modulation": [{"f0_to_Hz": 24, "modulation": "svpwm", "f_sw_Hz": 750, "hyst_Hz": 2},
@@ -163,12 +163,12 @@ def test_natural_and_regular_sampling_agree_at_a_high_pulse_ratio():
 
 # ----------------------------------------------------------------------------- model file (REQ-HARM-040)
 def test_model_file_round_trip():
-    text = emcfile.to_yaml(model())
+    text = convfile.to_yaml(model())
     assert text.startswith("#") or text.startswith("format")
-    m = emcfile.parse(text.encode("utf-8"), "a.simemc")
-    assert m == emcfile.parse(emcfile.to_yaml(m).encode("utf-8"), "b.simemc")
+    m = convfile.parse(text.encode("utf-8"), "a.simconv")
+    assert m == convfile.parse(convfile.to_yaml(m).encode("utf-8"), "b.simconv")
     assert m["modulation"][-1]["pattern"] == "OPP 5" and m["patterns"]["OPP 5"]["rows"] == OPP5["rows"]
-    assert filetypes.ext("emc") == ".simemc"
+    assert filetypes.ext("converter") == ".simconv"
     assert m["name"] == "Invented converter" and m["source"]["assumed"] == ["r_ce_mohm"]
 
 
@@ -183,38 +183,38 @@ def test_model_file_round_trip():
     (lambda m: m.pop("name"), "name")])
 def test_every_mistake_of_a_model_file_is_named(change, words):
     m = model()
-    assert not emcfile.check(m)
+    assert not convfile.check(m)
     change(m)
-    assert any(words in x for x in emcfile.check(m)), emcfile.check(m)
+    assert any(words in x for x in convfile.check(m)), convfile.check(m)
 
 
 def test_model_replaces_the_typed_data_but_not_those_of_the_unit():
-    e = emcfile.effective({"dead_time_us": 9, "carrier_group": "A", "speed_factor": 1.01, "emc_model": model()})
+    e = convfile.effective({"dead_time_us": 9, "carrier_group": "A", "speed_factor": 1.01, "converter_model": model()})
     assert e["dead_time_us"] == 4.0 and e["sampling"] == "asymmetrical" and e["carrier_group"] == "A" and e["speed_factor"] == 1.01
-    p = {**emcfile.to_params(model())}
-    m = emcfile.from_params(p, "Copy", "Invented supplier", {"document": "Invented"})
-    assert not emcfile.check(m)
-    assert m["modulation"] == emcfile.parse(emcfile.to_yaml(model()).encode())["modulation"]
+    p = {**convfile.to_params(model())}
+    m = convfile.from_params(p, "Copy", "Invented supplier", {"document": "Invented"})
+    assert not convfile.check(m)
+    assert m["modulation"] == convfile.parse(convfile.to_yaml(model()).encode())["modulation"]
     assert m["power"]["V_ce0_V"] == 1.1 and m["control"]["control_bw_Hz"] == 80
 
 
 def test_library_and_routes(tmp_path, monkeypatch):
     from simtool.app import api
     monkeypatch.setenv("SIMTOOL_USER_DIR", str(tmp_path))
-    data = base64.b64encode(emcfile.to_yaml(model()).encode()).decode()
-    r = api.emc_model_import("a.simemc", data)
+    data = base64.b64encode(convfile.to_yaml(model()).encode()).decode()
+    r = api.converter_model_import("a.simconv", data)
     assert r["model"]["name"] == "Invented converter" and [x["name"] for x in r["library"]] == ["Invented converter"]
     assert r["library"][0]["figures"]["patterns"] == 1 and r["library"][0]["supplier"] == "Invented supplier"
-    assert api.emc_model_import("a.simemc", data)["exists"]
-    assert api.emc_model_import("a.simemc", data, True)["model"]
-    assert api.emc_model_get("Invented converter")["model"] == r["model"]
-    c = api.emc_model_check({"emc_model": r["model"]})
+    assert api.converter_model_import("a.simconv", data)["exists"]
+    assert api.converter_model_import("a.simconv", data, True)["model"]
+    assert api.converter_model_get("Invented converter")["model"] == r["model"]
+    c = api.converter_model_check({"converter_model": r["model"]})
     assert not c["problems"] and [x["to_Hz"] for x in c["ranges"]] == [24, 75, 100, None] and c["patterns"]["OPP 5"]["pulses"] == 5
-    assert api.emc_model_check({"modulation_table": [{"modulation": "pattern", "pattern": "none"}]})["problems"]
+    assert api.converter_model_check({"modulation_table": [{"modulation": "pattern", "pattern": "none"}]})["problems"]
     with pytest.raises(api.UserError):
-        api.emc_model_import("b.simemc", base64.b64encode(b"format: simtool-emc-1\nname: x\n").decode())
-    emclib.delete("Invented converter")
-    assert not emclib.models()
+        api.converter_model_import("b.simconv", base64.b64encode(b"format: simtool-converter-1\nname: x\n").decode())
+    convlib.delete("Invented converter")
+    assert not convlib.models()
 
 
 # ----------------------------------------------------------------------------- every operating point (REQ-HARM-043)
@@ -224,7 +224,7 @@ def project():
     p = copy.deepcopy(api.load_example("example_project.yaml")["project"])
     for n in p["architecture"]["nodes"]:
         if n["type"] == "traction_inverter":
-            n["params"]["emc_model"] = model(modulation=[
+            n["params"]["converter_model"] = model(modulation=[
                 {"f0_to_Hz": 60, "modulation": "svpwm", "f_sw_Hz": 1000}, {"modulation": "sync", "pulses": 9}])
     p["emc"]["line_report"] = {"sweep_speeds": 5, "sweep_efforts": "100, -100", "C_tol_pct": -10}
     return p

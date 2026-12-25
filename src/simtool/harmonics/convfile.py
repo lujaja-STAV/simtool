@@ -1,4 +1,4 @@
-"""EMC model file of a motor converter (``format: simtool-emc-1``, extension ``.simemc``, REQ-HARM-040).
+"""Model file of a motor converter (``format: simtool-converter-1``, extension ``.simconv``, REQ-HARM-040).
 
 The file holds what belongs to the converter type (Appendix A of ``docs/requirements/harmonics.md``): power stage,
 modulation by fundamental frequency, pulse patterns, sampling, control and the source of the data. The line filter, the DC
@@ -20,7 +20,7 @@ from ..core.filetypes import KINDS, refuse_other
 from . import patterns as pp
 from .converter import CARRIER_BASED, CONVERTER_DEFAULTS, MODULATIONS, SAMPLING, parse_table
 
-FORMAT = KINDS["emc"][1]
+FORMAT = KINDS["converter"][1]
 _POS = (lambda x: x > 0, "greater than 0")
 _NN = (lambda x: x >= 0, "0 or more")
 _POWER = {"dead_time_us": _NN, "min_pulse_us": _NN, "V_ce0_V": _NN, "r_ce_mohm": _NN, "V_f0_V": _NN, "r_f_mohm": _NN,
@@ -59,11 +59,11 @@ def check(m) -> list[str]:
             E.append(f"{path} = «{v}»: a text that is not empty is expected")
 
     if not isinstance(m, dict):
-        return ["the file is not a converter EMC model (sections expected)"]
+        return ["the file is not a converter model (sections expected)"]
     if m.get("format") != FORMAT:
         f = str(m.get("format", ""))
         return [f"format = «{f}»: {FORMAT} is expected"
-                + ("; the file may be newer: update the application" if f.startswith("simtool-emc-") else "")]
+                + ("; the file may be newer: update the application" if f.startswith("simtool-converter-") else "")]
     sec(m, "file", {"format", "name", "supplier", "source", "power", "modulation", "patterns", "sampling", "control"},
         ("name", "power", "modulation"))
     for k in ("name", "supplier"):
@@ -149,13 +149,13 @@ def check(m) -> list[str]:
     return E
 
 
-def parse(data, filename: str = "model.simemc") -> dict:
+def parse(data, filename: str = "model.simconv") -> dict:
     """The model of a file (bytes or text), checked completely: one ``ValueError`` that lists every problem."""
     m = strictyaml.load(data, filename)
-    refuse_other(m, "emc", filename)
+    refuse_other(m, "converter", filename)
     E = check(m)
     if E:
-        raise ValueError(f"«{filename}» is not a valid converter EMC model:\n- " + "\n- ".join(E))
+        raise ValueError(f"«{filename}» is not a valid converter model:\n- " + "\n- ".join(E))
     m = copy.deepcopy(m)
     d = (m.get("source") or {}).get("date")
     if hasattr(d, "isoformat"):                          # YAML reads 2026-12-23 as a date: the project keeps a text
@@ -196,7 +196,7 @@ def to_yaml(m: dict) -> str:
 def effective(params: dict) -> dict:
     """Parameters of a converter component as the calculations use them: with a model, its values win over the fields of the
     form and what it leaves out takes the generic value."""
-    m = (params or {}).get("emc_model")
+    m = (params or {}).get("converter_model")
     if not m:
         return params
     out = dict(params)
@@ -279,8 +279,8 @@ def from_params(params: dict, name: str, supplier: str = "", source: dict | None
 
 def to_params(m: dict) -> dict:
     """The fields of the form with the values of a model («Edit as own data»)."""
-    e = effective({"emc_model": m})
-    e.pop("emc_model")
+    e = effective({"converter_model": m})
+    e.pop("converter_model")
     return copy.deepcopy(e)
 
 

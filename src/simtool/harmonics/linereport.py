@@ -107,7 +107,7 @@ def defaults(project: dict) -> dict:
     invs = g.of_type("traction_inverter")
     pt = g.of_type("pantograph")
     U = float(pt[0]["params"].get("U_line_V") or 750) if pt else 750.0
-    from .emcfile import effective
+    from .convfile import effective
     fsw = float(effective(invs[0]["params"]).get("f_sw_Hz") or 1000) if invs else 1000.0
     P = sum(float(n["params"].get("P_kW") or 0) for n in invs) or 400.0
     eta = float(invs[0]["params"].get("efficiency") or 0.97) if invs else 0.97
@@ -816,10 +816,10 @@ def _pdf_sweep(rep, res: dict) -> None:
 
 
 def model_rows(hr: dict) -> list[list]:
-    """Origin of the data of every converter: its EMC model or the data typed in the project (REQ-HARM-040)."""
+    """Origin of the data of every converter: its model or the data typed in the project (REQ-HARM-040)."""
     rows = []
     for sp in hr["setup"].specs:
-        m = sp.params.get("emc_model") or {}
+        m = sp.params.get("converter_model") or {}
         src = m.get("source") or {}
         u, d = sp.updates()
         pats = sp.get("pulse_patterns") or {}
@@ -831,7 +831,7 @@ def model_rows(hr: dict) -> list[list]:
     return rows
 
 
-MODEL_HEAD = ["Converter", "EMC model", "Supplier", "Source", "Assumed values", "Sampling", "Pulse patterns"]
+MODEL_HEAD = ["Converter", "Model", "Supplier", "Source", "Assumed values", "Sampling", "Pulse patterns"]
 
 
 def cv_table(spec) -> list[dict]:
@@ -871,7 +871,7 @@ def excel_hifi(project: dict, res: dict, theme: dict | None = None) -> bytes:
     book.table("Converters", CONV_HEAD, conv_rows(res), kind="summary",
                description="Data, operating point and source of every motor converter.")
     book.table("Data origin", MODEL_HEAD, model_rows(res["hifi"]), widths={2: 34, 4: 34, 5: 30},
-               description="EMC model of every motor converter, or the data typed in the project.")
+               description="Model of every motor converter, or the data typed in the project.")
     f, line = res["f"], res["line"]
     book.table("Line spectrum", ["f (Hz)", "Line (A)", "Line (dBµA)"],
                [[round(float(f[k]), 3), float(line[k]), round(float(20 * np.log10(max(line[k], 1e-12) / 1e-6)), 2)]

@@ -1,6 +1,6 @@
 """Built-in model library shipped with the executable (REQ-VEH-047, REQ-GEN-043).
 
-A folder ``library/`` with one sub-folder per family (``battery_models/``, ``thermal_models/``, ``emc_models/``) is bundled with the
+A folder ``library/`` with one sub-folder per family (``battery_models/``, ``thermal_models/``, ``converter_models/``) is bundled with the
 executable by ``packaging/bundle_library.py`` on the computers of the company. It is read-only, never in Git, and
 absent from the executable published on GitHub (then the built-in library is empty).
 
@@ -33,7 +33,7 @@ def family_dir(family: str) -> Path | None:
 
 
 #: kind of the model files of each family (REQ-GEN-044: their own extension, or .yaml/.yml of earlier versions)
-FAMILY_KIND = {"battery_models": "battery", "thermal_models": "motor", "emc_models": "emc"}
+FAMILY_KIND = {"battery_models": "battery", "thermal_models": "motor", "converter_models": "converter"}
 
 
 def files(family: str) -> list[Path]:

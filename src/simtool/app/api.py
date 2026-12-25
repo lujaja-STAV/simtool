@@ -2500,66 +2500,66 @@ def battery_check(model: dict | None, params: dict | None = None) -> dict:
             "cooling_used": None if problems else describe_cooling(s)}
 
 
-# ------------------------------------------------------------------------ converter EMC models (REQ-HARM-040, 041)
-def emc_model_library() -> dict:
-    from ..harmonics import emclib
-    return {"library": emclib.models()}
+# ------------------------------------------------------------------------ converter models (REQ-HARM-040, 041)
+def converter_model_library() -> dict:
+    from ..harmonics import convlib
+    return {"library": convlib.models()}
 
 
-def emc_model_import(name: str, data: str, replace: bool = False) -> dict:
-    """A .simemc file: checked completely and added to the library of this computer. Whole or nothing."""
-    from ..harmonics import emcfile
-    return emc_model_save(_user(emcfile.parse, _b64(data), name or "model.simemc"), replace)
+def converter_model_import(name: str, data: str, replace: bool = False) -> dict:
+    """A .simconv file: checked completely and added to the library of this computer. Whole or nothing."""
+    from ..harmonics import convfile
+    return converter_model_save(_user(convfile.parse, _b64(data), name or "model.simconv"), replace)
 
 
-def emc_model_save(model: dict, replace: bool = False) -> dict:
+def converter_model_save(model: dict, replace: bool = False) -> dict:
     """A model into the library; ``exists`` when another one has its name and ``replace`` does not say to change it."""
-    from ..harmonics import emclib
+    from ..harmonics import convlib
     try:
-        _user(emclib.save, model, bool(replace))
-    except emclib.Exists:
-        return {"exists": True, "name": model["name"], "library": emclib.models()}
-    return {"model": model, "library": emclib.models()}
+        _user(convlib.save, model, bool(replace))
+    except convlib.Exists:
+        return {"exists": True, "name": model["name"], "library": convlib.models()}
+    return {"model": model, "library": convlib.models()}
 
 
-def emc_model_get(name: str) -> dict:
-    from ..harmonics import emclib
-    return {"model": _user(emclib.load, name), "library": emclib.models()}
+def converter_model_get(name: str) -> dict:
+    from ..harmonics import convlib
+    return {"model": _user(convlib.load, name), "library": convlib.models()}
 
 
-def emc_model_make(params: dict, name: str, supplier: str = "", source: dict | None = None) -> dict:
+def converter_model_make(params: dict, name: str, supplier: str = "", source: dict | None = None) -> dict:
     """The model made with the data typed in the form of a converter."""
-    from ..harmonics import emcfile
-    return {"model": _user(emcfile.from_params, params or {}, name, supplier, source)}
+    from ..harmonics import convfile
+    return {"model": _user(convfile.from_params, params or {}, name, supplier, source)}
 
 
-def emc_model_detach(model: dict) -> dict:
+def converter_model_detach(model: dict) -> dict:
     """The fields of the form with the values of a model («Edit as own data»)."""
-    from ..harmonics import emcfile
-    return {"params": emcfile.to_params(model)}
+    from ..harmonics import convfile
+    return {"params": convfile.to_params(model)}
 
 
-def emc_model_export(model: dict | None) -> bytes:
-    from ..harmonics import emcfile
+def converter_model_export(model: dict | None) -> bytes:
+    from ..harmonics import convfile
     if not model:
-        raise UserError("This converter has no EMC model to export")
-    bad = emcfile.check(model)
+        raise UserError("This converter has no model to export")
+    bad = convfile.check(model)
     if bad:
         raise UserError("The model cannot be exported:\n- " + "\n- ".join(bad))
-    return emcfile.to_yaml(model).encode("utf-8")
+    return convfile.to_yaml(model).encode("utf-8")
 
 
-def emc_model_check(params: dict) -> dict:
+def converter_model_check(params: dict) -> dict:
     """What the form of a motor converter shows: the values in use, the modulation ranges and every problem."""
     from ..harmonics import converter as cv
-    from ..harmonics import emcfile
+    from ..harmonics import convfile
     from ..harmonics import patterns as pp
     p = params or {}
-    m = p.get("emc_model")
-    problems = emcfile.check(m) if m else []
+    m = p.get("converter_model")
+    problems = convfile.check(m) if m else []
     if problems:
         return {"problems": problems, "ranges": [], "values": {}, "patterns": {}}
-    e = emcfile.effective(p)
+    e = convfile.effective(p)
     sp = cv.ConverterSpec("c", "Converter", e, e.get("modulation_table") or [])
     pats, ranges, lo = {}, [], 0.0
     for name, d in (e.get("pulse_patterns") or {}).items():
@@ -2578,7 +2578,7 @@ def emc_model_check(params: dict) -> dict:
             lo = r["f0_to_Hz"] or lo
     except ValueError as exc:
         problems.append(str(exc))
-    vals = {k: sp.get(k) for k in (*emcfile._POWER, "topology", "sampling", "sampling_delay", "dc_compensation", *emcfile._CONTROL)}
+    vals = {k: sp.get(k) for k in (*convfile._POWER, "topology", "sampling", "sampling_delay", "dc_compensation", *convfile._CONTROL)}
     return {"problems": list(dict.fromkeys(problems)), "ranges": ranges, "values": vals, "patterns": pats}
 
 

@@ -10,7 +10,7 @@ function dropKind(name) {
   if (n.endsWith(".simtool")) return "project";
   if (n.endsWith(".simmot")) return "motor";
   if (n.endsWith(".simbat")) return "battery";
-  if (n.endsWith(".simemc")) return "converter";
+  if (n.endsWith(".simconv")) return "converter";
   if (n.endsWith(".xlsx")) return "track";
   if (/\.ya?ml$/.test(n)) return "project";               // earlier versions
   return null;
@@ -22,9 +22,9 @@ function dropWhat(kind) {
   if (kind === "project") return { ok: true, text: "Drop to open the project" };
   if (kind === "motor") return { ok: true, text: dropVisible('[data-mot="load"]') ? "Drop to load the motor model into this motor" : "Drop to add the motor model to the library of this computer" };
   if (kind === "battery") return { ok: true, text: dropVisible('[data-bat="load"]') ? "Drop to load the battery model into this battery" : "Drop to add the battery model to the library of this computer" };
-  if (kind === "converter") return { ok: true, text: dropVisible('[data-cv="load"]') ? "Drop to load the EMC model into this converter" : "Drop to add the EMC model to the library of this computer" };
+  if (kind === "converter") return { ok: true, text: dropVisible('[data-cv="load"]') ? "Drop to load the converter model into this converter" : "Drop to add the converter model to the library of this computer" };
   if (kind === "track") return S.route === "perf.lines" && S.project ? { ok: true, text: "Drop to import the track data (routes)" } : { ok: false, text: "Track data: open Performance → Routes, then drop the workbook there" };
-  return { ok: false, text: "simtool opens .simtool projects, .simmot, .simbat and .simemc models and track data workbooks (.xlsx)" };
+  return { ok: false, text: "simtool opens .simtool projects, .simmot, .simbat and .simconv models and track data workbooks (.xlsx)" };
 }
 
 function dropFrame(text, ok) {
@@ -59,7 +59,7 @@ async function dropFile(f) {
   const into = kind === "motor" ? dropVisible('[data-mot="load"]') : kind === "battery" ? dropVisible('[data-bat="load"]') : kind === "converter" ? dropVisible('[data-cv="load"]') : kind === "track" ? $("trUpload") : null;
   if (into) { PICK_DROPPED = f; into.click(); return; }   // the same path as the button: same checks and messages
   const data = await readFile(f, true);
-  const path = kind === "motor" ? "/api/thermal/library_import" : kind === "converter" ? "/api/emcmodel/import" : "/api/battery/import";
+  const path = kind === "motor" ? "/api/thermal/library_import" : kind === "converter" ? "/api/convmodel/import" : "/api/battery/import";
   let r;
   try { r = await api(path, { name: f.name, data }); }
   catch (e) { modal("The model was not added", `<p>Nothing was changed. Problems found:</p><pre class="mono" style="white-space:pre-wrap;max-height:50vh;overflow:auto">${esc(e.message)}</pre>`, [["cancel", "Close", "primary"]]); return; }

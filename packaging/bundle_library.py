@@ -2,7 +2,7 @@
 (REQ-GEN-043, REQ-VEH-047).
 
 Standing rule: every executable built on a company computer carries the built-in library: all the traction battery
-models, all the motor thermal models and all the converter EMC models of the workspace (every new family of models joins it here).
+models, all the motor thermal models and all the converter models of the workspace (every new family of models joins it here).
 
 Usage (from the root of the repository)::
 
@@ -34,7 +34,7 @@ DEST = ROOT / "packaging" / "library"
 FAMILIES = {
     "Traction Batteries": ("models", "battery_models", "battery"),         # models/**/*.simbat or *.yaml (cells and packs)
     "Traction Motors": (None, "thermal_models", "motor"),                  # <motor>/<motor>.simmot or .yaml, "_" folders skipped
-    "Motor Converters": (None, "emc_models", "emc"),                       # **/*.simemc (sub-folders = suppliers)
+    "Motor Converters": (None, "converter_models", "converter"),                       # **/*.simconv (sub-folders = suppliers)
 }
 
 
@@ -56,9 +56,9 @@ def sources(models: Path) -> list[tuple[str, Path, Path]]:
         if d.is_dir() and not d.name.startswith(("_", ".")):
             out.append(("motor", f, Path("thermal_models") / f.name))            # a missing file is reported by check()
     conv = models / "Motor Converters"
-    for f in sorted(conv.rglob(f"*{ext('emc')}")) if conv.is_dir() else []:                                   # REQ-HARM-040
+    for f in sorted(conv.rglob(f"*{ext('converter')}")) if conv.is_dir() else []:                                   # REQ-HARM-040
         if not any(p.startswith(("_", ".")) for p in f.relative_to(conv).parts):
-            out.append(("emc", f, Path("emc_models") / f.relative_to(conv)))
+            out.append(("converter", f, Path("converter_models") / f.relative_to(conv)))
     return out
 
 
@@ -69,9 +69,9 @@ def check(kind: str, f: Path) -> tuple[str | None, str | None]:
         if kind == "battery":
             from simtool.battery import parse
             return None, parse(data, f.name)["name"]
-        if kind == "emc":
-            from simtool.harmonics import emcfile
-            return None, emcfile.parse(data, f.name)["name"]
+        if kind == "converter":
+            from simtool.harmonics import convfile
+            return None, convfile.parse(data, f.name)["name"]
         from simtool.thermal import modelfile
         return None, modelfile.parse(data, f.name)["name"]
     except (OSError, ValueError) as exc:

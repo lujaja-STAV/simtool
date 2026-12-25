@@ -20,9 +20,9 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 /* Own extensions of simtool files (REQ-GEN-044): what each dialog accepts (the .yaml of earlier versions too) and the
    extension of what is written. The type is always checked from the content by the server. */
 const FT = { project: [".simtool", ".yaml", ".yml"], motor: [".simmot", ".yaml", ".yml"], battery: [".simbat", ".yaml", ".yml"],
-  strategy: [".simsys", ".yaml", ".yml"], emc: [".simemc", ".yaml", ".yml"] };
+  strategy: [".simsys", ".yaml", ".yml"], converter: [".simconv", ".yaml", ".yml"] };
 const ftAccept = (k) => FT[k].join(",");
-const ftName = (name, k) => String(name || (k === "project" ? "project" : k)).replace(/\.(ya?ml|simtool|simmot|simbat|simsys|simemc)$/i, "") + FT[k][0];
+const ftName = (name, k) => String(name || (k === "project" ? "project" : k)).replace(/\.(ya?ml|simtool|simmot|simbat|simsys|simconv)$/i, "") + FT[k][0];
 
 function qty(v) {             // "500 m", "4 mH" → SI number (approximate, for drawing)
   if (typeof v === "number") return v;

@@ -9,7 +9,7 @@ extension   ``format``            contents
 .simmot     simtool-motor-1       traction motor model (REQ-VEH-046)
 .simbat     simtool-battery-1     traction battery model (REQ-VEH-040)
 .simsys     simtool-strategy-1    energy management state machine (REQ-VEH-052)
-.simemc     simtool-emc-1         EMC model of a motor converter (REQ-HARM-040)
+.simconv    simtool-converter-1   Model of a motor converter (REQ-HARM-040)
 ==========  ====================  ==============================================
 
 The loaders check the identifier (the content), never only the extension: a renamed file or a file of another type
@@ -27,7 +27,7 @@ KINDS = {
     "motor": (".simmot", "simtool-motor-1", "traction motor model"),
     "battery": (".simbat", "simtool-battery-1", "traction battery model"),
     "strategy": (".simsys", "simtool-strategy-1", "energy management state machine"),
-    "emc": (".simemc", "simtool-emc-1", "converter EMC model"),
+    "converter": (".simconv", "simtool-converter-1", "converter model"),
 }
 LEGACY = (".yaml", ".yml")
 PROJECT_FORMAT = KINDS["project"][1]
@@ -58,7 +58,7 @@ def files_in(folder: Path, kind: str, recursive: bool = False) -> list[Path]:
 def with_ext(name: str, kind: str) -> str:
     """A file name with the extension of its kind: «model.yaml» → «model.simmot»; a name with no extension gets it."""
     n = (name or "").strip() or {"project": "project"}.get(kind, kind)
-    stem = re.sub(r"\.(ya?ml|simtool|simmot|simbat|simsys|simemc)$", "", n, flags=re.I)
+    stem = re.sub(r"\.(ya?ml|simtool|simmot|simbat|simsys|simconv)$", "", n, flags=re.I)
     return stem + ext(kind)
 
 
